@@ -114,9 +114,10 @@ main ──●────────●────────●────
 
 1. `./scripts/yeni-gun.sh 1` → `main`'den günün branch'ini açar
 2. Gün boyunca commit'le: backend 14:00–16:00 (`JOB-23 feat: ...`), önyüz 19:30–21:30 (`JOB-85 feat(fe): ...`)
-3. Push et ve PR aç → **mentor ajanı** otomatik inceler, PR'a yorum yazar
-4. Geri bildirimleri düzelt → push (ajan tekrar inceler)
-5. CI yeşil + ajan onayı → **Squash and merge**
+3. 21:30'da push et ve PR aç
+4. **23:00** mentor ajanı inceler → Jira yorumu + e-posta
+5. Ertesi sabah geri bildirimleri düzelt → push
+6. CI yeşil + "merge'e hazır" → **Squash and merge**
 
 ### Günlük branch'ler
 
@@ -147,20 +148,25 @@ Her günün kabul kriterleri: [docs/gunluk-hedefler.md](docs/gunluk-hedefler.md)
 
 ---
 
-## 🤖 Mentor ajanı (otomatik PR incelemesi)
+## 🤖 Mentor ajanı (her gece 23:00)
 
-Her PR açıldığında ve her yeni push'ta [Claude Code Action](https://github.com/anthropics/claude-code-action)
-çalışır ve:
+Her gece **23:00'te** Claude'da zamanlanmış bir mentor görevi çalışır ve:
 
-- Branch adından günü ve Jira anahtarını bulur
-- `docs/gunluk-hedefler.md`'deki o günün **backend ve önyüz kabul kriterlerini** tek tek ✅/❌ olarak kontrol eder
-- Kod kalitesi, hata, güvenlik ve test eksiklerini **satır yorumu** olarak yazar
-- Değişikliğe özel **2–3 mülakat sorusu** sorar (cevaplarını PR'a yorum olarak yazabilirsin)
+- O günün branch'ini (`gun-<GG>/...`) GitHub'dan çeker, `main` ile farkını inceler
+- `docs/gunluk-hedefler.md`'deki o günün **backend ve önyüz kabul kriterlerini** tek tek ✅/🟡/❌ olarak değerlendirir
+- Para/tutarlılık, güvenlik, bug, test ve Java/Spring/React sorunlarını **dosya:satır** referansıyla listeler
+- Koda özel **3 mülakat sorusu** sorar
 - 10 üzerinden puan ve "merge'e hazır / düzeltme gerekli" kararı verir
+- Sonucu **Jira'da o günün Task'ına yorum** olarak yazar ve **e-posta + bildirim** olarak gönderir
 
-PR'da `@claude` yazarak ajana soru da sorabilirsin (ör. `@claude bu metodu neden pessimistic lock ile yazmalıyım?`).
+Ertesi sabah 09:00'da ilk iş incelemeyi oku; "düzeltme gerekli" ise düzeltmeleri aynı branch'e
+push'la, ardından PR'ı **Squash and merge** yap.
 
 İnceleme kuralları: [CLAUDE.md](CLAUDE.md)
+
+> **Opsiyonel:** Repoya `ANTHROPIC_API_KEY` (API kredisi) veya `CLAUDE_CODE_OAUTH_TOKEN`
+> (Pro/Max aboneliği, `claude setup-token`) secret'ı eklenirse, PR'larda GitHub üzerinde
+> satır yorumlu ek bir inceleme ve `@claude` ile soru sorma da devreye girer. Secret yoksa bu adımlar atlanır.
 
 ## Tasarım kararları
 
