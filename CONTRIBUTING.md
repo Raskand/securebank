@@ -6,7 +6,8 @@
 - Her gün **tek bir branch** açılır. Adı Jira task'ının anahtarını içerir, böylece Jira ile
   otomatik eşleşir (GitHub for Jira uygulaması kuruluysa branch, commit ve PR'lar task'ta görünür).
 - Merge yöntemi: **Squash and merge** (her gün `main`'de tek, temiz bir commit).
-- Merge şartları: CI yeşil + mentor ajanının kararı "merge'e hazır".
+- Merge şartları: CI yeşil + gece 23:00 mentor incelemesinin kararı "merge'e hazır"
+  (ya da "düzeltme gerekli" maddeleri ertesi sabah düzeltilmiş).
 
 ## Branch adı
 
@@ -57,10 +58,13 @@ git push                            # 21:30 · push et
 gh pr create --fill                 # PR aç (veya GitHub arayüzünden)
 ```
 
-1. PR açılınca **mentor ajanı** birkaç dakika içinde inceleme yorumu bırakır.
-2. ❌ olan kabul kriterlerini ve satır yorumlarını düzelt, tekrar push et (ajan yeniden inceler).
-3. PR'daki mülakat sorularını cevapla (yorum olarak). Ertesi günün sabahına kalabilir.
-4. CI yeşil ve karar "merge'e hazır" ise **Squash and merge**.
+1. **23:00'te** mentor görevi günün branch'ini inceler; sonuç Jira'da günün Task'ına yorum
+   olarak düşer ve e-posta ile gelir. **Önemli:** 23:00'ten önce son halini push'lamış ol.
+2. Ertesi sabah 09:00'da incelemeyi oku. ❌ kriterleri ve listelenen sorunları düzelt,
+   aynı branch'e push'la (15–20 dk'yı geçmesin, sonra günün planına geç).
+3. Mülakat sorularını Jira yorumuna cevap olarak yaz; bu sohbette "cevaplarımı değerlendir"
+   diyerek kontrol ettirebilirsin.
+4. CI yeşil ise **Squash and merge**. Branch'i silme.
 5. Jira'da günün 💻 Geliştirme ve 🖥️ Önyüz sub-task'larını **Done**'a çek.
 
 ## Bir gün yetişmezse

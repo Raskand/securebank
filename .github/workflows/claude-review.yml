@@ -1,4 +1,9 @@
-name: 🤖 Mentor incelemesi
+name: 🤖 Mentor incelemesi (opsiyonel, GitHub)
+
+# Asıl mentor incelemesi her gece 23:00'te Claude'daki zamanlanmış görevle yapılır
+# ve sonuç Jira'ya + e-postaya gelir (bkz. README "Mentor ajanı").
+# Bu workflow sadece repoya ANTHROPIC_API_KEY veya CLAUDE_CODE_OAUTH_TOKEN secret'ı
+# eklenirse çalışır; secret yoksa adım atlanır ve PR'da hata göstermez.
 
 on:
   pull_request:
@@ -13,13 +18,29 @@ jobs:
       pull-requests: write
       id-token: write
     steps:
+      - name: Kimlik bilgisi var mı?
+        id: auth
+        env:
+          API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OAUTH: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          if [ -n "$API_KEY" ] || [ -n "$OAUTH" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "Secret yok: GitHub incelemesi atlandı (gece 23:00 incelemesi Jira'ya gelir)."
+          fi
+
       - uses: actions/checkout@v6
+        if: steps.auth.outputs.enabled == 'true'
         with:
           fetch-depth: 1
 
       - uses: anthropics/claude-code-action@v1
+        if: steps.auth.outputs.enabled == 'true'
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           track_progress: true
           prompt: |
             REPO: ${{ github.repository }}
@@ -30,7 +51,7 @@ jobs:
             talimatlara birebir uy.
 
             1. Branch adındaki gün numarasını bul (gun-<GG>/...).
-            2. docs/gunluk-hedefler.md içinde "## Gün <GG>" bölümünü oku.
+            2. docs/gunluk-hedefler.md içinde "## Gün <GG>" bölümünü oku (backend + önyüz).
             3. `gh pr diff` ile değişiklikleri incele; gerekirse dosyaların tamamını oku.
             4. Kabul kriterlerini ✅/🟡/❌ olarak değerlendir.
             5. Gerçek sorunlar için inline yorum bırak.

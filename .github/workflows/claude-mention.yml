@@ -1,4 +1,6 @@
-name: 💬 @claude ile soru
+name: 💬 @claude ile soru (opsiyonel)
+
+# Sadece ANTHROPIC_API_KEY veya CLAUDE_CODE_OAUTH_TOKEN secret'ı varsa çalışır.
 
 on:
   issue_comment:
@@ -16,10 +18,26 @@ jobs:
       issues: write
       id-token: write
     steps:
+      - name: Kimlik bilgisi var mı?
+        id: auth
+        env:
+          API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OAUTH: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          if [ -n "$API_KEY" ] || [ -n "$OAUTH" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "Secret yok: @claude cevabı atlandı."
+          fi
+
       - uses: actions/checkout@v6
+        if: steps.auth.outputs.enabled == 'true'
         with:
           fetch-depth: 1
 
       - uses: anthropics/claude-code-action@v1
+        if: steps.auth.outputs.enabled == 'true'
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
