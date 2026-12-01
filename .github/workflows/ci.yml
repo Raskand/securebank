@@ -36,3 +36,38 @@ jobs:
           else
             for p in */pom.xml; do mvn -B -f "$p" verify; done
           fi
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Önyüz projesi var mı?
+        id: check
+        working-directory: .
+        run: |
+          if [ -f frontend/package.json ]; then
+            echo "has_fe=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_fe=false" >> "$GITHUB_OUTPUT"
+            echo "Henüz frontend/package.json yok, atlanıyor."
+          fi
+
+      - uses: actions/setup-node@v5
+        if: steps.check.outputs.has_fe == 'true'
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Lint, type-check, test, build
+        if: steps.check.outputs.has_fe == 'true'
+        run: |
+          npm ci
+          npm run lint --if-present
+          npx tsc --noEmit -p tsconfig.app.json 2>/dev/null || npx tsc --noEmit
+          npm run test --if-present -- --run
+          npm run build

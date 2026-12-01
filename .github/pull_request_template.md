@@ -1,12 +1,15 @@
 ## Gün GG · <konu>
 
-**Jira:** JOB-XX · **Geliştirme sub-task'ı:** JOB-XX
+**Jira:** JOB-XX · **💻 Backend:** JOB-XX · **🖥️ Önyüz:** JOB-XX
 
 ### Bugün yapılanlar
 - 
 
 ### Kabul kriterleri (docs/gunluk-hedefler.md)
+**Backend**
 - [ ] 
+
+**Önyüz**
 - [ ] 
 
 ### Zorlandığım / emin olmadığım yerler
@@ -14,5 +17,7 @@
 - 
 
 ### Kontrol
-- [ ] Testler lokalde yeşil (`mvn verify`)
+- [ ] Backend testleri yeşil (`mvn verify`)
+- [ ] Önyüz lint + test yeşil (`npm run lint && npm run test`)
+- [ ] Ekran değişikliği varsa ekran görüntüsü eklendi
 - [ ] Commit mesajları `JOB-XX tür: açıklama` formatında

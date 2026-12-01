@@ -1,7 +1,7 @@
 # 🏦 SecureBank
 
-Hesaptan hesaba para transferi yapan, güvenliği ön planda tutan bir bankacılık backend'i.
-Java 17 + Spring Boot ile 20 günlük bir bootcamp boyunca adım adım geliştiriliyor.
+Hesaptan hesaba para transferi yapan, güvenliği ön planda tutan full stack bir bankacılık uygulaması.
+**Java 17 + Spring Boot** backend ve **React + TypeScript + MUI** önyüz, 20 günlük bir bootcamp boyunca adım adım geliştiriliyor.
 
 > Her gün ayrı bir branch'te geliştirilir, Pull Request ile `main`'e alınır ve her PR bir
 > yapay zekâ mentor ajanı tarafından o günün hedeflerine göre incelenir.
@@ -19,18 +19,26 @@ Java 17 + Spring Boot ile 20 günlük bir bootcamp boyunca adım adım geliştir
 | Tutarlılık | `@Transactional`, sıralı pessimistic locking (deadlock önleme), `@Version` |
 | Entegrasyon | SOAP kur servisi, Kafka ile `TransferCompleted` event'i |
 | Mimari | API Gateway, notification-service, circuit breaker |
+| Önyüz | Giriş/kayıt, hesaplarım, ekstre, para transferi, OTP onayı, dekont, admin hesap yönetimi |
 
 ## Teknolojiler
 
-Java 17 · Spring Boot · Spring Security · Spring Data JPA / Hibernate · PostgreSQL · Flyway ·
+**Önyüz:** React · TypeScript · Vite · MUI + MUI X DataGrid · React Router · TanStack Query ·
+React Hook Form + Zod · MSW · Vitest + React Testing Library · Playwright · nginx
+
+**Backend:** Java 17 · Spring Boot · Spring Security · Spring Data JPA / Hibernate · PostgreSQL · Flyway ·
 Redis · Kafka · Spring-WS (SOAP) · Spring Cloud Gateway · Resilience4j ·
 JUnit 5 · Mockito · Testcontainers · Docker Compose · GitHub Actions
 
 ## Mimari (hedef)
 
 ```
+  ┌───────────────────────┐
+  │ frontend (React+MUI)  │  nginx: SPA + /api proxy
+  └──────────┬────────────┘
+             ▼
                 ┌──────────────┐
-  React / curl ─▶│ api-gateway  │── JWT doğrulama, Redis rate limit
+                │ api-gateway  │── JWT doğrulama, Redis rate limit
                 └──────┬───────┘
                        ▼
                 ┌──────────────┐      ┌────────────┐
@@ -55,6 +63,22 @@ JUnit 5 · Mockito · Testcontainers · Docker Compose · GitHub Actions
 6. Borç/alacak yazılır, `Transaction` ve `AuditLog` kaydedilir.
 7. Commit'ten sonra `TransferCompleted` event'i yayınlanır.
 
+## Ekranlar
+
+| Ekran | Route | Gün |
+|---|---|---|
+| Giriş / Kayıt | `/login`, `/register` | 13 |
+| Hesaplarım | `/accounts` | 3 (mock) → 9 (gerçek API) |
+| Hesap detayı ve ekstre | `/accounts/:iban` | 4 → 11 (server-side sayfalama) |
+| Para transferi | `/transfer` | 5 → 9 |
+| OTP onayı | `/transfer/:id/otp` | 17 |
+| Dekont | `/transfer/:id/receipt` | 18 |
+| Admin: hesap yönetimi | `/admin` | 18 |
+| Hata sayfaları (404/403/5xx) | `*` | 10 |
+
+Önyüz, backend'in **bir adım gerisinden** gelir: 1–8. günlerde planlanan API sözleşmesine göre
+MSW (sahte API) ile geliştirilir, 9. günden itibaren her akşam o gün yazılan gerçek API'ye bağlanır.
+
 ## Kurulum
 
 > Kod 8. günden itibaren Spring Boot projesine dönüşür. O güne kadar saf Java + Maven.
@@ -68,6 +92,12 @@ docker compose up -d
 
 # Testler
 ./mvnw verify
+
+# Önyüz
+cd frontend
+npm install
+npm run dev            # http://localhost:5173 (VITE_USE_MOCKS=true ise sahte API)
+npm run test
 ```
 
 ---
@@ -83,7 +113,7 @@ main ──●────────●────────●────
 ```
 
 1. `./scripts/yeni-gun.sh 1` → `main`'den günün branch'ini açar
-2. Gün boyunca commit'le (`JOB-23 feat: ...`)
+2. Gün boyunca commit'le: backend 14:00–16:00 (`JOB-23 feat: ...`), önyüz 19:30–21:30 (`JOB-85 feat(fe): ...`)
 3. Push et ve PR aç → **mentor ajanı** otomatik inceler, PR'a yorum yazar
 4. Geri bildirimleri düzelt → push (ajan tekrar inceler)
 5. CI yeşil + ajan onayı → **Squash and merge**
@@ -123,7 +153,7 @@ Her PR açıldığında ve her yeni push'ta [Claude Code Action](https://github.
 çalışır ve:
 
 - Branch adından günü ve Jira anahtarını bulur
-- `docs/gunluk-hedefler.md`'deki o günün **kabul kriterlerini** tek tek ✅/❌ olarak kontrol eder
+- `docs/gunluk-hedefler.md`'deki o günün **backend ve önyüz kabul kriterlerini** tek tek ✅/❌ olarak kontrol eder
 - Kod kalitesi, hata, güvenlik ve test eksiklerini **satır yorumu** olarak yazar
 - Değişikliğe özel **2–3 mülakat sorusu** sorar (cevaplarını PR'a yorum olarak yazabilirsin)
 - 10 üzerinden puan ve "merge'e hazır / düzeltme gerekli" kararı verir
