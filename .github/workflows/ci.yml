@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Maven projesi var mı?
+        id: check
+        run: |
+          if [ -f pom.xml ] || ls */pom.xml >/dev/null 2>&1; then
+            echo "has_maven=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_maven=false" >> "$GITHUB_OUTPUT"
+            echo "Henüz pom.xml yok, build atlanıyor."
+          fi
+
+      - uses: actions/setup-java@v5
+        if: steps.check.outputs.has_maven == 'true'
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: Build ve test
+        if: steps.check.outputs.has_maven == 'true'
+        run: |
+          if [ -f pom.xml ]; then
+            mvn -B verify
+          else
+            for p in */pom.xml; do mvn -B -f "$p" verify; done
+          fi

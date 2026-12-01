@@ -1,0 +1,137 @@
+# 🏦 SecureBank
+
+Hesaptan hesaba para transferi yapan, güvenliği ön planda tutan bir bankacılık backend'i.
+Java 17 + Spring Boot ile 20 günlük bir bootcamp boyunca adım adım geliştiriliyor.
+
+> Her gün ayrı bir branch'te geliştirilir, Pull Request ile `main`'e alınır ve her PR bir
+> yapay zekâ mentor ajanı tarafından o günün hedeflerine göre incelenir.
+
+---
+
+## Özellikler (hedef)
+
+| Alan | Özellik |
+|---|---|
+| Kimlik doğrulama | Kayıt/giriş, BCrypt, JWT access + refresh token, Redis ile logout blacklist |
+| Hesap | Hesap açma (TRY/USD), listeleme, bakiye, sayfalı ekstre |
+| Transfer | IBAN ile hesaptan hesaba transfer, günlük limit, döviz çevirimi |
+| Güvenlik | Brute-force kilidi, IDOR koruması, idempotency key, OTP onayı, rate limiting, audit log |
+| Tutarlılık | `@Transactional`, sıralı pessimistic locking (deadlock önleme), `@Version` |
+| Entegrasyon | SOAP kur servisi, Kafka ile `TransferCompleted` event'i |
+| Mimari | API Gateway, notification-service, circuit breaker |
+
+## Teknolojiler
+
+Java 17 · Spring Boot · Spring Security · Spring Data JPA / Hibernate · PostgreSQL · Flyway ·
+Redis · Kafka · Spring-WS (SOAP) · Spring Cloud Gateway · Resilience4j ·
+JUnit 5 · Mockito · Testcontainers · Docker Compose · GitHub Actions
+
+## Mimari (hedef)
+
+```
+                ┌──────────────┐
+  React / curl ─▶│ api-gateway  │── JWT doğrulama, Redis rate limit
+                └──────┬───────┘
+                       ▼
+                ┌──────────────┐      ┌────────────┐
+                │ bank-service │─────▶│ PostgreSQL │  (Flyway, function/procedure)
+                │              │─────▶│   Redis    │  (lock, blacklist, idempotency, OTP, cache)
+                │              │─SOAP▶│ kur servisi│  (circuit breaker)
+                └──────┬───────┘      └────────────┘
+                       │ TransferCompleted (Kafka)
+                       ▼
+              ┌─────────────────────┐
+              │ notification-service│
+              └─────────────────────┘
+```
+
+## Transfer akışı
+
+1. `Idempotency-Key` Redis'te kontrol edilir (aynı istek iki kez işlenmez).
+2. Gönderen hesabın oturumdaki kullanıcıya ait olduğu doğrulanır (IDOR).
+3. Hesap durumları ve para birimi kontrol edilir.
+4. Günlük limit bir DB function'ı ile kontrol edilir.
+5. Tek bir `@Transactional` içinde iki hesap **ID sırasına göre** `PESSIMISTIC_WRITE` ile kilitlenir.
+6. Borç/alacak yazılır, `Transaction` ve `AuditLog` kaydedilir.
+7. Commit'ten sonra `TransferCompleted` event'i yayınlanır.
+
+## Kurulum
+
+> Kod 8. günden itibaren Spring Boot projesine dönüşür. O güne kadar saf Java + Maven.
+
+```bash
+# Altyapı (8. günden itibaren)
+docker compose up -d
+
+# Uygulama
+./mvnw spring-boot:run
+
+# Testler
+./mvnw verify
+```
+
+---
+
+## 🌿 Branch akışı
+
+Detaylar için: [CONTRIBUTING.md](CONTRIBUTING.md)
+
+```
+main ──●────────●────────●────────●──▶  (korumalı, sadece PR ile)
+        \      / \      / \      /
+         gun-01   gun-02   gun-03   ...
+```
+
+1. `./scripts/yeni-gun.sh 1` → `main`'den günün branch'ini açar
+2. Gün boyunca commit'le (`JOB-23 feat: ...`)
+3. Push et ve PR aç → **mentor ajanı** otomatik inceler, PR'a yorum yazar
+4. Geri bildirimleri düzelt → push (ajan tekrar inceler)
+5. CI yeşil + ajan onayı → **Squash and merge**
+
+### Günlük branch'ler
+
+| Gün | Tarih | Jira | Branch | Konu |
+|---|---|---|---|---|
+| 01 | 2 Ara | JOB-2 | `gun-01/JOB-2-java17-oop` | Java 17'ye giriş ve OOP |
+| 02 | 3 Ara | JOB-3 | `gun-02/JOB-3-modern-java` | Modern Java ve nesne sözleşmeleri |
+| 03 | 4 Ara | JOB-4 | `gun-03/JOB-4-collections-generics` | Collections ve Generics |
+| 04 | 5 Ara | JOB-5 | `gun-04/JOB-5-exceptions-streams` | Exception'lar ve fonksiyonel Java |
+| 05 | 6 Ara | JOB-6 | `gun-05/JOB-6-concurrency` | Concurrency ve JVM ⭐ |
+| 06 | 7 Ara | JOB-7 | `gun-06/JOB-7-unit-test` | Unit test: mock, spy, stub ⭐ |
+| 07 | 8 Ara | JOB-8 | `gun-07/JOB-8-hafta1-review` | 🎯 Değerlendirme #1 + refactor |
+| 08 | 9 Ara | JOB-9 | `gun-08/JOB-9-spring-boot-docker` | Spring Core ve Docker |
+| 09 | 10 Ara | JOB-10 | `gun-09/JOB-10-rest-api` | REST API |
+| 10 | 11 Ara | JOB-11 | `gun-10/JOB-11-jpa-entities` | JPA/Hibernate (1) |
+| 11 | 12 Ara | JOB-12 | `gun-11/JOB-12-transaction-locking` | JPA (2): transaction ve locking ⭐ |
+| 12 | 13 Ara | JOB-13 | `gun-12/JOB-13-sql-procedure` | SQL, function/procedure, Redis |
+| 13 | 14 Ara | JOB-14 | `gun-13/JOB-14-auth-login` | Spring Security (1): filter chain ⭐ |
+| 14 | 15 Ara | JOB-15 | `gun-14/JOB-15-hafta2-review` | 🎯 Değerlendirme #2 + refactor |
+| 15 | 16 Ara | JOB-16 | `gun-15/JOB-16-jwt-filter` | JWT authentication filter ⭐ |
+| 16 | 17 Ara | JOB-17 | `gun-16/JOB-17-spring-test` | Spring test katmanları |
+| 17 | 18 Ara | JOB-18 | `gun-17/JOB-18-soap-idempotency` | SOAP ve Redis ileri kullanım |
+| 18 | 19 Ara | JOB-19 | `gun-18/JOB-19-kafka-notification` | Mikroservis mimarisi (1) ⭐ |
+| 19 | 20 Ara | JOB-20 | `gun-19/JOB-20-gateway-cicd` | Mikroservis (2) ve CI/CD |
+| 20 | 21 Ara | JOB-21 | `gun-20/JOB-21-final-review` | 🎯 Final: README, demo, refactor |
+
+Her günün kabul kriterleri: [docs/gunluk-hedefler.md](docs/gunluk-hedefler.md)
+
+---
+
+## 🤖 Mentor ajanı (otomatik PR incelemesi)
+
+Her PR açıldığında ve her yeni push'ta [Claude Code Action](https://github.com/anthropics/claude-code-action)
+çalışır ve:
+
+- Branch adından günü ve Jira anahtarını bulur
+- `docs/gunluk-hedefler.md`'deki o günün **kabul kriterlerini** tek tek ✅/❌ olarak kontrol eder
+- Kod kalitesi, hata, güvenlik ve test eksiklerini **satır yorumu** olarak yazar
+- Değişikliğe özel **2–3 mülakat sorusu** sorar (cevaplarını PR'a yorum olarak yazabilirsin)
+- 10 üzerinden puan ve "merge'e hazır / düzeltme gerekli" kararı verir
+
+PR'da `@claude` yazarak ajana soru da sorabilirsin (ör. `@claude bu metodu neden pessimistic lock ile yazmalıyım?`).
+
+İnceleme kuralları: [CLAUDE.md](CLAUDE.md)
+
+## Tasarım kararları
+
+_Bu bölüm bootcamp ilerledikçe doldurulacak (neden pessimistic lock, neden bakiye cache'lenmiyor, neden after-commit event vb.)._
