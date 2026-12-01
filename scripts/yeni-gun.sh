@@ -39,5 +39,7 @@ git checkout -b "$B"
 
 echo ""
 echo "✅ Branch açıldı: $B"
-echo "📝 Commit formatı: $K feat: <açıklama>"
+FE="JOB-$((84 + 10#$GUN))"
+echo "📝 Backend commit: $K feat: <açıklama>"
+echo "🖥️  Önyüz commit:   $FE feat(fe): <açıklama>"
 echo "🎯 Hedefler: docs/gunluk-hedefler.md → '## Gün $GUN'"

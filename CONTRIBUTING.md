@@ -30,23 +30,30 @@ Script: `main`'i günceller, o günün branch'ini doğru adla açar ve Jira anah
 <JIRA-ANAHTARI> <tür>: <ne yapıldı>
 ```
 
-- Jira anahtarı olarak **günün Geliştirme sub-task'ının** anahtarını kullan
-  (örn. 5. gün için `JOB-35`). Sub-task anahtarları `docs/gunluk-hedefler.md`'de yazılı.
-- Türler: `feat`, `fix`, `test`, `refactor`, `docs`, `chore`
+- Backend işleri için **günün 💻 Geliştirme sub-task'ının** anahtarı (örn. 5. gün `JOB-35`),
+  önyüz işleri için **günün 🖥️ Önyüz sub-task'ının** anahtarı (örn. 5. gün `JOB-89`).
+  Hepsi `docs/gunluk-hedefler.md`'de yazılı.
+- Türler: `feat`, `fix`, `test`, `refactor`, `docs`, `chore`. Önyüz için `(fe)` scope'u ekle.
 
 Örnekler:
 
 ```
 JOB-35 feat: thread-safe transfer, sıralı kilitleme ile deadlock önleme
 JOB-38 test: TransferService unit testleri (mock/spy/stub)
+JOB-89 feat(fe): para transferi formu ve onay akışı
 ```
+
+Backend ve önyüz **aynı günlük branch'te** geliştirilir: `frontend/` klasörü önyüz, kök/servis
+klasörleri backend. PR gece 21:30'da, önyüz bloğu bitince açılır.
 
 ## Günlük akış
 
 ```bash
 ./scripts/yeni-gun.sh 5             # 14:00 · branch'i aç
-# ... kodla, sık sık commit'le ...
-git push -u origin HEAD             # 16:00 · push et
+# 14:00–16:00 backend, sık sık commit'le
+git push -u origin HEAD             # 16:00 · ara push
+# 19:30–21:30 önyüz, frontend/ altında
+git push                            # 21:30 · push et
 gh pr create --fill                 # PR aç (veya GitHub arayüzünden)
 ```
 
@@ -54,7 +61,7 @@ gh pr create --fill                 # PR aç (veya GitHub arayüzünden)
 2. ❌ olan kabul kriterlerini ve satır yorumlarını düzelt, tekrar push et (ajan yeniden inceler).
 3. PR'daki mülakat sorularını cevapla (yorum olarak). Ertesi günün sabahına kalabilir.
 4. CI yeşil ve karar "merge'e hazır" ise **Squash and merge**.
-5. Jira'da günün Geliştirme sub-task'ını **Done**'a çek.
+5. Jira'da günün 💻 Geliştirme ve 🖥️ Önyüz sub-task'larını **Done**'a çek.
 
 ## Bir gün yetişmezse
 
