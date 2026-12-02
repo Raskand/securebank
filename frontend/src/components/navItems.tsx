@@ -1,18 +1,15 @@
-import AccountBalanceWalletIcon from '@mui/icons-material/AccountBalanceWallet';
-import AdminPanelSettingsIcon from '@mui/icons-material/AdminPanelSettings';
-import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
-import type { ReactNode } from 'react';
+import { ArrowLeftRight, ShieldCheck, WalletCards, type LucideIcon } from 'lucide-react';
 
 export type NavItem = {
   label: string;
   to: string;
-  icon: ReactNode;
+  icon: LucideIcon;
   /** İleride JWT'deki role ile filtrelenecek; yetki kontrolü yine backend'de yapılır. */
   adminOnly?: boolean;
 };
 
 export const navItems: NavItem[] = [
-  { label: 'Hesaplarım', to: '/accounts', icon: <AccountBalanceWalletIcon /> },
-  { label: 'Para Transferi', to: '/transfer', icon: <SwapHorizIcon /> },
-  { label: 'Admin', to: '/admin', icon: <AdminPanelSettingsIcon />, adminOnly: true },
+  { label: 'Hesaplarım', to: '/accounts', icon: WalletCards },
+  { label: 'Para Transferi', to: '/transfer', icon: ArrowLeftRight },
+  { label: 'Admin', to: '/admin', icon: ShieldCheck, adminOnly: true },
 ];

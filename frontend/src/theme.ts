@@ -27,6 +27,7 @@ export const theme = createTheme(
     shape: { borderRadius: 8 },
     typography: {
       fontFamily: [
+        '"Inter Variable"',
         'Inter',
         '-apple-system',
         'BlinkMacSystemFont',
@@ -36,7 +37,8 @@ export const theme = createTheme(
         'Arial',
         'sans-serif',
       ].join(','),
-      h1: { fontSize: '1.75rem', fontWeight: 600 },
+      fontWeightMedium: 500,
+      h1: { fontSize: '1.75rem', fontWeight: 600, letterSpacing: '-0.02em' },
       h2: { fontSize: '1.5rem', fontWeight: 600 },
       button: { textTransform: 'none', fontWeight: 600 },
     },
@@ -44,6 +46,10 @@ export const theme = createTheme(
       MuiAppBar: { defaultProps: { elevation: 0 } },
       MuiButton: { defaultProps: { disableElevation: true } },
       MuiPaper: { defaultProps: { variant: 'outlined' } },
+      // Açılır menüler sayfanın üstünde "yüzmeli": kenarlık yerine gölge
+      MuiPopover: {
+        defaultProps: { slotProps: { paper: { variant: 'elevation', elevation: 6 } } },
+      },
     },
   },
   trTR,

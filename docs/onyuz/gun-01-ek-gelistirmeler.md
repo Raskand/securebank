@@ -228,3 +228,72 @@ Doğrulama: `tsc` temiz, `eslint` (strictTypeChecked) temiz, Prettier temiz, `np
 6. Zaman aşımı ile idempotency key birlikte çift transferi nasıl önler?
 7. "Build once, deploy many" neden önemli? `VITE_*` değişkenleri neden yeterli değil?
 8. HTTP katmanı neden doğrudan snackbar açmıyor da olay yayıyor?
+
+---
+
+## 6. UI iyileştirmeleri ve ikinci inceleme düzeltmeleri (23:40–00:00)
+
+Branch: `gun-01/JOB-85-ui-iyilestirme` (PR #14 `main`'e merge edildikten sonra `main`'den açıldı).
+
+### 6.1 Asıl sorun: MUI'nin iç boşlukları hiç uygulanmıyordu
+Senin gördüğün "logo sola yapışık, hesap ikonu sağa yapışık, menü ikonları sola yapışık, rozet yazıları okunmuyor" sorunlarının
+**ortak kökü** buydu:
+
+| Ne bekleniyordu | Ne oluyordu |
+|---|---|
+| CSS katman sırası `theme → base → mui → components → utilities` (sonra gelen kazanır) | Emotion (MUI'nin stil motoru) `@layer mui;` bildirimini `<head>`'in **en başına** ekliyordu; bizim CSS dosyasındaki sıralama satırını da build (lightningcss) sıkıştırıp atmıştı |
+| `mui` katmanı Tailwind'in reset'ini (`base`) ezer | `mui` ilk bildirilen = **en zayıf** katman oldu; Tailwind preflight'ı (`* { padding: 0; margin: 0 }`) MUI'nin Toolbar, ListItem, Button, Chip, MenuItem padding'lerini sildi |
+
+Tarayıcıda doğrulandı: Toolbar `padding-left: 0px`; sayfadaki ilk katman bildirimi `@layer mui;`.
+
+**Çözüm** (MUI'nin Tailwind v4 için önerdiği yol): `AppProviders`'ta `StyledEngineProvider`'ın **ilk çocuğu** olarak
+```tsx
+<GlobalStyles styles="@layer theme, base, mui, components, utilities;" />
+```
+Emotion bunu kendi global stillerinin ilkine yazar, yani `@layer mui;`'den önce. Sonrasında sayfadaki ilk bildirim
+`@layer theme, base, mui, components, utilities;`, Toolbar `padding-left: 24px`. (İlk denemede aynı satırı `index.html`'e koydum;
+emotion stillerini ondan da önceye eklediği için işe yaramadı, kaldırıldı.)
+
+> Ders: "Tailwind + MUI" kurulumunda katman sırası **görsel olarak** doğrulanmalı. Testler (jsdom) CSS uygulamadığı için yakalayamadı;
+> bu yüzden ekran görüntüsüyle kontrol bundan sonra her UI işinin son adımı.
+
+### 6.2 Görsel değişiklikler
+| İstek | Yapılan |
+|---|---|
+| Logo sola yapışık | Katman düzeltmesi + Toolbar `px: { xs: 2, md: 3 }`; yeni `BrandLogo`: yuvarlatılmış kare içinde `Landmark` ikonu + "SecureBank" kelime işareti (AppBar, login, 404'te ortak) |
+| Hesap ikonu sağa yapışık | Yuvarlak avatar (`UserRound`) + "Hesabım" + `ChevronDown`, hover zemini; menüde `UserRound` / `LogOut` ikonları |
+| İkonlar için lucide | `lucide-react` kuruldu, `@mui/icons-material` **kaldırıldı**. Menü: `WalletCards`, `ArrowLeftRight`, `ShieldCheck`; para birimleri: `TurkishLira`, `DollarSign`, `Euro`; ayrıca `Send`, `ArrowUpRight`, `Check`, `ChevronDown`, `Menu`, `LogOut` |
+| Sol menü ikonları sola yapışık | Liste `px: 1.5`, öğeler `px: 1.5, py: 1`, yuvarlatılmış köşe, ikon alanı 36px, "BANKACILIK" bölüm başlığı; aktif öğe: açık lacivert zemin + lacivert yazı + kalın |
+| Fontlar çok sade | **Inter Variable** (`@fontsource-variable/inter`, uygulamayla birlikte paketlenir, harici CDN yok); başlıklarda sıkı harf aralığı, rakamlarda `tabular-nums` |
+| Aktif/Bloke yazıları rozette okunmuyor | MUI Chip yerine `StatusBadge`: açık zemin + koyu yazı + ince çerçeve + renkli nokta (Aktif: zümrüt, Bloke: kehribar, Kapalı: gri). Kontrast WCAG AA'nın üstünde |
+| Hesaplar yan yana sıradan | **Hesap seçici** (`AccountSwitcher`), aşağıda |
+| `localhost:3000` | `vite.config.ts`: `server.port: 3000`, `strictPort: true` (port doluysa sessizce başka porta kaymaz); `preview` da 3000 |
+
+Ek olarak: içerik alanı `max-w-5xl` ile ortalandı; açılır menülere kenarlık yerine gölge (`MuiPopover` varsayılanı).
+
+### 6.3 Hesap seçici
+- Varsayılan **TRY hesabı** (URL'de seçim yoksa TRY, o da yoksa ilk hesap).
+- Kartın üst kısmı bir düğme: para birimi ikonu, "TRY hesabı · Türk Lirası", maskeli IBAN, durum rozeti, `ChevronDown` (açıkken döner).
+- Tıklayınca hemen altında **tüm hesaplar** açılır (MUI `Menu`: ok tuşları, Esc, odak yönetimi ve ARIA hazır). Her satırda ikon,
+  maskeli IBAN, bakiye, aktif değilse rozet; seçili olanda `Check`.
+- Seçilen hesap kartta kalır: büyük bakiye, **Para gönder** (hesap aktif değilse pasif) ve **Hesap detayı** düğmeleri.
+- Seçim URL'de: `?hesap=<id>`. Sayfa yenilense ya da link paylaşılsa da seçim korunur. **IBAN değil id** taşınır (incelemedeki URL'de IBAN notuyla uyumlu).
+- Mobilde "Türk Lirası" etiketi gizlenir, IBAN kısaltılır.
+- Kart alanında ayrı ayrı dizilmiş 3 kart (`AccountCard.tsx`) kaldırıldı.
+
+Ekran görüntüleri (`docs/onyuz/img/`):
+
+| Önce | Hesap seçici açık | USD seçili | Mobil |
+|---|---|---|---|
+| ![önce](img/gun-01-once.png) | ![seçici](img/gun-01-hesap-secici.png) | ![usd](img/gun-01-usd-secili.png) | ![mobil](img/gun-01-mobil.png) |
+
+### 6.4 İkinci gece incelemesinin (23:31) önyüz bulguları
+| Bulgu | Düzeltme | Test |
+|---|---|---|
+| **F5'te login'e atılma:** `/auth/` ön ekinin tamamı refresh'ten muaftı, `/auth/me` de dahil. Token bellekte olduğu için F5 sonrası `/auth/me` 401 → refresh denenmiyor → login | `AUTH_PATH_PREFIX` yerine `NO_REFRESH_PATHS = { login, refresh, logout }` (`endpoints.ts`) | `/auth/me` 401 → refresh → başarılı; login/refresh/logout için refresh denenmez (3 test) |
+| Refresh başarılı ama tekrar yine 401 → `session:expired` yayınlanmıyor, kullanıcı asılı kalıyor | `attempt > 0` ve 401 → `session:expired` | yeni test |
+| (Stil) Tutar regex'i `007.50` kabul ediyordu | `^-?(0\|[1-9]\d*)(\.\d{1,2})?$` | `007.50` reddedilir, `0.50` kabul |
+
+### 6.5 Testler: 11 dosya, **56 test**
+Yeni/değişen: `interceptors.test.ts` (+4), `money.test.ts` (+1), `routes.test.tsx`: "varsayılan TRY gösterilir" ve
+"seçiciden USD seçilince kartta USD kalır, menüde USD/EUR/Bloke görünür, URL'de `?hesap=`".

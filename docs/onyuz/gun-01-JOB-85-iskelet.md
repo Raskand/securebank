@@ -238,7 +238,7 @@ git fetch origin
 git checkout gun-01/JOB-2-java17-oop     # yerelde bu branch varsa: git pull --rebase origin gun-01/JOB-2-java17-oop
 cd frontend
 npm install
-npm run dev                              # http://localhost:5173 → /accounts'a yönlenir
+npm run dev                              # http://localhost:3000 → /accounts'a yönlenir
 npm test                                 # izleme modunda testler
 ```
 

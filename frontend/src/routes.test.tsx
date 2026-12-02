@@ -47,12 +47,29 @@ describe('route iskeleti', () => {
     expect(await screen.findByRole('heading', { name: 'Sayfa bulunamadı' })).toBeInTheDocument();
   });
 
-  it('Hesaplarım, AccountService’ten gelen hesapları biçimli tutarla listeler', async () => {
+  it('Hesaplarım varsayılan olarak TRY hesabını gösterir', async () => {
     renderRoute('/accounts');
 
     expect(await screen.findByText('₺125.430,75')).toBeInTheDocument();
     expect(screen.getByText('TR33 **** **** **** **** **** 1326')).toBeInTheDocument();
-    expect(screen.getByText('Bloke')).toBeInTheDocument();
+    expect(screen.queryByText('$3.200,00')).not.toBeInTheDocument();
+  });
+
+  it('hesap seçiciden USD seçilince kartta USD hesabı kalır', async () => {
+    const { router } = renderRoute('/accounts');
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole('button', { name: /Hesap seç: TRY hesabı/ }));
+    const menu = await screen.findByRole('menu', { name: 'Hesaplarım' });
+    expect(menu).toHaveTextContent('USD hesabı');
+    expect(menu).toHaveTextContent('EUR hesabı');
+    expect(menu).toHaveTextContent('Bloke');
+
+    await user.click(screen.getByRole('menuitem', { name: /USD hesabı/ }));
+
+    expect(await screen.findByText('$3.200,00')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Hesap seç: USD hesabı/ })).toBeInTheDocument();
+    expect(router.state.location.search).toMatch(/^\?hesap=/);
   });
 
   it('servis hata verirse kullanıcıya ProblemDetail mesajı gösterilir', async () => {

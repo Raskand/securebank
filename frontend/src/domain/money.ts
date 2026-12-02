@@ -10,7 +10,7 @@ export type Currency = z.infer<typeof CurrencySchema>;
  */
 export const DecimalStringSchema = z
   .string()
-  .regex(/^-?\d+(\.\d{1,2})?$/, 'Geçersiz tutar biçimi')
+  .regex(/^-?(0|[1-9]\d*)(\.\d{1,2})?$/, 'Geçersiz tutar biçimi') // baştaki sıfır yok: '007.50' geçersiz
   .brand<'DecimalString'>();
 export type DecimalString = z.infer<typeof DecimalStringSchema>;
 

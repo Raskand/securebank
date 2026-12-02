@@ -28,5 +28,16 @@ export const Endpoints = {
   },
 } as const;
 
-/** Bu ön ekle başlayan isteklerde 401 → refresh denenmez (sonsuz döngü olmasın). */
-export const AUTH_PATH_PREFIX = '/auth/';
+/**
+ * 401 alınca token yenileme DENENMEYECEK yollar.
+ * - login: 401 = "şifre yanlış", yenilenecek oturum yok
+ * - refresh: kendisi 401 verirse tekrar refresh = sonsuz döngü
+ * - logout: zaten çıkılıyor
+ * Önceden tüm '/auth/' ön eki muaftı; bu /auth/me'yi de kapsıyordu. Token bellekte olduğu için
+ * F5 sonrası /auth/me 401 alıyor, refresh denenmiyor ve kullanıcı her yenilemede login'e düşüyordu.
+ */
+export const NO_REFRESH_PATHS: ReadonlySet<string> = new Set([
+  Endpoints.auth.login,
+  Endpoints.auth.refresh,
+  Endpoints.auth.logout,
+]);
