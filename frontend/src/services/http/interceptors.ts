@@ -1,0 +1,102 @@
+import type { TokenStore } from '../auth/TokenStore';
+import type { AppEventBus } from '../events/EventBus';
+import { AUTH_PATH_PREFIX } from './endpoints';
+import type { HttpInterceptor } from './HttpClient';
+
+/** Authorization: Bearer <access token>. Token her denemede yeniden okunur (refresh sonrası doğru token). */
+export function authHeaderInterceptor(tokens: TokenStore): HttpInterceptor {
+  return {
+    name: 'auth-header',
+    beforeRequest(request) {
+      const token = tokens.get();
+      if (token) request.headers.set('Authorization', `Bearer ${token}`);
+    },
+  };
+}
+
+/**
+ * Her isteğe X-Request-Id ve dil bilgisi.
+ * Backend bu id'yi log'lara (MDC) yazar: kullanıcı "hata aldım" dediğinde önyüz ve backend
+ * log'ları bu id ile eşleştirilir. Tekrar denemede aynı id kalır (aynı mantıksal istek).
+ */
+export function requestMetaInterceptor(options: { language?: string } = {}): HttpInterceptor {
+  return {
+    name: 'request-meta',
+    beforeRequest(request) {
+      request.headers.set('X-Request-Id', request.id);
+      request.headers.set('Accept-Language', options.language ?? 'tr-TR');
+    },
+  };
+}
+
+/**
+ * 401 → access token'ı yenile → isteği BİR kez tekrarla. Yenileme başarısızsa 'session:expired'.
+ *
+ * Single-flight: aynı anda 5 istek 401 alırsa 5 kez refresh çağrılmaz; ilk çağrının Promise'i
+ * paylaşılır, hepsi onu bekler. (Refresh token rotation'da ikinci refresh, ilkinin ürettiği
+ * token'ı geçersiz kılabileceği için bu kritik.)
+ *
+ * maistro-ui'deki `config._retry` bayrağının karşılığı `request.attempt`.
+ */
+export function refreshOn401Interceptor(options: {
+  /** Tembel (lazy) çağrı: container'da AuthService ↔ HttpClient döngüsünü kırar. */
+  refresh: () => Promise<boolean>;
+  events: AppEventBus;
+}): HttpInterceptor {
+  let inFlight: Promise<boolean> | null = null;
+
+  const refreshOnce = (): Promise<boolean> => {
+    inFlight ??= options
+      .refresh()
+      .catch(() => false)
+      .finally(() => {
+        inFlight = null;
+      });
+    return inFlight;
+  };
+
+  return {
+    name: 'refresh-on-401',
+    async onError(error, request) {
+      if (error.status !== 401) return 'continue';
+      if (request.path.startsWith(AUTH_PATH_PREFIX)) return 'continue'; // login/refresh'in kendisi
+      if (request.attempt > 0) return 'continue'; // zaten bir kez denendi
+
+      const refreshed = await refreshOnce();
+      if (refreshed) return 'retry';
+      options.events.emit('session:expired', { reason: 'refresh-failed' });
+      return 'continue';
+    },
+  };
+}
+
+/** 403 → merkezi bildirim. Çağıran kod yine ApiError alır; sadece kullanıcıya haber verilir. */
+export function forbiddenInterceptor(events: AppEventBus): HttpInterceptor {
+  return {
+    name: 'forbidden',
+    onError(error, request) {
+      if (error.status === 403) {
+        events.emit('api:forbidden', {
+          message: error.problem.detail ?? 'Bu işlem için yetkin yok.',
+          path: request.path,
+        });
+      }
+      return 'continue';
+    },
+  };
+}
+
+/** 503 → "servis erişilemiyor" bandı; servis tekrar yanıt verince band kalkar. */
+export function availabilityInterceptor(events: AppEventBus): HttpInterceptor {
+  let available = true;
+  return {
+    name: 'availability',
+    afterResponse(response) {
+      const nowAvailable = response.status !== 503;
+      if (nowAvailable !== available) {
+        available = nowAvailable;
+        events.emit('api:availability', { available });
+      }
+    },
+  };
+}
