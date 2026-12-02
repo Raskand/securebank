@@ -273,7 +273,8 @@ public class Account {
 ```
 
 ### Bu sayfada olmayan, sıradaki konular
-Primitive tipler bölüm 6'da, diziler bölüm 7'de, `var` bölüm 8'de, operatörler bölüm 9'da.
+Primitive tipler bölüm 6'da, diziler bölüm 7'de, `var` bölüm 8'de, operatörler bölüm 9–10'da,
+ifadeler/komutlar/bloklar bölüm 11'de.
 
 ### Kendine sor
 1. Instance variable ile static variable farkı ne? `accountCount` neden static?
@@ -906,7 +907,152 @@ balance.compareTo(amount) >= 0;       // "bakiye yeterli mi?" kontrolü
 
 ---
 
-## 10. SecureBank için notlar
+## 10. Tüm operatörler: tek bakışta özet (dev.java · Summary of Operators)
+
+> Kaynak: [dev.java · Summary of Operators](https://dev.java/learn/language/constructs/basics/all-operators/)
+> Bölüm 9'un hızlı başvuru tablosu. Ayrıntı ve örnekler için bölüm 9.
+
+| Grup | Operatör | Açıklama |
+|---|---|---|
+| **Atama** | `=` | Değişkene değer atar |
+| **Aritmetik** | `+` | Toplama; **String birleştirme** |
+| | `-` | Çıkarma |
+| | `*` | Çarpma |
+| | `/` | Bölme |
+| | `%` | Bölümden kalan |
+| **Unary** | `+` | Pozitif değer (opsiyonel; sayılar zaten pozitif) |
+| | `-` | İşaretini ters çevirir |
+| | `++` | 1 artırır |
+| | `--` | 1 azaltır |
+| | `!` | boolean'ı tersine çevirir |
+| **Eşitlik / ilişkisel** | `==` | Eşit mi |
+| | `!=` | Eşit değil mi |
+| | `>` `>=` | Büyük / büyük eşit mi |
+| | `<` `<=` | Küçük / küçük eşit mi |
+| **Koşul** | `&&` | Mantıksal VE (short-circuit) |
+| | `\|\|` | Mantıksal VEYA (short-circuit) |
+| | `?:` | Ternary: `if-then-else` kısaltması |
+| **Tip karşılaştırma** | `instanceof` | Nesne belirtilen tipte mi |
+| **Bit / kaydırma** | `~` | Tüm bitleri ters çevirir |
+| | `<<` | Sola kaydırma |
+| | `>>` | Sağa kaydırma (işaret korunur) |
+| | `>>>` | İşaretsiz sağa kaydırma (soldan 0) |
+| | `&` | Bitwise AND |
+| | `^` | Bitwise XOR |
+| | `\|` | Bitwise OR |
+
+**Unutma:** `+` iki iş yapar (toplama + String birleştirme); `?:` bir `if-else` kısaltmasıdır.
+
+---
+
+## 11. İfadeler, komutlar ve bloklar (dev.java · Expressions, Statements and Blocks)
+
+> Kaynak: [dev.java · Expressions, Statements and Blocks](https://dev.java/learn/language/constructs/basics/expressions-statements-blocks/)
+> Not: Sayfanın kod blokları okunamadı; örnekler Oracle Java Tutorials'daki klasik örneklerden uyarlanmıştır.
+
+**Hiyerarşi:** operatörler **ifadeleri**, ifadeler **komutları**, komutlar **blokları** oluşturur.
+
+```
+Blok      {  ...  }                         ← sıfır veya daha fazla komut
+ └─ Komut   balance = balance.add(amount);   ← tam bir çalışma birimi (; ile biter)
+     └─ İfade  balance.add(amount)            ← tek bir DEĞER üretir
+         └─ Operatör / değişken / metot çağrısı
+```
+
+### İfade (expression)
+**Tanım:** Değişkenler, operatörler ve metot çağrılarından oluşan ve **tek bir değer üreten** yapı.
+
+```java
+int cadence = 0;                                   // "cadence = 0" bir ifadedir → değeri int
+anArray[0] = 100;                                  // "anArray[0] = 100" → int
+System.out.println("Element 1 at index 0: " + anArray[0]);  // "..." + anArray[0] → String
+
+int result = 1 + 2;                                // "1 + 2" → int (3)
+if (value1 == value2) {                            // "value1 == value2" → boolean
+    System.out.println("value1 == value2");
+}
+```
+- İfadenin **değer tipi**, içindeki öğelere bağlıdır. Atama ifadesi, **sol taraftaki değişkenin tipini** döndürür
+  (`cadence = 0` → `int`). Diğer ifadeler `boolean`, `String` vb. döndürebilir.
+- **Bileşik ifadeler:** Tipler uyuştuğu sürece küçük ifadeler birleştirilebilir: `1 * 2 * 3`
+
+### Değerlendirme sırası ve parantez
+- Çarpmada sıra önemli değil: `x * y * z` her sırada aynı sonuç.
+- Karışık işlemlerde sıra **sonucu değiştirir**:
+
+```java
+x + y / 100      // belirsiz görünüyor → bölme önce: x + (y / 100)
+(x + y) / 100    // ✅ niyet açık: önce toplama
+x + (y / 100)    // ✅ niyet açık: önce bölme (ilk satırla aynı)
+```
+- Parantez yoksa **yüksek öncelikli** operatör önce çalışır (`/`, `+`'dan önce; bkz. bölüm 9 tablo).
+- **İyi pratik:** Bileşik ifadelerde **parantezle niyetini göster**: okuması ve bakımı kolaylaşır.
+
+### Kayan nokta (floating point) aritmetiği: "özel bir dünya"
+```java
+double d = 0.1 + 0.2;
+System.out.println(d == 0.3);     // true beklenir ama → false
+System.out.println(d);            // 0.30000000000000004
+```
+- Kayan noktalı toplama ve **yuvarlama** nedeniyle sonuçlar şaşırtıcı olabilir.
+- Sonuç: `double`'ları `==` ile karşılaştırma; para için **`BigDecimal`** (bölüm 6 ve 9).
+
+### Komut (statement)
+Doğal dildeki **cümle** gibi: tam bir çalışma birimi. Üç türü var:
+
+**1) İfade komutları:** Şu ifadeler sonuna `;` eklenince komut olur:
+
+| Tür | Örnek |
+|---|---|
+| Atama | `aValue = 8933.234;` |
+| Artırma / azaltma | `aValue++;` |
+| Metot çağrısı | `System.out.println("Hello World!");` |
+| Nesne oluşturma | `Bicycle myBike = new Bicycle();` |
+
+> Her ifade komut olamaz: `1 + 2;` → ❌ derleme hatası *"not a statement"* (JS'te sorun yok, Java'da hata).
+
+**2) Bildirim komutları:** Değişken bildirir: `double aValue = 8933.234;`
+
+**3) Akış kontrol komutları:** `if`, `switch`, `for`, `while`, `break`, `return`…
+Komutların çalışma sırasını düzenler; bir sonraki derste (Control Flow).
+
+### Blok (block)
+- Dengeli süslü parantezler `{ }` arasındaki **sıfır veya daha fazla** komut.
+- Tek bir komutun yazılabildiği **her yere** blok yazılabilir.
+
+```java
+class BlockDemo {
+    public static void main(String[] args) {
+        boolean condition = true;
+        if (condition) { // 1. blok başlangıcı
+            System.out.println("Condition is true.");
+        } // 1. blok sonu
+        else { // 2. blok başlangıcı
+            System.out.println("Condition is false.");
+        } // 2. blok sonu
+    }
+}
+```
+
+**Blok kapsamı (ek):** Blok içinde bildirilen değişken **blok dışında görünmez** (JS'teki `let`/`const` gibi).
+```java
+if (condition) {
+    int fee = 5;
+}
+// System.out.println(fee);   // ❌ cannot find symbol
+```
+
+### Kendine sor
+1. İfade, komut ve blok arasındaki fark nedir? Birer örnek ver.
+2. `cadence = 0` ifadesinin değeri ve tipi nedir?
+3. `x + y / 100` nasıl değerlendirilir? Niyetini nasıl netleştirirsin?
+4. `0.1 + 0.2 == 0.3` neden `false`?
+5. Hangi ifadeler `;` ile komut olabilir? `1 + 2;` neden derlenmez?
+6. Bir blok içinde tanımlanan değişkene blok dışından erişilebilir mi?
+
+---
+
+## 12. SecureBank için notlar
 
 - Modül adı: **`bank-core`**, groupId: **`com.securebank`**.
 - `pom.xml`'de **`<maven.compiler.release>17</maven.compiler.release>`**: JDK 21 ile çalışıyoruz, ama
