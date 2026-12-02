@@ -273,7 +273,7 @@ public class Account {
 ```
 
 ### Bu sayfada olmayan, sıradaki konular
-Primitive tipler bölüm 6'da, diziler bölüm 7'de, `var` bölüm 8'de.
+Primitive tipler bölüm 6'da, diziler bölüm 7'de, `var` bölüm 8'de, operatörler bölüm 9'da.
 
 ### Kendine sor
 1. Instance variable ile static variable farkı ne? `accountCount` neden static?
@@ -720,7 +720,193 @@ Proje Java 17 hedefliyor; `var` serbestçe kullanılabilir. Ama mülakatta ve ko
 
 ---
 
-## 9. SecureBank için notlar
+## 9. Operatörler (dev.java · Using Operators)
+
+> Kaynak: [dev.java · Using Operators in Your Programs](https://dev.java/learn/language/constructs/basics/using-operators/)
+> Not: Sayfanın demo programları (ArithmeticDemo, PrePostDemo, InstanceofDemo, BitDemo …) okunamadı;
+> örnekler Oracle Java Tutorials'daki klasik demolardan uyarlanmıştır. "Java'ya özgü tuzaklar" bölümü ektir.
+
+### Öncelik tablosu (yüksekten düşüğe)
+Aynı seviyedeki ikili operatörler **soldan sağa**, atama operatörleri **sağdan sola** değerlendirilir.
+
+| # | Kategori | Operatörler |
+|---|---|---|
+| 1 | Postfix | `expr++` `expr--` |
+| 2 | Unary | `++expr` `--expr` `+expr` `-expr` `~` `!` |
+| 3 | Çarpımsal | `*` `/` `%` |
+| 4 | Toplamsal | `+` `-` |
+| 5 | Kaydırma (shift) | `<<` `>>` `>>>` |
+| 6 | İlişkisel | `<` `>` `<=` `>=` `instanceof` |
+| 7 | Eşitlik | `==` `!=` |
+| 8 | Bitwise AND | `&` |
+| 9 | Bitwise XOR | `^` |
+| 10 | Bitwise OR | `\|` |
+| 11 | Mantıksal AND | `&&` |
+| 12 | Mantıksal OR | `\|\|` |
+| 13 | Ternary | `? :` |
+| 14 | Atama | `=` `+=` `-=` `*=` `/=` `%=` `&=` `^=` `\|=` `<<=` `>>=` `>>>=` |
+
+> Emin değilsen **parantez kullan**; okunabilirlik öncelik ezberinden önemli.
+
+### Atama: `=`
+Sağdaki değeri soldaki değişkene atar. Nesne **referansları** da atanabilir:
+```java
+int cadence = 0;
+Account a = new Account("TR12...");
+Account b = a;          // b ve a AYNI nesneyi gösterir (kopya değil)
+```
+
+### Aritmetik operatörler
+
+| Operatör | Anlamı |
+|---|---|
+| `+` | Toplama; **String birleştirme** |
+| `-` | Çıkarma |
+| `*` | Çarpma |
+| `/` | Bölme |
+| `%` | Kalan (mod) |
+
+```java
+int result = 1 + 2;     // 3
+result = result - 1;    // 2
+result = result * 2;    // 4
+result = result / 2;    // 2
+result = result + 8;    // 10
+result = result % 7;    // 3
+
+String firstString = "This is";
+String secondString = " a concatenated string.";
+String thirdString = firstString + secondString;   // "This is a concatenated string."
+```
+
+### Unary (tekli) operatörler
+
+| Operatör | Anlamı |
+|---|---|
+| `+` | Pozitif değer (yazmasan da sayı pozitiftir) |
+| `-` | İşaretini ters çevirir |
+| `++` | 1 artırır |
+| `--` | 1 azaltır |
+| `!` | boolean'ı tersine çevirir |
+
+**Prefix ve postfix farkı (`++x` ve `x++`)**
+- İkisi de değişkeni 1 artırır.
+- `++x` (prefix) ifade olarak **YENİ** değeri verir; `x++` (postfix) **ESKİ** değeri verir.
+- Tek başına (`i++;`) kullanıldığında fark yok; büyük bir ifadenin içinde fark eder.
+
+```java
+int i = 3;
+i++;
+System.out.println(i);      // 4
+++i;
+System.out.println(i);      // 5
+System.out.println(++i);    // 6  → önce artır, sonra kullan
+System.out.println(i++);    // 6  → önce kullan, sonra artır
+System.out.println(i);      // 7
+```
+
+### Eşitlik ve karşılaştırma
+
+| Operatör | Anlamı |
+|---|---|
+| `==` | Eşit |
+| `!=` | Eşit değil |
+| `>` `>=` | Büyük, büyük eşit |
+| `<` `<=` | Küçük, küçük eşit |
+
+- İki **primitive**'i karşılaştırırken `=` değil `==` kullan.
+- JS'teki `===` / `!==` Java'da **yok**; Java'da otomatik tip dönüşümlü "gevşek eşitlik" de yok.
+
+### Koşul (mantıksal) operatörler
+- `&&` (VE) ve `||` (VEYA) iki boolean üzerinde çalışır.
+- **Short-circuit:** İkinci ifade sadece gerekirse değerlendirilir.
+
+```java
+if (account != null && account.isActive()) { ... }   // account null ise isActive() ÇAĞRILMAZ → NPE yok
+```
+
+**Ternary `? :`**: `if-else`'in kısa hali. Kısa ve yan etkisiz ifadelerde okunabilirliği artırıyorsa kullan.
+```java
+String label = balance.signum() >= 0 ? "Alacak" : "Borç";
+```
+
+### Tip karşılaştırma: `instanceof`
+Bir nesnenin bir sınıfın, alt sınıfın veya bir interface'i uygulayan bir sınıfın örneği olup olmadığını test eder.
+```java
+class Parent {}
+class Child extends Parent implements MyInterface {}
+interface MyInterface {}
+
+Parent obj1 = new Parent();
+Parent obj2 = new Child();
+
+obj1 instanceof Parent        // true
+obj1 instanceof Child         // false
+obj1 instanceof MyInterface   // false
+obj2 instanceof Parent        // true
+obj2 instanceof Child         // true
+obj2 instanceof MyInterface   // true
+null instanceof Parent        // false  ← null HİÇBİR ŞEYİN örneği değildir
+```
+> Java 16+ **pattern matching**: `if (obj instanceof Child c) { c.... }`: Gün 02'de.
+
+### Bit ve kaydırma operatörleri (az kullanılır)
+
+| Operatör | Anlamı |
+|---|---|
+| `~` | Tüm bitleri ters çevirir (`00000000` → `11111111`) |
+| `<<` | Sola kaydır |
+| `>>` | Sağa kaydır (işaret biti korunur) |
+| `>>>` | İşaretsiz sağa kaydır (soldan 0 gelir) |
+| `&` | Bitwise AND |
+| `^` | Bitwise XOR |
+| `\|` | Bitwise OR |
+
+```java
+int bitmask = 0x000F;
+int val = 0x2222;
+System.out.println(val & bitmask);   // 2
+System.out.println(1 << 3);          // 8  (1 × 2³)
+```
+
+### Birleşik atama operatörleri
+`x += 1;` ile `x = x + 1;` aynı sonucu verir. Tam liste: `+=` `-=` `*=` `/=` `%=` `&=` `^=` `|=` `<<=` `>>=` `>>>=`
+
+### Java'ya özgü tuzaklar (JS'ten gelen biri için)
+
+| Durum | Sonuç | Not |
+|---|---|---|
+| `7 / 2` | `3` | İki `int` → **tam sayı bölmesi**, ondalık atılır. `7 / 2.0` → `3.5` |
+| `-7 % 3` | `-1` | Kalanın işareti **soldaki** sayıyla aynı |
+| `"1" + 2 + 3` | `"123"` | Soldan sağa: önce String olunca gerisi birleştirme |
+| `1 + 2 + "3"` | `"33"` | Önce `1+2=3`, sonra `"3"` ile birleştirme |
+| `'a' + 1` | `98` | `char` sayısal tiptir (`int`'e yükselir) |
+| `s1 == s2` (String) | **referans** karşılaştırır | İçerik için `s1.equals(s2)` |
+| `new BigDecimal("2.0").equals(new BigDecimal("2.00"))` | `false` | `equals` ölçeği (scale) de karşılaştırır → para için `compareTo(...) == 0` |
+| `a & b` (boolean) | iki tarafı da değerlendirir | `&&` short-circuit yapar; `&` yapmaz |
+| `byte b = 10; b = b + 1;` | ❌ derleme hatası | `b + 1` `int` olur; `b += 1;` ✅ (birleşik atama gizli cast yapar) |
+
+```java
+// SecureBank: bakiye karşılaştırma
+BigDecimal balance = new BigDecimal("100.00");
+BigDecimal amount  = new BigDecimal("100");
+balance.equals(amount);               // false  ❌ (scale farklı: 2 vs 0)
+balance.compareTo(amount) == 0;       // true   ✅
+balance.compareTo(amount) >= 0;       // "bakiye yeterli mi?" kontrolü
+```
+
+### Kendine sor
+1. `i++` ile `++i` arasındaki fark nedir? `int i = 5; int j = i++ + ++i;` → `j` kaç?
+2. `&&` ile `&` arasındaki fark nedir? Short-circuit neden NPE'yi önler?
+3. `null instanceof Object` sonucu nedir?
+4. `7 / 2` neden `3`'tür? `3.5` almak için ne yaparsın?
+5. İki `String`'i neden `==` ile karşılaştırmamalısın?
+6. İki `BigDecimal` tutarı neden `equals` yerine `compareTo` ile karşılaştırırız?
+7. `byte b = 1; b = b + 1;` neden derlenmez ama `b += 1;` derlenir?
+
+---
+
+## 10. SecureBank için notlar
 
 - Modül adı: **`bank-core`**, groupId: **`com.securebank`**.
 - `pom.xml`'de **`<maven.compiler.release>17</maven.compiler.release>`**: JDK 21 ile çalışıyoruz, ama
