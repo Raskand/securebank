@@ -274,7 +274,7 @@ public class Account {
 
 ### Bu sayfada olmayan, sıradaki konular
 Primitive tipler bölüm 6'da, diziler bölüm 7'de, `var` bölüm 8'de, operatörler bölüm 9–10'da,
-ifadeler/komutlar/bloklar bölüm 11'de, akış kontrolü bölüm 12'de, `switch` bölüm 13'te.
+ifadeler/komutlar/bloklar bölüm 11'de, akış kontrolü bölüm 12'de, `switch` bölüm 13'te, switch expression ve `yield` bölüm 14'te.
 
 ### Kendine sor
 1. Instance variable ile static variable farkı ne? `accountCount` neden static?
@@ -1575,7 +1575,7 @@ switch (code) {          // 💥 NullPointerException (unboxing)
 ```
 
 ### 13.8 Bu sayfada olmayan
-Arrow syntax (`case X ->`) ve **switch expression** bir sonraki derste ("Branching with Switch Expressions"). Kısa önizleme 12.8'de.
+Arrow syntax (`case X ->`) ve **switch expression** bir sonraki derste ("Branching with Switch Expressions"), bkz. **bölüm 14**.
 
 ### JS/TS karşılaştırması
 
@@ -1614,7 +1614,306 @@ String statusMessage(AccountStatus status) {
 
 ---
 
-## 14. SecureBank için notlar
+## 14. Switch expression ve `yield` (dev.java · Branching with Switch Expressions)
+
+> Kaynak: [dev.java · Branching with Switch Expressions](https://dev.java/learn/language/constructs/basics/switch-expression/)
+>
+> Not: Sayfanın kod blokları yine okunamadı. Örnekler sayfanın anlattığı senaryolara göre yazıldı
+> (JEP 361 ve Oracle dokümantasyonundaki örneklerle aynı yapıda). "Derleyici ne der?" notları
+> Java 17 davranışına göredir.
+
+Switch expression **Java 14** ile geldi (JEP 361). Klasik switch komutu kaldırılmadı ve davranışı değişmedi. İkisi yan yana yaşar.
+
+### 14.1 Neden yeni bir switch?
+dev.java klasik switch'in üç sorununu sayıyor:
+
+| # | Klasik switch'in sorunu | Switch expression'ın çözümü |
+|---|---|---|
+| 1 | Fall-through varsayılan davranış: `break` unutulursa bug | `case X ->` sadece kendi sağ tarafını çalıştırır, fall-through yok |
+| 2 | Tüm switch bloğu **tek bir kapsam**: bir `case`'te tanımlanan değişken diğerlerinde de "görünür" | Her `->` sağ tarafı kendi bloğu, değişkenler o bloğa yereldir |
+| 3 | Switch bir **değer üretemez**, her `case`'te aynı değişkene atama yapılır | Switch bir **ifade (expression)** olur, doğrudan değer döndürür |
+
+Sorun 2'nin örneği:
+```java
+switch (day) {
+    case 1:
+        String label = "Pzt";   // kapsam: TÜM switch bloğu
+        break;
+    case 2:
+        String label = "Sal";   // ❌ variable label is already defined
+        break;
+}
+```
+
+### 14.2 Arrow (`->`) söz dizimi
+```java
+case SABİT1, SABİT2 -> tek ifade;
+case SABİT3         -> { blok }
+case SABİT4         -> throw new SomeException();
+```
+
+| Kural | Açıklama |
+|---|---|
+| Sağ taraf | Tek bir **ifade**, bir **blok** `{ }` ya da bir **`throw`** olabilir |
+| Fall-through | **Yok**: sadece eşleşen etiketin sağ tarafı çalışır, `break` gerekmez |
+| Çoklu etiket | `case 1, 7 ->` (virgülle ayrılır), klasikteki `case 1: case 7:` yerine |
+| Kapsam | Bloğun içinde tanımlanan değişken o bloğa yereldir |
+
+Arrow söz dizimi **switch komutunda da** kullanılabilir, yani değer üretmesi şart değildir:
+```java
+switch (day) {
+    case SATURDAY, SUNDAY -> System.out.println("Hafta sonu");
+    default               -> System.out.println("Hafta içi");
+}
+```
+
+### 14.3 Değer üretmek: switch'i ifade olarak kullanmak
+Klasik yöntem (komut + atama):
+```java
+int numLetters;
+switch (day) {
+    case MONDAY: case FRIDAY: case SUNDAY:
+        numLetters = 6;
+        break;
+    case TUESDAY:
+        numLetters = 7;
+        break;
+    case THURSDAY: case SATURDAY:
+        numLetters = 8;
+        break;
+    case WEDNESDAY:
+        numLetters = 9;
+        break;
+    default:
+        throw new IllegalStateException("Bilinmeyen gün: " + day);
+}
+```
+
+Switch expression ile:
+```java
+int numLetters = switch (day) {
+    case MONDAY, FRIDAY, SUNDAY -> 6;
+    case TUESDAY                -> 7;
+    case THURSDAY, SATURDAY     -> 8;
+    case WEDNESDAY              -> 9;
+};                                  // ⚠️ ifade olduğu için sonda ; var
+```
+`numLetters` artık `final` bile yapılabilir: tek atama, her yol bir değer üretiyor. Switch expression bir değerin beklendiği **her yerde** kullanılabilir: atama, `return`, metot argümanı, string birleştirme.
+
+```java
+return switch (status) { ... };
+System.out.println("Harf: " + switch (day) { case MONDAY -> 6; default -> 0; });
+```
+
+### 14.4 `yield`: detaylı
+
+#### Sorun: bloktan nasıl değer döndürülür?
+`case X -> ifade;` tek satırlıksa ifadenin değeri switch'in değeri olur. Peki sağ taraf bir **blok** ise (önce log at, sonra hesapla) değer nasıl verilir?
+
+İlk akla gelen `return`:
+```java
+int code = switch (status) {
+    case ACTIVE -> 1;
+    default -> {
+        log.warn("Beklenmeyen durum");
+        return 0;          // ❌ derlenmez
+    }
+};
+```
+dev.java'nın vurguladığı nokta: `return` burada **belirsizdir**. Metottan mı çıkılsın, yoksa switch'e değer mi verilsin? Java bu belirsizliği kabul etmez. Switch expression'ın içinden `return` ile metottan çıkmak **yasaktır**. Derleyici: `attempting to return out of a switch expression`.
+
+#### Çözüm: `yield`
+```java
+int code = switch (status) {
+    case ACTIVE -> 1;
+    default -> {
+        log.warn("Beklenmeyen durum: {}", status);
+        yield 0;           // ✅ switch ifadesinin değeri 0 olur, metot devam eder
+    }
+};
+```
+`yield değer;` şu anlama gelir: **"Bu switch ifadesinden çık ve değeri bu olsun."** Metottan çıkmaz. Kontrol, switch ifadesinin bittiği yere döner (burada `code`'a atamaya).
+
+#### `yield`, `return` ve `break` karşılaştırması
+
+| | `return` | `break` | `yield` |
+|---|---|---|---|
+| Neyden çıkar? | **Metottan** | En içteki `switch`/döngüden | **Switch expression**'dan |
+| Değer taşır mı? | Dönüş tipi `void` değilse evet | Hayır | **Her zaman** (değersiz `yield;` yok) |
+| Switch expression içinde kullanılabilir mi? | ❌ (metottan çıkamazsın) | ❌ (switch expression'dan `break` ile çıkılamaz) | ✅ |
+| Switch komutu içinde kullanılabilir mi? | ✅ | ✅ | ❌ `yield outside of switch expression` |
+| Java sürümü | 1.0 | 1.0 | 14 |
+
+Kısaca: **switch expression'dan çıkmanın tek yolu bir değer üretmek (`->` ifadesi veya `yield`) ya da exception fırlatmaktır.**
+
+#### `yield`'in kuralları
+1. **Sadece switch expression içinde** kullanılır. Değer üretmeyen bir switch komutunda kullanırsan derleme hatası.
+2. **Mutlaka bir değer** alır ve bu değer `void` olamaz. `yield;` veya `yield log(...)` (void metot) derlenmez. (dev.java Control Flow sayfası da bunu söyler, bkz. 12.8.)
+3. Değerin tipi, switch ifadesinin hedef tipiyle **uyumlu** olmalı. `int x = switch(...) { ... yield "a"; }` derlenmez.
+4. Bloğun **her çıkış yolu** ya `yield` ya da `throw` ile bitmeli. Bir yol değersiz biterse: `switch rule completes without providing a value`.
+   ```java
+   default -> {
+       if (amount.signum() > 0) {
+           yield "pozitif";
+       }
+       // ❌ buradan çıkış yok: else durumunda değer üretilmiyor
+   }
+   ```
+   Doğrusu:
+   ```java
+   default -> {
+       if (amount.signum() > 0) {
+           yield "pozitif";
+       }
+       yield "sıfır veya negatif";   // ✅ her yol değer üretiyor
+   }
+   ```
+5. **İç içe switch** varsa `yield` **en içteki** switch expression'a değer verir (iç içe döngüde `break`'in en içtekini bitirmesi gibi).
+   ```java
+   String s = switch (a) {
+       case 1 -> {
+           int inner = switch (b) {
+               case 1 -> 10;
+               default -> { yield 20; }   // iç switch'in değeri
+           };
+           yield "iç sonuç: " + inner;     // dış switch'in değeri
+       }
+       default -> "diğer";
+   };
+   ```
+6. `yield` bir **contextual keyword**'dür (bağlama göre anahtar kelime), tam anahtar kelime değildir. Eski kodda `int yield = 5;` gibi bir değişken adı hâlâ derlenir (önerilmez). Ama adı `yield` olan bir metodu **niteliksiz** çağıramazsın: `yield(1);` hata verir, `Thread.yield();` veya `this.yield(1);` yazmalısın.
+
+#### `yield` ne zaman gerekir, ne zaman gerekmez?
+
+| Durum | `yield` gerekir mi? | Örnek |
+|---|---|---|
+| `case X -> ifade;` (tek ifade) | Hayır, ifadenin değeri otomatik switch'in değeri | `case ACTIVE -> 1;` |
+| `case X -> { blok }` | **Evet**, blok değeri `yield` ile verir | `default -> { log(); yield 0; }` |
+| `case X -> throw ...;` | Hayır, exception fırlatılır, değer gerekmez | `case CLOSED -> throw new ...;` |
+| Klasik `case X:` (iki nokta) + switch **expression** | **Evet**, her değer `yield` ile | aşağıya bak |
+| Switch **komutu** (değer üretmiyor) | Hayır, **kullanılamaz** bile | |
+
+#### Klasik `:` söz dizimiyle switch expression
+Switch expression, `case L:` biçimiyle de yazılabilir. O zaman **fall-through geri gelir** ve değerler **`yield`** ile döndürülür:
+```java
+int numLetters = switch (day) {
+    case MONDAY:
+    case FRIDAY:
+    case SUNDAY:
+        System.out.println("6 harfli");
+        yield 6;                     // break değil yield
+    case TUESDAY:
+        yield 7;
+    default:
+        yield day.toString().length();
+};
+```
+Burada `yield`, klasik switch'teki **`break` + atama** ikilisinin yerini alır. Bu biçimde `yield` unutulursa bir sonraki `case`'e **düşülür** (fall-through). O yüzden pratikte **arrow biçimi tercih edilir**.
+
+⚠️ Aynı switch içinde `case A ->` ile `case B:` **karıştırılamaz**. Derleyici: `different case kinds used in the switch`.
+
+#### `yield` neden `return`'den farklı bir kelime?
+Java tasarımcıları (JEP 354/361) önce `break değer;` söz dizimini denedi (Java 12–13 preview), sonra `yield` olarak değiştirdi. Sebep: `break`'in döngülerdeki etiketli kullanımıyla (`break search;`) karışıyordu. `break x;` değer mi döndürüyor, `x` etiketine mi çıkıyor? `yield` tek bir anlam taşır: **değer ver.** Mülakatta "Java 12'de bu neydi?" diye sorulursa cevap: `break value` (preview).
+
+#### JS/TS karşılaştırması
+JS'te switch bir ifade değildir. Aynı şeyi yapmak için ya IIFE ya da nesne tablosu kullanırsın:
+```ts
+// TS: switch'ten değer almak için IIFE
+const code = (() => {
+  switch (status) {
+    case "ACTIVE": return 1;
+    default:
+      console.warn("Beklenmeyen");
+      return 0;           // burada return IIFE'den çıkar (Java'daki yield'in işi)
+  }
+})();
+```
+Java'daki `yield`, bu IIFE içindeki `return`'ün yaptığı işi yapar ama metottan çıkmaz. Kotlin'deki `when` ifadesine ya da Rust'taki `match`'e daha çok benzer.
+
+### 14.5 Exhaustiveness (kapsayıcılık)
+
+| | Switch **komutu** (klasik) | Switch **expression** |
+|---|---|---|
+| Her değer bir `case`'e eşleşmek zorunda mı? | Hayır | **Evet**, derleyici kontrol eder |
+| Eşleşme yoksa ne olur? | **Sessizce hiçbir şey yapmaz** (bug gizler) | Bu duruma derleme izin vermez |
+| `default` | Opsiyonel | Genelde gerekli, ama **enum'un tüm sabitleri** varsa gerekmez |
+
+Neden zorunlu? Bir ifade **her zaman** bir değer üretmek zorundadır. `int x = switch(...)` eşleşme olmazsa `x` ne olurdu?
+
+**Enum ve `default`:**
+```java
+enum AccountStatus { ACTIVE, FROZEN, CLOSED }
+
+String label = switch (status) {
+    case ACTIVE -> "Aktif";
+    case FROZEN -> "Dondurulmuş";
+    case CLOSED -> "Kapalı";
+    // default yok: tüm sabitler kapsandı, derleyici memnun
+};
+```
+`default` yazmamanın faydası: enum'a `PENDING` eklersen bu switch **derleme hatası** verir (`the switch expression does not cover all possible input values`) ve tüm kullanım yerlerini derleyici sana bulur. `default` koysaydın yeni değer sessizce `default`'a düşerdi.
+
+Peki enum başka bir jar'da güncellenip bu kod **yeniden derlenmeden** çalışırsa? Derleyici, enum switch expression'ına görünmez bir `default` ekler. Bu `default` normalde hiç çalışmaz. Yeni sabit gelirse runtime'da exception fırlatır: Java 17'de **`IncompatibleClassChangeError`**, Java 21+'da `MatchException`.
+
+TS karşılığı: discriminated union + `never` ile exhaustive check. Java'da bunu derleyici bedavaya yapar.
+
+### 14.6 `null` selector
+Java 17'de switch expression da klasik switch gibi **`null` selector'da `NullPointerException`** fırlatır. dev.java sayfası `null` kabul eden switch'in Java 17'de **preview** olduğunu söyler. Bu özellik (pattern matching for switch ve `case null`) **Java 21'de kalıcı** oldu. Biz Java 17 hedeflediğimiz için **kullanamayız**, null kontrolünü switch'ten önce yap:
+```java
+if (status == null) {
+    throw new IllegalArgumentException("status boş olamaz");
+}
+String label = switch (status) { ... };
+```
+
+### 14.7 Hepsi bir arada: klasik vs yeni
+
+| Özellik | Klasik `case X:` komutu | `case X ->` komutu | `case X ->` expression | `case X:` expression |
+|---|---|---|---|---|
+| Değer üretir | ❌ | ❌ | ✅ | ✅ |
+| Fall-through | ✅ (varsayılan) | ❌ | ❌ | ✅ |
+| `break` | ✅ | ✅ (gereksiz) | ❌ | ❌ |
+| `yield` | ❌ | ❌ | Sadece blokta | ✅ (zorunlu) |
+| Exhaustive olmak zorunda | ❌ | ❌ | ✅ | ✅ |
+| Sonda `;` | ❌ | ❌ | ✅ | ✅ |
+
+### SecureBank bağlantısı
+```java
+// Transfer ücreti: kanal enum'una göre, BigDecimal ile
+BigDecimal fee = switch (channel) {
+    case INTERNAL -> BigDecimal.ZERO;
+    case EFT      -> new BigDecimal("5.00");
+    case SWIFT    -> {
+        BigDecimal pct = amount.multiply(new BigDecimal("0.001"));
+        yield pct.max(new BigDecimal("25.00"));    // en az 25
+    }
+};
+```
+
+```java
+// Exception -> HTTP status eşlemesi (ileride @ControllerAdvice'ta)
+HttpStatus status = switch (errorCode) {
+    case INSUFFICIENT_BALANCE -> HttpStatus.UNPROCESSABLE_ENTITY;
+    case ACCOUNT_LOCKED       -> HttpStatus.LOCKED;           // 423
+    case DUPLICATE_REQUEST    -> HttpStatus.CONFLICT;         // 409
+    case RATE_LIMITED         -> HttpStatus.TOO_MANY_REQUESTS; // 429
+};
+```
+`default` yazmıyoruz: yeni bir hata kodu eklendiğinde derleyici bu eşlemeyi güncellemeyi unutmamızı engeller.
+
+### Kendine sor
+1. Switch expression içindeki bir bloktan neden `return` ile değer döndüremezsin? `yield` bu sorunu nasıl çözer?
+2. `yield`, `return` ve `break` arasındaki farkı tek cümleyle anlat. Hangisi metottan çıkar?
+3. `case X -> 5;` satırında `yield` neden gerekmiyor da `case X -> { ... }` içinde gerekiyor?
+4. `yield`'i değer üretmeyen bir switch komutunda kullanırsan ne olur?
+5. Enum switch expression'da `default` yazmamak neden bazen **daha güvenli**dir?
+6. `case A ->` ile `case B:` aynı switch'te kullanılabilir mi?
+7. Java 12–13'te `yield`'in yerinde ne vardı, neden değiştirildi?
+8. Java 17'de switch expression'a `null` gelirse ne olur? `case null` kullanabilir miyiz?
+
+---
+
+## 15. SecureBank için notlar
 
 - Modül adı: **`bank-core`**, groupId: **`com.securebank`**.
 - `pom.xml`'de **`<maven.compiler.release>17</maven.compiler.release>`**: JDK 21 ile çalışıyoruz, ama
