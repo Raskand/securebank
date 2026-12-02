@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { IbanSchema } from './iban';
-import { MoneySchema } from './money';
+import { MoneySchema, PositiveMoneySchema } from './money';
 
 export const TransferStatusSchema = z.enum(['PENDING_OTP', 'COMPLETED', 'FAILED']);
 export type TransferStatus = z.infer<typeof TransferStatusSchema>;
@@ -9,7 +9,7 @@ export const CreateTransferRequestSchema = z
   .object({
     fromIban: IbanSchema,
     toIban: IbanSchema,
-    amount: MoneySchema,
+    amount: PositiveMoneySchema,
     description: z.string().max(140).optional(),
   })
   .refine((r) => r.fromIban !== r.toIban, {

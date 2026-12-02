@@ -29,7 +29,8 @@ src/
 ├── domain/                  # zod şemaları = backend DTO sözleşmesi; tipler şemadan türetilir
 ├── services/
 │   ├── container/           # tipli DI container, token, useService
-│   ├── http/                # HttpClient, FetchHttpClient, ApiError/NetworkError/ContractError
+│   ├── http/                # HttpClient, FetchHttpClient, interceptors, endpoints, hatalar
+│   ├── events/              # tipli EventBus, useAppEvent
 │   ├── auth/ accounts/ transfers/   # arayüz + Http* + InMemory* gerçekleştirmeler
 │   ├── tokens.ts            # tüm servis token'ları
 │   └── createAppContainer.ts  # composition root (mock | http)
@@ -42,3 +43,4 @@ Ayrıntılı açıklamalar:
 
 - [`docs/onyuz/gun-01-JOB-85-iskelet.md`](../docs/onyuz/gun-01-JOB-85-iskelet.md): iskelet, routing, layout
 - [`docs/onyuz/gun-01-service-container-tailwind.md`](../docs/onyuz/gun-01-service-container-tailwind.md): ServiceContainer, Tailwind, TS kurgusu
+- [`docs/onyuz/gun-01-ek-gelistirmeler.md`](../docs/onyuz/gun-01-ek-gelistirmeler.md): interceptor'lar (401 refresh, 403, 503), endpoint'ler, runtime config, zaman aşımı, dosya indirme

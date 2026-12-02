@@ -1,61 +1,58 @@
-import type { TokenStore } from '../auth/TokenStore';
 import { ApiError, ContractError, NetworkError, ProblemDetailSchema } from './errors';
-import type { HttpClient, HttpMethod, RequestOptions } from './HttpClient';
+import type {
+  DownloadedFile,
+  DownloadOptions,
+  HttpClient,
+  HttpInterceptor,
+  HttpMethod,
+  OutgoingRequest,
+  QueryParams,
+  RequestOptions,
+} from './HttpClient';
 
 export interface FetchHttpClientOptions {
   baseUrl: string;
-  tokenStore: TokenStore;
+  /** Sırayla çalışır: auth header, request id, 401 refresh, 403, 503 ... */
+  interceptors?: readonly HttpInterceptor[] | undefined;
+  /** Varsayılan zaman aşımı (ms). Bankacılıkta asılı kalan istek, çift gönderime davetiyedir. */
+  timeoutMs?: number | undefined;
   /** Testte sahte fetch vermek için. */
   fetchFn?: typeof fetch | undefined;
+  /** İstek kimliği üretici (testte sabit değer için). */
+  newRequestId?: (() => string) | undefined;
 }
 
+const DEFAULT_TIMEOUT_MS = 15_000;
+const MAX_ATTEMPTS = 2; // ilk deneme + interceptor'un istediği en fazla 1 tekrar
+
 /**
- * fetch sarmalayıcısı. Tek yerde:
- * - Authorization: Bearer <access token> (token bellekte, localStorage'da değil)
- * - Idempotency-Key header'ı
- * - 2xx dışı yanıtları ProblemDetail → ApiError'a çevirme
- * - Yanıtı zod şemasıyla doğrulama (sözleşme kırılırsa ContractError)
+ * fetch sarmalayıcısı (maistro-ui'deki BaseService + ServiceMethodWrapper'ın tipli, Promise tabanlı karşılığı).
+ * Tek yerde: interceptor zinciri, zaman aşımı, ProblemDetail → ApiError, zod ile yanıt doğrulama.
  */
 export class FetchHttpClient implements HttpClient {
   readonly #baseUrl: string;
-  readonly #tokenStore: TokenStore;
+  readonly #interceptors: readonly HttpInterceptor[];
+  readonly #timeoutMs: number;
   readonly #fetch: typeof fetch;
+  readonly #newRequestId: () => string;
 
-  constructor({ baseUrl, tokenStore, fetchFn }: FetchHttpClientOptions) {
+  constructor({
+    baseUrl,
+    interceptors = [],
+    timeoutMs,
+    fetchFn,
+    newRequestId,
+  }: FetchHttpClientOptions) {
     this.#baseUrl = baseUrl.replace(/\/+$/, '');
-    this.#tokenStore = tokenStore;
+    this.#interceptors = interceptors;
+    this.#timeoutMs = timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.#fetch = fetchFn ?? globalThis.fetch.bind(globalThis);
+    this.#newRequestId = newRequestId ?? (() => crypto.randomUUID());
   }
 
   async request<T>(method: HttpMethod, path: string, options: RequestOptions<T>): Promise<T> {
-    const url = this.#buildUrl(path, options.query);
-    const headers = new Headers({ Accept: 'application/json' });
-
-    const token = this.#tokenStore.get();
-    if (token) headers.set('Authorization', `Bearer ${token}`);
-    if (options.idempotencyKey) headers.set('Idempotency-Key', options.idempotencyKey);
-
-    const init: RequestInit = { method, headers, credentials: 'include' };
-    if (options.body !== undefined) {
-      headers.set('Content-Type', 'application/json');
-      init.body = JSON.stringify(options.body);
-    }
-    if (options.signal) init.signal = options.signal;
-
-    let response: Response;
-    try {
-      response = await this.#fetch(url, init);
-    } catch (cause) {
-      throw new NetworkError(cause);
-    }
-
-    const payload: unknown = await readJson(response);
-
-    if (!response.ok) {
-      const parsed = ProblemDetailSchema.safeParse(payload);
-      throw new ApiError(response.status, parsed.success ? parsed.data : {});
-    }
-
+    const response = await this.#send(method, path, options, 'application/json');
+    const payload = await readJson(response);
     const result = options.schema.safeParse(payload);
     if (!result.success) {
       throw new ContractError(`${method} ${path}`, result.error.issues);
@@ -63,7 +60,91 @@ export class FetchHttpClient implements HttpClient {
     return result.data;
   }
 
-  #buildUrl(path: string, query: RequestOptions<unknown>['query']): string {
+  async download(
+    method: HttpMethod,
+    path: string,
+    options: DownloadOptions = {},
+  ): Promise<DownloadedFile> {
+    const response = await this.#send(method, path, options, '*/*');
+    return {
+      blob: await response.blob(),
+      fileName: parseFileName(response.headers.get('Content-Disposition')),
+      contentType: response.headers.get('Content-Type') ?? undefined,
+    };
+  }
+
+  /** İsteği gönderir; 2xx ise Response'u döner, değilse uygun AppError fırlatır. */
+  async #send(
+    method: HttpMethod,
+    path: string,
+    options: DownloadOptions,
+    accept: string,
+  ): Promise<Response> {
+    const url = this.#buildUrl(path, options.query);
+    const id = this.#newRequestId();
+
+    for (let attempt = 0; ; attempt++) {
+      const headers = new Headers({ Accept: accept });
+      if (options.idempotencyKey) headers.set('Idempotency-Key', options.idempotencyKey);
+      if (options.body !== undefined) headers.set('Content-Type', 'application/json');
+
+      const outgoing: OutgoingRequest = { id, method, path, url, headers, attempt };
+      for (const interceptor of this.#interceptors) interceptor.beforeRequest?.(outgoing);
+
+      const response = await this.#fetchWithTimeout(url, {
+        method,
+        headers,
+        credentials: 'include', // HttpOnly refresh cookie gitsin
+        body: options.body === undefined ? null : JSON.stringify(options.body),
+        signal: options.signal,
+        timeoutMs: options.timeoutMs ?? this.#timeoutMs,
+      });
+
+      const summary = { status: response.status, ok: response.ok };
+      for (const interceptor of this.#interceptors) interceptor.afterResponse?.(summary, outgoing);
+
+      if (response.ok) return response;
+
+      const problem = ProblemDetailSchema.safeParse(await readJson(response));
+      const error = new ApiError(response.status, problem.success ? problem.data : {});
+
+      let retry = false;
+      for (const interceptor of this.#interceptors) {
+        if (!interceptor.onError) continue;
+        if ((await interceptor.onError(error, outgoing)) === 'retry') retry = true;
+      }
+      if (!retry || attempt + 1 >= MAX_ATTEMPTS) throw error;
+    }
+  }
+
+  async #fetchWithTimeout(
+    url: string,
+    init: Omit<RequestInit, 'signal'> & { signal: AbortSignal | undefined; timeoutMs: number },
+  ): Promise<Response> {
+    const { signal: external, timeoutMs, ...rest } = init;
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+    const onExternalAbort = () => controller.abort(external?.reason);
+    if (external?.aborted) controller.abort(external.reason);
+    else external?.addEventListener('abort', onExternalAbort, { once: true });
+
+    try {
+      return await this.#fetch(url, { ...rest, signal: controller.signal });
+    } catch (cause) {
+      // Kullanıcı/TanStack Query iptal ettiyse hatayı olduğu gibi bırak (hata mesajı gösterilmez).
+      if (external?.aborted) throw cause;
+      throw new NetworkError(cause, { timedOut });
+    } finally {
+      clearTimeout(timer);
+      external?.removeEventListener('abort', onExternalAbort);
+    }
+  }
+
+  #buildUrl(path: string, query: QueryParams | undefined): string {
     const url = `${this.#baseUrl}${path.startsWith('/') ? path : `/${path}`}`;
     if (!query) return url;
     const params = new URLSearchParams();
@@ -85,4 +166,12 @@ async function readJson(response: Response): Promise<unknown> {
   } catch {
     return undefined;
   }
+}
+
+/** Content-Disposition: attachment; filename="dekont.pdf"; filename*=UTF-8''dekont%C3%BC.pdf */
+export function parseFileName(header: string | null): string | undefined {
+  if (!header) return undefined;
+  const star = /filename\*\s*=\s*(?:UTF-8'')?([^;]+)/i.exec(header)?.[1];
+  if (star) return decodeURIComponent(star.trim().replace(/^"|"$/g, ''));
+  return /filename\s*=\s*"?([^";]+)"?/i.exec(header)?.[1]?.trim();
 }

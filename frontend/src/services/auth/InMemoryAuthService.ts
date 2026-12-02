@@ -53,4 +53,11 @@ export class InMemoryAuthService implements AuthService {
     if (!this.#current) throw new ApiError(401, { title: 'Oturum açılmamış' });
     return this.#current;
   }
+
+  async refresh(): Promise<boolean> {
+    await delay(this.#latencyMs);
+    if (!this.#current) return false;
+    this.#tokens.set(`mock-token-${this.#current.id}-${String(Date.now())}`);
+    return true;
+  }
 }

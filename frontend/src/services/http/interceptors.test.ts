@@ -1,0 +1,112 @@
+import { describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
+import { InMemoryTokenStore } from '../auth/TokenStore';
+import { EventBus, type AppEventMap } from '../events/EventBus';
+import { ApiError } from './errors';
+import { FetchHttpClient } from './FetchHttpClient';
+import {
+  authHeaderInterceptor,
+  availabilityInterceptor,
+  forbiddenInterceptor,
+  refreshOn401Interceptor,
+} from './interceptors';
+
+const Ok = z.object({ ok: z.boolean() });
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+
+/** Sahte backend: token "new" ise 200, değilse 401 döner. */
+function setup(options: { refreshResult: boolean; status?: number }) {
+  const tokens = new InMemoryTokenStore();
+  tokens.set('old');
+  const events = new EventBus<AppEventMap>();
+  const refresh = vi.fn(async () => {
+    await Promise.resolve();
+    if (options.refreshResult) tokens.set('new');
+    return options.refreshResult;
+  });
+  const fetchFn = vi.fn<typeof fetch>((_url, init) => {
+    if (options.status) return Promise.resolve(json({ title: 'x' }, options.status));
+    const auth = new Headers(init?.headers).get('Authorization');
+    return Promise.resolve(auth === 'Bearer new' ? json({ ok: true }) : json({}, 401));
+  });
+  const http = new FetchHttpClient({
+    baseUrl: '/api',
+    fetchFn,
+    interceptors: [
+      authHeaderInterceptor(tokens),
+      refreshOn401Interceptor({ refresh, events }),
+      forbiddenInterceptor(events),
+      availabilityInterceptor(events),
+    ],
+  });
+  return { http, refresh, fetchFn, events };
+}
+
+describe('refreshOn401Interceptor', () => {
+  it('401’de token yeniler ve isteği yeni token ile bir kez tekrarlar', async () => {
+    const { http, refresh, fetchFn } = setup({ refreshResult: true });
+
+    await expect(http.request('GET', '/accounts', { schema: Ok })).resolves.toEqual({ ok: true });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+  });
+
+  it('aynı anda 401 alan 3 istek için refresh TEK kez çağrılır (single-flight)', async () => {
+    const { http, refresh } = setup({ refreshResult: true });
+
+    await Promise.all([
+      http.request('GET', '/a', { schema: Ok }),
+      http.request('GET', '/b', { schema: Ok }),
+      http.request('GET', '/c', { schema: Ok }),
+    ]);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('refresh başarısızsa session:expired yayınlar ve 401’i iletir', async () => {
+    const { http, events } = setup({ refreshResult: false });
+    const expired = vi.fn();
+    events.on('session:expired', expired);
+
+    const error = await http.request('GET', '/accounts', { schema: Ok }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ status: 401 });
+    expect(expired).toHaveBeenCalledWith({ reason: 'refresh-failed' });
+  });
+
+  it('/auth/ isteklerinde refresh denemez (sonsuz döngü yok)', async () => {
+    const { http, refresh } = setup({ refreshResult: true });
+    await expect(http.request('POST', '/auth/login', { schema: Ok })).rejects.toBeInstanceOf(
+      ApiError,
+    );
+    expect(refresh).not.toHaveBeenCalled();
+  });
+});
+
+describe('forbidden ve availability', () => {
+  it('403 api:forbidden yayınlar', async () => {
+    const { http, events } = setup({ refreshResult: true, status: 403 });
+    const forbidden = vi.fn();
+    events.on('api:forbidden', forbidden);
+
+    await http.request('GET', '/admin/users', { schema: Ok }).catch(() => undefined);
+    expect(forbidden).toHaveBeenCalledWith(
+      expect.objectContaining({ path: '/admin/users', message: expect.any(String) as string }),
+    );
+  });
+
+  it('503 bandı açar; sonraki başarılı yanıt kapatır', async () => {
+    const events = new EventBus<AppEventMap>();
+    const availability = vi.fn();
+    events.on('api:availability', availability);
+    const responses = [json({}, 503), json({ ok: true })];
+    const http = new FetchHttpClient({
+      baseUrl: '/api',
+      fetchFn: () => Promise.resolve(responses.shift() ?? json({ ok: true })),
+      interceptors: [availabilityInterceptor(events)],
+    });
+
+    await http.request('GET', '/x', { schema: Ok }).catch(() => undefined);
+    await http.request('GET', '/x', { schema: Ok });
+    expect(availability.mock.calls).toEqual([[{ available: false }], [{ available: true }]]);
+  });
+});

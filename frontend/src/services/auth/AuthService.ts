@@ -1,5 +1,12 @@
 import { z } from 'zod';
-import { LoginResponseSchema, UserSchema, type LoginRequest, type User } from '../../domain/auth';
+import {
+  LoginResponseSchema,
+  RefreshResponseSchema,
+  UserSchema,
+  type LoginRequest,
+  type User,
+} from '../../domain/auth';
+import { Endpoints } from '../http/endpoints';
 import type { HttpClient } from '../http/HttpClient';
 import type { TokenStore } from './TokenStore';
 
@@ -7,6 +14,11 @@ export interface AuthService {
   login(request: LoginRequest): Promise<User>;
   logout(): Promise<void>;
   currentUser(signal?: AbortSignal): Promise<User>;
+  /**
+   * HttpOnly refresh cookie ile yeni access token alır. Başarılıysa true.
+   * HttpClient'taki 401 interceptor'u çağırır; bileşenler genelde doğrudan çağırmaz.
+   */
+  refresh(): Promise<boolean>;
 }
 
 export class HttpAuthService implements AuthService {
@@ -19,7 +31,7 @@ export class HttpAuthService implements AuthService {
   }
 
   async login(request: LoginRequest): Promise<User> {
-    const response = await this.#http.request('POST', '/auth/login', {
+    const response = await this.#http.request('POST', Endpoints.auth.login, {
       body: request,
       schema: LoginResponseSchema,
     });
@@ -29,7 +41,7 @@ export class HttpAuthService implements AuthService {
 
   async logout(): Promise<void> {
     try {
-      await this.#http.request('POST', '/auth/logout', { schema: z.undefined() });
+      await this.#http.request('POST', Endpoints.auth.logout, { schema: z.undefined() });
     } finally {
       // Sunucu hata verse bile istemcideki token silinir.
       this.#tokens.set(null);
@@ -37,6 +49,19 @@ export class HttpAuthService implements AuthService {
   }
 
   currentUser(signal?: AbortSignal): Promise<User> {
-    return this.#http.request('GET', '/auth/me', { schema: UserSchema, signal });
+    return this.#http.request('GET', Endpoints.auth.me, { schema: UserSchema, signal });
+  }
+
+  async refresh(): Promise<boolean> {
+    try {
+      const response = await this.#http.request('POST', Endpoints.auth.refresh, {
+        schema: RefreshResponseSchema,
+      });
+      this.#tokens.set(response.accessToken);
+      return true;
+    } catch {
+      this.#tokens.set(null);
+      return false;
+    }
   }
 }

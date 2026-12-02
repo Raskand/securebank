@@ -2,6 +2,9 @@
 
 > JOB-85 iskeletinin üstüne, 2 Aralık 22:50–23:15 arasında Claude tarafından eklendi.
 > İlk iskeletin açıklaması: [`gun-01-JOB-85-iskelet.md`](gun-01-JOB-85-iskelet.md). Bu belge onun devamı.
+>
+> **Güncelleme:** `FetchHttpClient` sonradan interceptor zinciriyle yeniden yazıldı (token artık `authHeaderInterceptor`'da),
+> endpoint'ler `endpoints.ts`'e taşındı, runtime config eklendi. Ayrıntı: [`gun-01-ek-gelistirmeler.md`](gun-01-ek-gelistirmeler.md).
 
 ## 1. Özet
 

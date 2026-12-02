@@ -1,28 +1,66 @@
 import { z } from 'zod';
 
 /**
- * Ortam değişkenleri de dışarıdan gelen veri: uygulama açılırken doğrulanır.
- * Yanlış bir VITE_API_MODE değeri sessizce yanlış davranmaz, açılışta anlaşılır bir hatayla patlar.
+ * Yapılandırma iki kaynaktan gelir, sonraki öncekini ezer:
+ *  1. Build zamanı: import.meta.env (VITE_*), `npm run build` sırasında koda gömülür.
+ *  2. Çalışma zamanı: window.__APP_CONFIG__ (public/config.js). Docker/Kubernetes'te konteyner
+ *     açılırken ortam değişkenlerinden üretilir.
+ *
+ * Neden ikisi? "Build once, deploy many": aynı imaj test, UAT ve prod'a yeniden build edilmeden
+ * gider; sadece config.js değişir. (maistro-ui'deki envHelper'ın çözdüğü ihtiyaç.)
+ *
+ * Ortam değişkenleri de dışarıdan gelen veri: zod ile doğrulanır, yanlış değer açılışta patlar.
  */
-const EnvSchema = z.object({
-  VITE_API_MODE: z.enum(['mock', 'http']).default('mock'),
-  VITE_API_BASE_URL: z.string().min(1).default('/api'),
-  VITE_MOCK_LATENCY_MS: z.coerce.number().int().min(0).default(300),
+const ConfigSchema = z.object({
+  API_MODE: z.enum(['mock', 'http']).default('mock'),
+  API_BASE_URL: z.string().min(1).default('/api'),
+  MOCK_LATENCY_MS: z.coerce.number().int().min(0).default(300),
+  REQUEST_TIMEOUT_MS: z.coerce.number().int().positive().default(15_000),
 });
 
-export type ApiMode = z.infer<typeof EnvSchema>['VITE_API_MODE'];
+export type ApiMode = z.infer<typeof ConfigSchema>['API_MODE'];
 
 export interface AppConfig {
   readonly apiMode: ApiMode;
   readonly apiBaseUrl: string;
   readonly mockLatencyMs: number;
+  readonly requestTimeoutMs: number;
 }
 
-export function loadConfig(env: Readonly<Record<string, unknown>> = import.meta.env): AppConfig {
-  const parsed = EnvSchema.parse(env);
+/** Runtime config'in anahtarları (VITE_ öneki olmadan). */
+export type RuntimeConfig = Partial<Record<keyof z.input<typeof ConfigSchema>, string>>;
+
+/** VITE_API_MODE → API_MODE; VITE_ önekli olmayanlar (MODE, DEV ...) alınmaz. */
+function fromViteEnv(env: Readonly<Record<string, unknown>>): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(env)) {
+    if (key.startsWith('VITE_') && value !== '' && value !== undefined) {
+      result[key.slice('VITE_'.length)] = value;
+    }
+  }
+  return result;
+}
+
+/** Boş string'ler "ayarlanmamış" sayılır (config.js şablonu boş bırakılabilsin). */
+function withoutEmpty(runtime: RuntimeConfig | undefined): Record<string, string> {
+  const result: Record<string, string> = {};
+  for (const [key, value] of Object.entries(runtime ?? {})) {
+    if (value) result[key] = value;
+  }
+  return result;
+}
+
+export function loadConfig(
+  buildEnv: Readonly<Record<string, unknown>> = import.meta.env,
+  runtime: RuntimeConfig | undefined = typeof window === 'undefined'
+    ? undefined
+    : window.__APP_CONFIG__,
+): AppConfig {
+  const parsed = ConfigSchema.parse({ ...fromViteEnv(buildEnv), ...withoutEmpty(runtime) });
   return {
-    apiMode: parsed.VITE_API_MODE,
-    apiBaseUrl: parsed.VITE_API_BASE_URL,
-    mockLatencyMs: parsed.VITE_MOCK_LATENCY_MS,
+    apiMode: parsed.API_MODE,
+    apiBaseUrl: parsed.API_BASE_URL,
+    mockLatencyMs: parsed.MOCK_LATENCY_MS,
+    requestTimeoutMs: parsed.REQUEST_TIMEOUT_MS,
   };
 }

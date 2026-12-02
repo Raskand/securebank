@@ -3,6 +3,8 @@ import { StyledEngineProvider, ThemeProvider } from '@mui/material/styles';
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import type { Resolver } from './services/container/ServiceContainer';
+import { AvailabilityBanner } from './components/system/AvailabilityBanner';
+import { NotificationCenter } from './components/system/NotificationCenter';
 import { ServiceContainerProvider } from './services/container/ServiceContainerProvider';
 import { theme } from './theme';
 
@@ -27,7 +29,9 @@ export function AppProviders({ container, queryClient, children }: Props) {
         <StyledEngineProvider enableCssLayer>
           <ThemeProvider theme={theme}>
             <CssBaseline />
+            <AvailabilityBanner />
             {children}
+            <NotificationCenter />
           </ThemeProvider>
         </StyledEngineProvider>
       </QueryClientProvider>

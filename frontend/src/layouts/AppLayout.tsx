@@ -17,6 +17,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useState, type MouseEvent } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router';
 import { navItems } from '../components/navItems';
+import { SessionWatcher } from '../components/system/SessionWatcher';
 import { useService } from '../services/container/useService';
 import { Tokens } from '../services/tokens';
 
@@ -36,10 +37,12 @@ export function AppLayout() {
     closeUserMenu();
     try {
       await auth.logout(); // token bellekten silinir (sunucu hata verse bile)
-    } finally {
-      queryClient.clear(); // önceki kullanıcının hesap verisi önbellekte kalmasın
-      await navigate('/login', { replace: true });
+    } catch {
+      // Sunucu tarafı çıkış başarısız olsa da istemcide oturum kapandı; kullanıcıyı bekletme.
+      // (Önceden burada catch yoktu: hata unhandled rejection olarak konsola düşüyordu.)
     }
+    queryClient.clear(); // önceki kullanıcının hesap verisi önbellekte kalmasın
+    await navigate('/login', { replace: true });
   };
 
   const drawerContent = (
@@ -66,6 +69,7 @@ export function AppLayout() {
 
   return (
     <Box sx={{ display: 'flex', minHeight: '100vh' }}>
+      <SessionWatcher />
       <AppBar position="fixed" sx={{ zIndex: (t) => t.zIndex.drawer + 1 }}>
         <Toolbar>
           <IconButton

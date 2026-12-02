@@ -7,14 +7,20 @@ export const AccountStatusSchema = z.enum(['ACTIVE', 'FROZEN', 'CLOSED']);
 export type AccountStatus = z.infer<typeof AccountStatusSchema>;
 
 /** Backend AccountResponse DTO'su (entity değil!). Şema = tek kaynak; tip şemadan türetilir. */
-export const AccountSchema = z.object({
-  id: z.uuid(),
-  iban: IbanSchema,
-  ownerName: z.string().min(1),
-  currency: CurrencySchema,
-  balance: MoneySchema,
-  status: AccountStatusSchema,
-});
+export const AccountSchema = z
+  .object({
+    id: z.uuid(),
+    iban: IbanSchema,
+    ownerName: z.string().min(1),
+    currency: CurrencySchema,
+    balance: MoneySchema,
+    status: AccountStatusSchema,
+  })
+  // Hesabın para birimi ile bakiyenin para birimi aynı olmalı; değilse "USD hesabı ₺ gösteriyor" hatası olur.
+  .refine((a) => a.currency === a.balance.currency, {
+    error: 'Hesap ve bakiye para birimi uyuşmuyor',
+    path: ['balance', 'currency'],
+  });
 export type Account = z.infer<typeof AccountSchema>;
 
 export const AccountListSchema = z.array(AccountSchema);

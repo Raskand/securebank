@@ -5,7 +5,15 @@ import { HttpAuthService } from './auth/AuthService';
 import { InMemoryAuthService } from './auth/InMemoryAuthService';
 import { InMemoryTokenStore } from './auth/TokenStore';
 import { ServiceContainer } from './container/ServiceContainer';
+import { EventBus, type AppEventMap } from './events/EventBus';
 import { FetchHttpClient } from './http/FetchHttpClient';
+import {
+  authHeaderInterceptor,
+  availabilityInterceptor,
+  forbiddenInterceptor,
+  refreshOn401Interceptor,
+  requestMetaInterceptor,
+} from './http/interceptors';
 import { Tokens } from './tokens';
 import { HttpTransferService } from './transfers/TransferService';
 import { InMemoryTransferService } from './transfers/InMemoryTransferService';
@@ -15,24 +23,35 @@ import { InMemoryTransferService } from './transfers/InMemoryTransferService';
  * (Spring'deki @Configuration + @Bean sınıfının önyüz karşılığı.)
  *
  * - mock: backend yokken sahte servisler (Gün 1–8)
- * - http: gerçek Spring Boot backend'i (Gün 9+), VITE_API_MODE=http
+ * - http: gerçek Spring Boot backend'i (Gün 9+), API_MODE=http
  */
 export function createAppContainer(config: AppConfig): ServiceContainer {
   const container = new ServiceContainer()
     .registerValue(Tokens.config, config)
+    .register(Tokens.events, () => new EventBus<AppEventMap>())
     .register(Tokens.tokenStore, () => new InMemoryTokenStore());
 
   switch (config.apiMode) {
     case 'http':
       return container
-        .register(
-          Tokens.http,
-          (r) =>
-            new FetchHttpClient({
-              baseUrl: r.resolve(Tokens.config).apiBaseUrl,
-              tokenStore: r.resolve(Tokens.tokenStore),
-            }),
-        )
+        .register(Tokens.http, (r) => {
+          const events = r.resolve(Tokens.events);
+          return new FetchHttpClient({
+            baseUrl: config.apiBaseUrl,
+            timeoutMs: config.requestTimeoutMs,
+            // Sıra önemli: önce header'lar, sonra hata davranışları.
+            interceptors: [
+              authHeaderInterceptor(r.resolve(Tokens.tokenStore)),
+              requestMetaInterceptor(),
+              // AuthService de HttpClient'a bağımlı. r.resolve(Tokens.auth) burada HEMEN çağrılsaydı
+              // döngü olurdu (CircularDependencyError). Tembel fonksiyon: ilk 401'de çözülür.
+              // (Spring'deki @Lazy / ObjectProvider ile aynı fikir.)
+              refreshOn401Interceptor({ refresh: () => r.resolve(Tokens.auth).refresh(), events }),
+              forbiddenInterceptor(events),
+              availabilityInterceptor(events),
+            ],
+          });
+        })
         .register(
           Tokens.auth,
           (r) => new HttpAuthService(r.resolve(Tokens.http), r.resolve(Tokens.tokenStore)),

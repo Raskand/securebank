@@ -23,3 +23,10 @@ export const LoginResponseSchema = z.object({
   user: UserSchema,
 });
 export type LoginResponse = z.infer<typeof LoginResponseSchema>;
+
+/** /auth/refresh yanıtı: yeni access token (refresh cookie'si sunucu tarafından döndürülür/rotasyona girer). */
+export const RefreshResponseSchema = z.object({
+  accessToken: z.string().min(1),
+  expiresIn: z.number().int().positive(),
+});
+export type RefreshResponse = z.infer<typeof RefreshResponseSchema>;

@@ -1,5 +1,6 @@
 import { TransferSchema, type CreateTransferRequest, type Transfer } from '../../domain/transfer';
-import type { HttpClient } from '../http/HttpClient';
+import { Endpoints } from '../http/endpoints';
+import type { DownloadedFile, HttpClient } from '../http/HttpClient';
 
 export interface TransferService {
   /**
@@ -9,6 +10,8 @@ export interface TransferService {
    */
   create(request: CreateTransferRequest, idempotencyKey: string): Promise<Transfer>;
   getById(id: string, signal?: AbortSignal): Promise<Transfer>;
+  /** Dekont PDF'i (Gün 5). */
+  downloadReceipt(id: string): Promise<DownloadedFile>;
 }
 
 export class HttpTransferService implements TransferService {
@@ -19,7 +22,7 @@ export class HttpTransferService implements TransferService {
   }
 
   create(request: CreateTransferRequest, idempotencyKey: string): Promise<Transfer> {
-    return this.#http.request('POST', '/transfers', {
+    return this.#http.request('POST', Endpoints.transfers.create, {
       body: request,
       idempotencyKey,
       schema: TransferSchema,
@@ -27,9 +30,13 @@ export class HttpTransferService implements TransferService {
   }
 
   getById(id: string, signal?: AbortSignal): Promise<Transfer> {
-    return this.#http.request('GET', `/transfers/${encodeURIComponent(id)}`, {
+    return this.#http.request('GET', Endpoints.transfers.detail(id), {
       schema: TransferSchema,
       signal,
     });
+  }
+
+  downloadReceipt(id: string): Promise<DownloadedFile> {
+    return this.#http.download('GET', Endpoints.transfers.receiptPdf(id));
   }
 }

@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { AccountService } from './services/accounts/AccountService';
@@ -68,5 +68,48 @@ describe('route iskeleti', () => {
     expect(await screen.findByRole('alert', {}, { timeout: 3000 })).toHaveTextContent(
       'Hesap servisi geçici olarak kapalı',
     );
+  });
+
+  it('403 olayı ekranda uyarı bildirimi gösterir', async () => {
+    const { services } = renderRoute('/accounts');
+    await screen.findByRole('heading', { name: 'Hesaplarım' });
+
+    act(() => {
+      services.resolve(Tokens.events).emit('api:forbidden', {
+        message: 'Bu işlem için yetkin yok.',
+        path: '/admin',
+      });
+    });
+
+    expect(await screen.findByText('Bu işlem için yetkin yok.')).toBeInTheDocument();
+  });
+
+  it('oturum düşerse login’e yönlendirir ve bilgi verir', async () => {
+    const { services, router } = renderRoute('/accounts');
+    await screen.findByRole('heading', { name: 'Hesaplarım' });
+
+    act(() => {
+      services.resolve(Tokens.events).emit('session:expired', { reason: 'refresh-failed' });
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Giriş yap' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/login');
+    expect(await screen.findByText('Oturumun sona erdi, tekrar giriş yap.')).toBeInTheDocument();
+  });
+
+  it('503 olayı servis bandını açar, düzelince kapatır', async () => {
+    const { services } = renderRoute('/accounts');
+    await screen.findByRole('heading', { name: 'Hesaplarım' });
+    const events = services.resolve(Tokens.events);
+
+    act(() => {
+      events.emit('api:availability', { available: false });
+    });
+    expect(screen.getByText(/servisleri şu an yanıt vermiyor/)).toBeInTheDocument();
+
+    act(() => {
+      events.emit('api:availability', { available: true });
+    });
+    expect(screen.queryByText(/servisleri şu an yanıt vermiyor/)).not.toBeInTheDocument();
   });
 });

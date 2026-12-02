@@ -8,7 +8,12 @@ import { createAppContainer } from '../services/createAppContainer';
 
 /** Testlerde: sahte servisler, gecikmesiz. */
 export function createTestContainer(): ServiceContainer {
-  return createAppContainer({ apiMode: 'mock', apiBaseUrl: '/api', mockLatencyMs: 0 });
+  return createAppContainer({
+    apiMode: 'mock',
+    apiBaseUrl: '/api',
+    mockLatencyMs: 0,
+    requestTimeoutMs: 1000,
+  });
 }
 
 type Options = {

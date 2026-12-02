@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatMoney, MoneySchema } from './money';
+import { formatMoney, MoneySchema, PositiveMoneySchema } from './money';
 
 describe('Money', () => {
   it('string tutarı number’a çevirmeden Türkçe biçimler', () => {
@@ -15,5 +15,15 @@ describe('Money', () => {
   it('number tutarı ve 3 ondalık haneyi reddeder', () => {
     expect(MoneySchema.safeParse({ amount: 10, currency: 'TRY' }).success).toBe(false);
     expect(MoneySchema.safeParse({ amount: '10.123', currency: 'TRY' }).success).toBe(false);
+  });
+});
+
+describe('PositiveMoneySchema (işlem tutarı)', () => {
+  it.each(['0', '0.00', '-50.00'])('%s reddedilir', (amount) => {
+    expect(PositiveMoneySchema.safeParse({ amount, currency: 'TRY' }).success).toBe(false);
+  });
+
+  it('0.01 kabul edilir', () => {
+    expect(PositiveMoneySchema.safeParse({ amount: '0.01', currency: 'TRY' }).success).toBe(true);
   });
 });

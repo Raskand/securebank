@@ -37,13 +37,15 @@ export class ApiError extends AppErrorBase {
   }
 }
 
-/** Sunucuya hiç ulaşılamadı (ağ yok, CORS, zaman aşımı) ya da istek iptal edildi. */
+/** Sunucuya hiç ulaşılamadı (ağ yok, CORS) ya da zaman aşımına uğradı. */
 export class NetworkError extends AppErrorBase {
   override readonly name = 'NetworkError';
   override readonly kind = 'network' as const;
+  readonly timedOut: boolean;
 
-  constructor(cause: unknown) {
-    super('Sunucuya ulaşılamadı', { cause });
+  constructor(cause: unknown, options: { timedOut?: boolean } = {}) {
+    super(options.timedOut ? 'İstek zaman aşımına uğradı' : 'Sunucuya ulaşılamadı', { cause });
+    this.timedOut = options.timedOut ?? false;
   }
 }
 
@@ -76,7 +78,9 @@ export function userMessage(error: AppError): string {
       // burada error'ın tipi otomatik olarak ApiError
       return error.problem.detail ?? error.problem.title ?? 'İşlem başarısız oldu.';
     case 'network':
-      return 'Sunucuya ulaşılamadı. Bağlantını kontrol edip tekrar dene.';
+      return error.timedOut
+        ? 'Sunucu zamanında yanıt vermedi. Tekrar dene.'
+        : 'Sunucuya ulaşılamadı. Bağlantını kontrol edip tekrar dene.';
     case 'contract':
       return 'Beklenmeyen bir yanıt alındı. Lütfen daha sonra tekrar dene.';
   }

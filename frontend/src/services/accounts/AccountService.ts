@@ -1,5 +1,6 @@
 import { AccountListSchema, AccountSchema, type Account } from '../../domain/account';
 import type { Iban } from '../../domain/iban';
+import { Endpoints } from '../http/endpoints';
 import type { HttpClient } from '../http/HttpClient';
 
 /** Bileşenlerin bildiği tek şey bu arayüz. Gerçek mi sahte mi, container karar verir. */
@@ -16,11 +17,14 @@ export class HttpAccountService implements AccountService {
   }
 
   list(signal?: AbortSignal): Promise<Account[]> {
-    return this.#http.request('GET', '/accounts', { schema: AccountListSchema, signal });
+    return this.#http.request('GET', Endpoints.accounts.list, {
+      schema: AccountListSchema,
+      signal,
+    });
   }
 
   getByIban(iban: Iban, signal?: AbortSignal): Promise<Account> {
-    return this.#http.request('GET', `/accounts/${encodeURIComponent(iban)}`, {
+    return this.#http.request('GET', Endpoints.accounts.detail(iban), {
       schema: AccountSchema,
       signal,
     });

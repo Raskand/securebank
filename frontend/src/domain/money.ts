@@ -21,6 +21,18 @@ export const MoneySchema = z.object({
 export type Money = z.infer<typeof MoneySchema>;
 
 /**
+ * İşlem tutarı (transfer, para yatırma): bakiye negatif olabilir ama işlem tutarı sıfırdan BÜYÜK olmalı.
+ * Aynı kural backend'de @Positive ile tekrar edilir; önyüzdeki kontrol sadece kullanıcı deneyimi içindir.
+ */
+export const PositiveMoneySchema = MoneySchema.refine((m) => !m.amount.startsWith('-'), {
+  error: 'Tutar negatif olamaz',
+  path: ['amount'],
+}).refine((m) => !/^0+(\.0+)?$/.test(m.amount), {
+  error: 'Tutar sıfırdan büyük olmalı',
+  path: ['amount'],
+});
+
+/**
  * Intl.NumberFormat string kabul eder (ES2023 "Intl.NumberFormat v3"): string ondalık
  * sayıya çevrilmeden, hassasiyet kaybı olmadan biçimlenir.
  */

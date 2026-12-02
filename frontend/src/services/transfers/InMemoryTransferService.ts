@@ -1,5 +1,6 @@
 import { TransferSchema, type CreateTransferRequest, type Transfer } from '../../domain/transfer';
 import { ApiError } from '../http/errors';
+import type { DownloadedFile } from '../http/HttpClient';
 import { delay } from '../mock/delay';
 import type { TransferService } from './TransferService';
 
@@ -41,5 +42,15 @@ export class InMemoryTransferService implements TransferService {
     const transfer = this.#byId.get(id);
     if (!transfer) throw new ApiError(404, { title: 'Transfer bulunamadı' });
     return transfer;
+  }
+
+  async downloadReceipt(id: string): Promise<DownloadedFile> {
+    const transfer = await this.getById(id);
+    const text = `SecureBank dekont\nTransfer: ${transfer.id}\nTutar: ${transfer.amount.amount} ${transfer.amount.currency}`;
+    return {
+      blob: new Blob([text], { type: 'text/plain' }),
+      fileName: `dekont-${transfer.id}.txt`,
+      contentType: 'text/plain',
+    };
   }
 }
