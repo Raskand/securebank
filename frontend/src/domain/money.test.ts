@@ -12,6 +12,11 @@ describe('Money', () => {
     expect(formatMoney(money)).toBe('₺9.007.199.254.740.993,10');
   });
 
+  it('baştaki sıfırı reddeder, tek sıfırı kabul eder', () => {
+    expect(MoneySchema.safeParse({ amount: '007.50', currency: 'TRY' }).success).toBe(false);
+    expect(MoneySchema.safeParse({ amount: '0.50', currency: 'TRY' }).success).toBe(true);
+  });
+
   it('number tutarı ve 3 ondalık haneyi reddeder', () => {
     expect(MoneySchema.safeParse({ amount: 10, currency: 'TRY' }).success).toBe(false);
     expect(MoneySchema.safeParse({ amount: '10.123', currency: 'TRY' }).success).toBe(false);

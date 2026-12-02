@@ -1,22 +1,42 @@
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Skeleton from '@mui/material/Skeleton';
-import { AccountCard } from '../features/accounts/AccountCard';
+import { useSearchParams } from 'react-router';
+import type { Account } from '../domain/account';
+import { AccountSwitcher } from '../features/accounts/AccountSwitcher';
 import { useAccounts } from '../features/accounts/queries';
 import { userMessage } from '../services/http/errors';
 
+/** Varsayılan hesap: URL'de seçili yoksa TRY hesabı, o da yoksa ilk hesap. */
+function pickSelected(
+  accounts: readonly Account[],
+  selectedId: string | null,
+): Account | undefined {
+  return (
+    accounts.find((a) => a.id === selectedId) ??
+    accounts.find((a) => a.currency === 'TRY') ??
+    accounts[0]
+  );
+}
+
 export function AccountsPage() {
   const accounts = useAccounts();
+  // Seçim URL'de (?hesap=<id>): sayfa yenilense de seçili hesap korunur. IBAN değil id taşınır.
+  const [params, setParams] = useSearchParams();
+  const selected = accounts.isSuccess
+    ? pickSelected(accounts.data, params.get('hesap'))
+    : undefined;
 
   return (
-    <section className="space-y-4">
-      <h1 className="text-2xl font-semibold text-fg">Hesaplarım</h1>
+    <section className="space-y-6">
+      <header>
+        <h1 className="text-2xl font-semibold tracking-tight text-fg">Hesaplarım</h1>
+        <p className="mt-1 text-fg-muted">Hesabını seç; bakiyeni gör, para gönder.</p>
+      </header>
 
       {accounts.isPending && (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-busy="true">
-          {[1, 2, 3].map((i) => (
-            <Skeleton key={i} variant="rounded" height={124} />
-          ))}
+        <div className="max-w-2xl" aria-busy="true">
+          <Skeleton variant="rounded" height={236} />
         </div>
       )}
 
@@ -34,16 +54,18 @@ export function AccountsPage() {
       )}
 
       {accounts.isSuccess &&
-        (accounts.data.length === 0 ? (
-          <p className="text-fg-muted">Henüz hesabın yok.</p>
+        (selected ? (
+          <div className="max-w-2xl">
+            <AccountSwitcher
+              accounts={accounts.data}
+              selected={selected}
+              onSelect={(account) => {
+                setParams({ hesap: account.id }, { replace: true });
+              }}
+            />
+          </div>
         ) : (
-          <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {accounts.data.map((account) => (
-              <li key={account.id}>
-                <AccountCard account={account} />
-              </li>
-            ))}
-          </ul>
+          <p className="text-fg-muted">Henüz hesabın yok.</p>
         ))}
     </section>
   );

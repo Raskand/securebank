@@ -12,9 +12,9 @@
 | Geliştirme ortamı | ✅ | Homebrew, Temurin 21 (+11), Maven 3.10.2, IntelliJ IDEA, `gh` girişi, repo klonu |
 | 📚 Öğrenme (JOB-22) | ✅ | Maven + dev.java Language Basics'in tamamı özetlendi (15 bölüm), sonra Jupyter notebook olarak ayrı repoya taşındı |
 | 💻 Backend Gün 1 (JOB-23) | ❌ **Yapılmadı** | `pom.xml`, `User`, `Account`, `Transaction`, `main` transferi yok. Gece incelemesi bu yüzden 4/10 verdi |
-| 🖥️ Önyüz Gün 1 (JOB-85) | ✅ Done (Claude yaptı) | İskelet + ServiceContainer + Tailwind + strict TS + interceptor'lar, **50 test** yeşil |
-| 🤖 Gece incelemesi | ✅ Çalıştı (23:17) | Karar 🔧 Düzeltme gerekli, 4/10; önyüz bulguları aynı gece düzeltildi |
-| PR'lar | #3–#11, #13 merge edildi; **#14 açık** | #14 = günün branch'i, backend eklenince merge |
+| 🖥️ Önyüz Gün 1 (JOB-85) | ✅ Done (Claude yaptı) | İskelet + ServiceContainer + Tailwind + strict TS + interceptor'lar + UI iyileştirme, **56 test** yeşil |
+| 🤖 Gece incelemesi | ✅ İki kez çalıştı (23:17, 23:31) | İkisi de 🔧 4/10 (sebep: backend yok); önyüz bulgularının hepsi aynı gece düzeltildi |
+| PR'lar | #3–#14 merge edildi; **#15 açık** | #15 = UI iyileştirme + 2 bulgu düzeltmesi |
 
 ---
 
@@ -32,6 +32,9 @@
 | 22:50–23:00 | ServiceContainer, Tailwind (MUI ile), TS ağırlıklı kurgu |
 | 23:10–23:45 | maistro-ui karşılaştırması → interceptor zinciri, endpoint'ler, runtime config, zaman aşımı, dosya indirme |
 | 23:17 | Gece mentor incelemesi JOB-2'ye yazıldı (4/10) → önyüz bulguları düzeltildi |
+| 23:30 | Gece incelemesi elle yeniden çalıştırıldı: yine 4/10 (backend yok), 2 yeni önyüz bulgusu (F5'te login'e atılma, tekrar sonrası 401) |
+| ~23:30 | PR #14 `main`'e squash-merge edildi (Claude değil; sen ya da başka bir oturum) |
+| 23:40–00:00 | `gun-01/JOB-85-ui-iyilestirme`: MUI boşluklarını silen CSS katman hatası, lucide ikonlar, Inter font, okunur rozetler, hesap seçici, port 3000, 2 bulgu düzeltmesi (**PR #15**) |
 
 ---
 
@@ -128,10 +131,20 @@ Eklenenler:
 
 Bilerek bırakılanlar: URL'de tam IBAN (backend tasarlanırken `id` ile adreslemek değerlendirilecek), `adminOnly` menü filtresi (rol bilgisi Gün 13–15'te).
 
-### 4.5 Kalite durumu
+### 4.5 UI iyileştirmeleri (PR #15)
+- **Kök neden:** Emotion `@layer mui;`'yi `<head>`'in başına ekliyordu, MUI en zayıf CSS katmanı oluyordu ve Tailwind reset'i
+  MUI'nin tüm iç boşluklarını siliyordu (logo/ikonlar kenara yapışık, rozet yazıları kırpık). `GlobalStyles` ile katman sırası emotion'ın ilk stiline yazıldı.
+- **lucide-react** ikonlar (`@mui/icons-material` kaldırıldı), **Inter Variable** font, `BrandLogo`, avatar + "Hesabım" menüsü, boşluklu sol menü.
+- **StatusBadge:** açık zemin + koyu yazı (okunur Aktif/Bloke/Kapalı).
+- **Hesap seçici:** varsayılan TRY, `ChevronDown` ile açılan listede USD/EUR, seçilen kartta kalır, seçim URL'de `?hesap=<id>`.
+- **Port 3000** (`strictPort`).
+- İkinci incelemenin 2 hatası: `/auth/me` refresh muafiyetinden çıkarıldı (F5'te login'e atılma), tekrar sonrası 401 → `session:expired`; tutar regex'i.
+- Ekran görüntüleri: `docs/onyuz/img/` · Ayrıntı: `gun-01-ek-gelistirmeler.md` bölüm 6.
+
+### 4.6 Kalite durumu
 | Kontrol | Sonuç |
 |---|---|
-| Testler | **11 dosya, 50 test** yeşil |
+| Testler | **11 dosya, 56 test** yeşil |
 | `tsc` (strict) | temiz |
 | ESLint (`strictTypeChecked`) | temiz |
 | Prettier | temiz |
@@ -144,7 +157,7 @@ Bilerek bırakılanlar: URL'de tam IBAN (backend tasarlanırken `id` ile adresle
 
 | Repo | Durum |
 |---|---|
-| `Raskand/securebank` (public) | `main`: PR #3–#11 ve #13 merge. **PR #14 açık** (`gun-01/JOB-2-java17-oop`): 4 commit, sadece önyüz + belgeler |
+| `Raskand/securebank` (public) | `main`: PR #3–#14 merge (#14 = önyüz iskeleti + ekler, squash). **PR #15 açık** (`gun-01/JOB-85-ui-iyilestirme`) |
 | `Raskand/java-backend-learning-path` (private) | `language_basics.ipynb`, `oop_basics.ipynb` |
 
 | Jira | Durum |
@@ -164,10 +177,12 @@ Bilerek bırakılanlar: URL'de tam IBAN (backend tasarlanırken `id` ile adresle
    - `User` (id, username, passwordHash, role), `Account` (`private` alanlar, `BigDecimal balance`, `deposit`/`withdraw`,
      negatif bakiyede `IllegalArgumentException`, karşılaştırmada **`compareTo`**), `Transaction`, `main` içinde iki hesap arası transfer
    - README'ye bir cümle: neden `new BigDecimal("0.1")` (`new BigDecimal(0.1)` değil)
-   - Yerelde önce: `git fetch && git checkout gun-01/JOB-2-java17-oop && git pull --rebase`
-2. Önyüzü kendi makinende çalıştır ve belgeleri oku (yaklaşık 30 dk): `cd frontend && npm install && npm run dev`, sonra `npm test`.
+   - PR #14 squash-merge edildiği için eski `gun-01/JOB-2-java17-oop` branch'inin geçmişi `main`'den ayrıştı. Yerelde
+     commit'lenmemiş Java işin yoksa: `git checkout main && git pull && git branch -D gun-01/JOB-2-java17-oop && git checkout -b gun-01/JOB-2-java17-oop`,
+     ilk push'ta `git push --force-with-lease -u origin gun-01/JOB-2-java17-oop`.
+2. Önyüzü kendi makinende çalıştır ve belgeleri oku (yaklaşık 30 dk): PR #15'i merge et ya da branch'ini çek, `cd frontend && npm install && npm run dev` → **http://localhost:3000**, sonra `npm test`.
    Belgelerdeki "kır ve onar" denemelerinden en az ikisini yap.
-3. PR #14'ü backend eklendikten ve CI yeşil olduktan sonra merge et.
+3. PR #15'i (UI) incele ve merge et; backend PR'ını ayrıca aç.
 4. Jira: JOB-22 ve JOB-23 durumlarını güncelle.
 5. Gün 2 (JOB-3, modern Java): records, sealed interface, pattern matching. Önyüzdeki `AppError` union'ı ve `satisfies` tablosu bunların TS karşılığı.
 

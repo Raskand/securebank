@@ -1,6 +1,6 @@
 import type { TokenStore } from '../auth/TokenStore';
 import type { AppEventBus } from '../events/EventBus';
-import { AUTH_PATH_PREFIX } from './endpoints';
+import { NO_REFRESH_PATHS } from './endpoints';
 import type { HttpInterceptor } from './HttpClient';
 
 /** Authorization: Bearer <access token>. Token her denemede yeniden okunur (refresh sonrası doğru token). */
@@ -59,8 +59,13 @@ export function refreshOn401Interceptor(options: {
     name: 'refresh-on-401',
     async onError(error, request) {
       if (error.status !== 401) return 'continue';
-      if (request.path.startsWith(AUTH_PATH_PREFIX)) return 'continue'; // login/refresh'in kendisi
-      if (request.attempt > 0) return 'continue'; // zaten bir kez denendi
+      if (NO_REFRESH_PATHS.has(request.path)) return 'continue'; // login/refresh/logout'un kendisi
+      if (request.attempt > 0) {
+        // Yeni token ile tekrar denendi ve yine 401: oturum gerçekten geçersiz.
+        // (Önceden burada olay yayınlanmıyordu; kullanıcı sayfada asılı kalıyordu.)
+        options.events.emit('session:expired', { reason: 'refresh-failed' });
+        return 'continue';
+      }
 
       const refreshed = await refreshOnce();
       if (refreshed) return 'retry';

@@ -73,12 +73,37 @@ describe('refreshOn401Interceptor', () => {
     expect(expired).toHaveBeenCalledWith({ reason: 'refresh-failed' });
   });
 
-  it('/auth/ isteklerinde refresh denemez (sonsuz döngü yok)', async () => {
+  it.each(['/auth/login', '/auth/refresh', '/auth/logout'])(
+    '%s 401 alırsa refresh denemez (sonsuz döngü yok)',
+    async (path) => {
+      const { http, refresh } = setup({ refreshResult: true });
+      await expect(http.request('POST', path, { schema: Ok })).rejects.toBeInstanceOf(ApiError);
+      expect(refresh).not.toHaveBeenCalled();
+    },
+  );
+
+  it('F5 sonrası /auth/me 401 → refresh → yeni token ile tekrar (login’e atılmaz)', async () => {
     const { http, refresh } = setup({ refreshResult: true });
-    await expect(http.request('POST', '/auth/login', { schema: Ok })).rejects.toBeInstanceOf(
-      ApiError,
-    );
-    expect(refresh).not.toHaveBeenCalled();
+    await expect(http.request('GET', '/auth/me', { schema: Ok })).resolves.toEqual({ ok: true });
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('refresh başarılı ama tekrar yine 401 ise session:expired yayınlar', async () => {
+    const tokens = new InMemoryTokenStore();
+    const events = new EventBus<AppEventMap>();
+    const expired = vi.fn();
+    events.on('session:expired', expired);
+    const http = new FetchHttpClient({
+      baseUrl: '/api',
+      fetchFn: () => Promise.resolve(json({}, 401)),
+      interceptors: [
+        authHeaderInterceptor(tokens),
+        refreshOn401Interceptor({ refresh: () => Promise.resolve(true), events }),
+      ],
+    });
+
+    await expect(http.request('GET', '/accounts', { schema: Ok })).rejects.toBeInstanceOf(ApiError);
+    expect(expired).toHaveBeenCalledTimes(1);
   });
 });
 

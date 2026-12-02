@@ -1,4 +1,5 @@
 import CssBaseline from '@mui/material/CssBaseline';
+import GlobalStyles from '@mui/material/GlobalStyles';
 import { StyledEngineProvider, ThemeProvider } from '@mui/material/styles';
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
@@ -27,6 +28,12 @@ export function AppProviders({ container, queryClient, children }: Props) {
     <ServiceContainerProvider container={container}>
       <QueryClientProvider client={queryClient}>
         <StyledEngineProvider enableCssLayer>
+          {/*
+            Katman sırası emotion'ın İLK global stili olmalı: emotion stillerini <head>'in en başına ekler,
+            index.html'deki ya da CSS dosyasındaki bildirimden bile önce. Bu satır olmazsa "mui" ilk bildirilen,
+            yani en zayıf katman olur ve Tailwind'in reset'i (* { padding: 0 }) MUI boşluklarını siler.
+          */}
+          <GlobalStyles styles="@layer theme, base, mui, components, utilities;" />
           <ThemeProvider theme={theme}>
             <CssBaseline />
             <AvailabilityBanner />

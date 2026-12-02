@@ -9,7 +9,7 @@ Varsayılan olarak **sahte servislerle** çalışır (backend gerekmez). Gerçek
 | Komut                             | Ne yapar                                        |
 | --------------------------------- | ----------------------------------------------- |
 | `npm install`                     | Bağımlılıkları kurar (ilk sefer)                |
-| `npm run dev`                     | Geliştirme sunucusu: http://localhost:5173      |
+| `npm run dev`                     | Geliştirme sunucusu: http://localhost:3000      |
 | `npm run lint`                    | ESLint                                          |
 | `npm run format` / `format:check` | Prettier ile biçimlendir / kontrol et           |
 | `npm run typecheck`               | TypeScript tip kontrolü                         |

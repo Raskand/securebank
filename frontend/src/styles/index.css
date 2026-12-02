@@ -32,8 +32,16 @@
 
   /* theme.ts → typography.fontFamily ile aynı yığın */
   --font-sans:
-    Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
-    sans-serif;
+    'Inter Variable', Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+    'Helvetica Neue', Arial, sans-serif;
+}
+
+@layer base {
+  body {
+    /* Inter'in daha net rakamları ve "ı/İ" dahil Türkçe karakterleri için */
+    font-feature-settings: 'cv11', 'ss01';
+    -webkit-font-smoothing: antialiased;
+  }
 }
 
 @layer components {

@@ -1,6 +1,3 @@
-import AccountBalanceIcon from '@mui/icons-material/AccountBalance';
-import AccountCircleIcon from '@mui/icons-material/AccountCircle';
-import MenuIcon from '@mui/icons-material/Menu';
 import AppBar from '@mui/material/AppBar';
 import Box from '@mui/material/Box';
 import Divider from '@mui/material/Divider';
@@ -10,18 +7,21 @@ import List from '@mui/material/List';
 import ListItemButton from '@mui/material/ListItemButton';
 import ListItemIcon from '@mui/material/ListItemIcon';
 import ListItemText from '@mui/material/ListItemText';
+import ListSubheader from '@mui/material/ListSubheader';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import Toolbar from '@mui/material/Toolbar';
 import { useQueryClient } from '@tanstack/react-query';
+import { ChevronDown, LogOut, Menu as MenuIcon, UserRound } from 'lucide-react';
 import { useState, type MouseEvent } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router';
+import { BrandLogo } from '../components/BrandLogo';
 import { navItems } from '../components/navItems';
 import { SessionWatcher } from '../components/system/SessionWatcher';
 import { useService } from '../services/container/useService';
 import { Tokens } from '../services/tokens';
 
-const DRAWER_WIDTH = 240;
+const DRAWER_WIDTH = 260;
 
 export function AppLayout() {
   const navigate = useNavigate();
@@ -39,59 +39,99 @@ export function AppLayout() {
       await auth.logout(); // token bellekten silinir (sunucu hata verse bile)
     } catch {
       // Sunucu tarafı çıkış başarısız olsa da istemcide oturum kapandı; kullanıcıyı bekletme.
-      // (Önceden burada catch yoktu: hata unhandled rejection olarak konsola düşüyordu.)
     }
     queryClient.clear(); // önceki kullanıcının hesap verisi önbellekte kalmasın
     await navigate('/login', { replace: true });
   };
 
   const drawerContent = (
-    <Box>
-      <Toolbar />
+    <div className="flex h-full flex-col">
+      <Toolbar sx={{ minHeight: { xs: 64 } }} />
       <Divider />
-      <List component="nav" aria-label="Ana menü">
-        {navItems.map((item) => (
-          <ListItemButton
-            key={item.to}
-            component={NavLink}
-            to={item.to}
-            onClick={() => setMobileOpen(false)}
-            // NavLink aktif route'ta aria-current="page" verir; MUI'nin seçili stilini buna bağlıyoruz
-            sx={{ '&[aria-current="page"]': { bgcolor: 'action.selected', fontWeight: 600 } }}
+      <List
+        component="nav"
+        aria-label="Ana menü"
+        sx={{ px: 1.5, py: 2 }}
+        subheader={
+          <ListSubheader
+            disableSticky
+            sx={{
+              bgcolor: 'transparent',
+              lineHeight: 2,
+              px: 1.5,
+              fontSize: 11,
+              fontWeight: 600,
+              letterSpacing: '0.08em',
+              textTransform: 'uppercase',
+            }}
           >
-            <ListItemIcon>{item.icon}</ListItemIcon>
-            <ListItemText primary={item.label} />
+            Bankacılık
+          </ListSubheader>
+        }
+      >
+        {navItems.map(({ to, label, icon: Icon }) => (
+          <ListItemButton
+            key={to}
+            component={NavLink}
+            to={to}
+            onClick={() => setMobileOpen(false)}
+            sx={{
+              borderRadius: 2,
+              px: 1.5,
+              py: 1,
+              mb: 0.5,
+              color: 'text.secondary',
+              '& .MuiListItemIcon-root': { minWidth: 36, color: 'inherit' },
+              '&:hover': { color: 'text.primary' },
+              // NavLink aktif route'ta aria-current="page" verir; seçili stili buna bağlıyoruz
+              '&[aria-current="page"]': {
+                bgcolor: 'rgba(var(--mui-palette-primary-mainChannel) / 0.08)',
+                color: 'primary.main',
+                '& .MuiListItemText-primary': { fontWeight: 600 },
+              },
+            }}
+          >
+            <ListItemIcon>
+              <Icon size={20} strokeWidth={1.75} aria-hidden />
+            </ListItemIcon>
+            <ListItemText primary={label} slotProps={{ primary: { sx: { fontSize: 14.5 } } }} />
           </ListItemButton>
         ))}
       </List>
-    </Box>
+    </div>
   );
 
   return (
     <Box sx={{ display: 'flex', minHeight: '100vh' }}>
       <SessionWatcher />
       <AppBar position="fixed" sx={{ zIndex: (t) => t.zIndex.drawer + 1 }}>
-        <Toolbar>
+        <Toolbar sx={{ minHeight: { xs: 64 }, px: { xs: 2, md: 3 }, gap: 1 }}>
           <IconButton
             color="inherit"
             edge="start"
             aria-label="Menüyü aç"
             onClick={() => setMobileOpen((o) => !o)}
-            sx={{ mr: 1, display: { md: 'none' } }}
+            sx={{ display: { md: 'none' } }}
           >
-            <MenuIcon />
+            <MenuIcon size={22} aria-hidden />
           </IconButton>
-          <AccountBalanceIcon sx={{ mr: 1 }} aria-hidden />
-          <span className="flex-1 text-lg font-bold">SecureBank</span>
-          <IconButton
-            color="inherit"
+          <BrandLogo tone="onDark" />
+          <span className="flex-1" />
+          <button
+            type="button"
             aria-label="Kullanıcı menüsü"
             aria-controls={userMenuAnchor ? 'user-menu' : undefined}
-            aria-haspopup="true"
+            aria-haspopup="menu"
+            aria-expanded={userMenuAnchor ? 'true' : 'false'}
             onClick={openUserMenu}
+            className="inline-flex items-center gap-2 rounded-full py-1 pr-3 pl-1 text-white transition-colors hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-white"
           >
-            <AccountCircleIcon />
-          </IconButton>
+            <span className="grid size-8 place-items-center rounded-full bg-white/20">
+              <UserRound size={18} aria-hidden />
+            </span>
+            <span className="hidden text-sm font-medium sm:inline">Hesabım</span>
+            <ChevronDown size={16} aria-hidden className="opacity-80" />
+          </button>
           <Menu
             id="user-menu"
             anchorEl={userMenuAnchor}
@@ -99,9 +139,20 @@ export function AppLayout() {
             onClose={closeUserMenu}
             anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
             transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+            slotProps={{ paper: { sx: { mt: 1, minWidth: 200 } } }}
           >
-            <MenuItem disabled>Profil (yakında)</MenuItem>
-            <MenuItem onClick={() => void handleLogout()}>Çıkış yap</MenuItem>
+            <MenuItem disabled>
+              <ListItemIcon>
+                <UserRound size={18} aria-hidden />
+              </ListItemIcon>
+              Profil (yakında)
+            </MenuItem>
+            <MenuItem onClick={() => void handleLogout()}>
+              <ListItemIcon>
+                <LogOut size={18} aria-hidden />
+              </ListItemIcon>
+              Çıkış yap
+            </MenuItem>
           </Menu>
         </Toolbar>
       </AppBar>
@@ -134,9 +185,11 @@ export function AppLayout() {
       </Box>
 
       {/* İçerik alanı: yerleşim Tailwind ile */}
-      <main className="min-w-0 flex-1 p-4 md:p-6">
-        <Toolbar />
-        <Outlet />
+      <main className="min-w-0 flex-1 px-4 py-6 md:px-8 md:py-8">
+        <Toolbar sx={{ minHeight: { xs: 64 } }} />
+        <div className="mx-auto max-w-5xl">
+          <Outlet />
+        </div>
       </main>
     </Box>
   );
