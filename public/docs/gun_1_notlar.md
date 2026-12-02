@@ -273,9 +273,8 @@ public class Account {
 ```
 
 ### Bu sayfada olmayan, sıradaki konular
-Primitive tipler (boyut, aralık, varsayılan değerler), literal'ler, diziler (array) ve `var` ayrı derslerde
-anlatılıyor: dev.java'da Language Basics altında "Primitive Types", "Arrays" ve
-"Local Variable Type Inference". Okuyunca bu dosyaya ekleriz.
+Primitive tipler bir sonraki bölümde (6). Diziler (array) ve `var` ayrı derslerde anlatılıyor:
+dev.java'da Language Basics altında "Arrays" ve "Local Variable Type Inference". Okuyunca bu dosyaya ekleriz.
 
 ### Kendine sor
 1. Instance variable ile static variable farkı ne? `accountCount` neden static?
@@ -285,7 +284,176 @@ anlatılıyor: dev.java'da Language Basics altında "Primitive Types", "Arrays" 
 
 ---
 
-## 6. SecureBank için notlar
+## 6. Primitive tipler (dev.java · Primitive Types)
+
+> Kaynak: [dev.java · Creating Primitive Type Variables](https://dev.java/learn/language/constructs/basics/primitive-types/)
+> Not: Sayfanın kod blokları okunamadı; aşağıdaki kod örnekleri Oracle Java Tutorials'daki klasik örneklerdir
+> ve SecureBank'e uyarlanmıştır.
+
+Primitive tipler dilin içinde tanımlıdır ve **ayrılmış anahtar kelimelerle** adlandırılır (`int`, `double` …).
+Bir primitive değer başka bir primitive değerle **durum paylaşmaz** (referans değil, değerin kendisi).
+
+```java
+int gear = 1;            // primitive: new yok, değer doğrudan atanır
+boolean active = true;
+char currency = '₺';
+```
+
+### 8 primitive tip
+
+| Tip | Boyut | Aralık | Ne zaman |
+|---|---|---|---|
+| `byte` | 8 bit, işaretli | -128 … 127 | Büyük dizilerde bellek tasarrufu; dar aralık niyeti de belgeler |
+| `short` | 16 bit, işaretli | -32.768 … 32.767 | `byte` ile aynı gerekçe |
+| `int` | 32 bit, işaretli | -2³¹ … 2³¹-1 (≈ ±2,1 milyar) | **Varsayılan tam sayı tipi** |
+| `long` | 64 bit, işaretli | -2⁶³ … 2⁶³-1 | `int` yetmediğinde; literal'i `L` ile biter |
+| `float` | 32 bit IEEE 754 | (JLS §4.2.3) | Büyük ondalık dizilerinde bellek için. **Para için ASLA** |
+| `double` | 64 bit IEEE 754 | (JLS §4.2.3) | **Varsayılan ondalık tipi**. **Para için ASLA** |
+| `boolean` | tanımsız (1 bitlik bilgi) | `true` / `false` | Bayraklar (flag) |
+| `char` | 16 bit Unicode | `'\u0000'` (0) … `'￿'` (65.535) | Tek bir UTF-16 karakteri |
+
+- **İşaretsiz (unsigned) kullanım (Java 8+):** `int` 0…2³²-1, `long` 0…2⁶⁴-1 aralığını temsil edebilir;
+  `Integer.compareUnsigned()`, `Long.compareUnsigned()`, `Long.divideUnsigned()` gibi yardımcılarla.
+- **JS farkı:** JS'te tek bir `number` (64 bit double) var; Java'da 8 ayrı tip var ve tip **sabit**.
+  `int` taşar (overflow) ve **hata vermez**: `Integer.MAX_VALUE + 1` → `-2147483648`.
+
+### Neden para için `double` kullanılmaz?
+
+```java
+System.out.println(0.1 + 0.2);                        // 0.30000000000000004  ❌
+System.out.println(new BigDecimal("0.1")
+        .add(new BigDecimal("0.2")));                 // 0.3                  ✅
+```
+`float`/`double` ikili (binary) kayan noktalıdır; 0.1 gibi değerleri tam temsil edemez.
+SecureBank'te tutarlar **`BigDecimal`** (String constructor'ıyla) tutulur.
+
+### `String` primitive değildir
+- Çift tırnak içindeki metin otomatik olarak bir **`String` nesnesi** oluşturur: `String iban = "TR12...";`
+- `String` **immutable**'dır: oluşturulduktan sonra değeri değişmez (her "değişiklik" yeni nesne üretir).
+- Dil `String`'e özel destek verdiği için primitive gibi görünür, ama aslında bir **sınıftır**.
+
+### Varsayılan değerler
+
+| Tip | Varsayılan (sadece **field**'lar için) |
+|---|---|
+| `byte`, `short`, `int` | `0` |
+| `long` | `0L` |
+| `float` | `0.0f` |
+| `double` | `0.0d` |
+| `char` | `'\u0000'` |
+| `boolean` | `false` |
+| `String` ve tüm nesneler | `null` |
+
+- Bu varsayılanlara **güvenmek kötü stil** sayılır; field'ları açıkça başlat.
+- **Local değişkenlerin varsayılanı YOKTUR:** atanmamış bir local'i okumak **derleme hatası**dır.
+
+```java
+class Account {
+    int transferCount;          // field → varsayılan 0
+    String ownerName;           // field → varsayılan null
+
+    void demo() {
+        int x;
+        // System.out.println(x);   // ❌ derleme hatası: variable x might not have been initialized
+        x = 5;
+        System.out.println(x);      // ✅
+    }
+}
+```
+
+### Literal'ler
+Literal = kaynak kodda doğrudan yazılan sabit değer. Primitive'ler `new` ile oluşturulmaz, literal doğrudan atanır.
+
+**Tam sayı literal'leri**
+- `L` (veya `l`) ile bitiyorsa `long`, değilse `int`. **Büyük `L` kullan**: küçük `l`, `1`'e benziyor.
+- `byte`, `short`, `int`, `long` değerleri `int` literal'den oluşturulabilir; `int` aralığını aşan değerler için `long` literal gerekir.
+
+| Sayı sistemi | Taban | Ön ek | Örnek (26) |
+|---|---|---|---|
+| Decimal | 10 | yok | `26` |
+| Hexadecimal | 16 | `0x` | `0x1a` |
+| Binary | 2 | `0b` (Java 7+) | `0b11010` |
+
+```java
+int decVal = 26;
+int hexVal = 0x1a;          // 26
+int binVal = 0b11010;       // 26
+long big   = 3_000_000_000L; // int aralığını aşıyor → L zorunlu
+// long bad = 3000000000;    // ❌ derleme hatası: integer number too large
+```
+
+**Ondalık (floating-point) literal'ler**
+
+| Son ek | Anlamı |
+|---|---|
+| `F` / `f` | 32 bit `float` |
+| `D` / `d` | 64 bit `double` (varsayılan, genelde yazılmaz) |
+| `E` / `e` | Bilimsel gösterim (×10ⁿ) |
+
+```java
+double d1 = 123.4;
+double d2 = 1.234e2;        // 123.4, bilimsel gösterim
+float  f1 = 123.4f;         // f olmadan ❌ derleme hatası (double → float daraltma)
+```
+
+**`char` ve `String` literal'leri**
+- `char` → **tek tırnak** `'A'`; `String` → **çift tırnak** `"A"`. (JS'teki gibi ikisi aynı değil!)
+- Her Unicode (UTF-16) karakter yazılabilir; alternatif olarak `\uXXXX` kaçışı:
+  `'Ĉ'` → Ĉ, `"Sí Señor"` → "Sí Señor".
+
+| Kaçış dizisi | Anlamı |
+|---|---|
+| `\b` | Backspace |
+| `\t` | Tab |
+| `\n` | Satır sonu (line feed) |
+| `\f` | Form feed |
+| `\r` | Satır başı (carriage return) |
+| `\"` | Çift tırnak |
+| `\'` | Tek tırnak |
+| `\\` | Ters bölü |
+
+**`null` literal'i**
+- Her **referans tipine** atanabilir, **primitive'lere atanamaz**: `String s = null;` ✅, `int i = null;` ❌
+- "Nesne yok" anlamında kullanılır; null olup olmadığını kontrol etmek dışında yapılabilecek pek bir şey yok.
+  (JS'teki `null`/`undefined` ikiliği Java'da yok; sadece `null` var.)
+
+**Class literal'i**
+- Tip adının sonuna `.class` eklenir: `String.class`, `Account.class`
+- Değeri, o tipi temsil eden bir `Class` nesnesidir (reflection, Spring, Mockito'da sık görülür: `mock(AccountRepository.class)`).
+
+### Sayısal literal'lerde alt çizgi `_` (Java 7+)
+Rakamların **arasına** istediğin kadar `_` koyabilirsin; binlik ayırıcı gibi okunabilirliği artırır.
+
+```java
+long creditCardNumber = 1234_5678_9012_3456L;
+long dailyLimitKurus  = 5_000_000L;          // 50.000,00 TL (kuruş cinsinden)
+float pi              = 3.14_15F;
+long hexBytes         = 0xFF_EC_DE_5E;
+long maxLong          = 0x7fff_ffff_ffff_ffffL;
+byte nybbles          = 0b0010_0101;
+```
+
+**Kurallar:** Alt çizgi sadece **iki rakamın arasına** konabilir. Şuralara **konamaz**:
+
+| Yasak yer | Geçersiz örnek | Geçerli hali |
+|---|---|---|
+| Sayının başı | `_52` (bu bir değişken adı olur) | `52` |
+| Sayının sonu | `52_` | `52` |
+| Ondalık noktanın yanı | `3_.1415F`, `3._1415F` | `3.14_15F` |
+| `L` / `F` son ekinden önce | `999_99_9999_L` | `999_99_9999L` |
+| `0x` / `0b` ön ekinin içi veya hemen sonrası | `0_x52`, `0x_52` | `0x5_2` |
+
+### Kendine sor
+1. Java'da kaç primitive tip var? `String` neden bunlardan biri değil?
+2. Para için neden `double` kullanmıyoruz? Alternatifi ne?
+3. `int` taşarsa ne olur? `Integer.MAX_VALUE + 1` kaçtır?
+4. Atanmamış bir field ile atanmamış bir local değişken arasındaki fark nedir?
+5. `float f = 1.5;` neden derlenmez?
+6. `'A'` ile `"A"` arasındaki fark nedir?
+
+---
+
+## 7. SecureBank için notlar
 
 - Modül adı: **`bank-core`**, groupId: **`com.securebank`**.
 - `pom.xml`'de **`<maven.compiler.release>17</maven.compiler.release>`**: JDK 21 ile çalışıyoruz, ama
