@@ -1,32 +1,43 @@
 # SecureBank önyüz
 
-React 19 + TypeScript + Vite 8 + MUI 9 + React Router 8 + TanStack Query 5.
+React 19 + TypeScript (strict) + Vite 8 + MUI 9 + Tailwind 4 + React Router 8 + TanStack Query 5 + zod 4.
+
+Varsayılan olarak **sahte servislerle** çalışır (backend gerekmez). Gerçek backend için `.env.local`'a `VITE_API_MODE=http` yaz (bkz. `.env.example`).
 
 ## Komutlar
 
-| Komut | Ne yapar |
-|---|---|
-| `npm install` | Bağımlılıkları kurar (ilk sefer) |
-| `npm run dev` | Geliştirme sunucusu: http://localhost:5173 |
-| `npm run lint` | ESLint |
-| `npm run format` / `format:check` | Prettier ile biçimlendir / kontrol et |
-| `npm run typecheck` | TypeScript tip kontrolü |
-| `npm test` | Vitest (izleme modu); CI'da `npm test -- --run` |
-| `npm run build` | Üretim derlemesi (`dist/`) |
+| Komut                             | Ne yapar                                        |
+| --------------------------------- | ----------------------------------------------- |
+| `npm install`                     | Bağımlılıkları kurar (ilk sefer)                |
+| `npm run dev`                     | Geliştirme sunucusu: http://localhost:5173      |
+| `npm run lint`                    | ESLint                                          |
+| `npm run format` / `format:check` | Prettier ile biçimlendir / kontrol et           |
+| `npm run typecheck`               | TypeScript tip kontrolü                         |
+| `npm test`                        | Vitest (izleme modu); CI'da `npm test -- --run` |
+| `npm run build`                   | Üretim derlemesi (`dist/`)                      |
 
 ## Klasör yapısı
 
 ```
 src/
-├── main.tsx              # giriş noktası: router + sağlayıcılar
-├── AppProviders.tsx      # tema + TanStack Query (testler de bunu kullanır)
-├── routes.tsx            # tüm route ağacı
-├── theme.ts              # banka teması, Türkçe locale
-├── layouts/              # AppLayout (AppBar + sol menü), AuthLayout (login/register)
-├── pages/                # her route için bir ekran
-├── components/           # ortak bileşenler, menü tanımı
-├── lib/                  # queryClient, format yardımcıları (maskIban)
-└── test/                 # Vitest kurulumu, renderRoute yardımcısı
+├── main.tsx                 # giriş: config → container → QueryClient → router
+├── AppProviders.tsx         # container + QueryClient + MUI (CSS layer) + tema
+├── routes.tsx               # route ağacı
+├── theme.ts                 # banka teması (renklerin tek kaynağı, Tailwind de buradan okur)
+├── styles/index.css         # Tailwind, @layer sırası, @theme renk köprüsü
+├── config/env.ts            # ortam değişkenleri (zod ile doğrulanır)
+├── domain/                  # zod şemaları = backend DTO sözleşmesi; tipler şemadan türetilir
+├── services/
+│   ├── container/           # tipli DI container, token, useService
+│   ├── http/                # HttpClient, FetchHttpClient, ApiError/NetworkError/ContractError
+│   ├── auth/ accounts/ transfers/   # arayüz + Http* + InMemory* gerçekleştirmeler
+│   ├── tokens.ts            # tüm servis token'ları
+│   └── createAppContainer.ts  # composition root (mock | http)
+├── features/accounts/       # query hook'ları, AccountCard
+├── layouts/  pages/  components/  lib/
+└── test/                    # Vitest kurulumu, renderRoute, createTestContainer
 ```
 
-Ayrıntılı açıklama: [`docs/onyuz/gun-01-JOB-85-iskelet.md`](../docs/onyuz/gun-01-JOB-85-iskelet.md)
+Ayrıntılı açıklamalar:
+- [`docs/onyuz/gun-01-JOB-85-iskelet.md`](../docs/onyuz/gun-01-JOB-85-iskelet.md): iskelet, routing, layout
+- [`docs/onyuz/gun-01-service-container-tailwind.md`](../docs/onyuz/gun-01-service-container-tailwind.md): ServiceContainer, Tailwind, TS kurgusu

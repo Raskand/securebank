@@ -1,36 +1,17 @@
 import AccountBalanceIcon from '@mui/icons-material/AccountBalance';
-import Box from '@mui/material/Box';
-import Paper from '@mui/material/Paper';
-import Stack from '@mui/material/Stack';
-import Typography from '@mui/material/Typography';
 import { Outlet } from 'react-router';
 
-/** Giriş / kayıt ekranları: menüsüz, ortalanmış kart. */
+/** Giriş / kayıt ekranları: menüsüz, ortalanmış kart. Yerleşim Tailwind, ikon MUI. */
 export function AuthLayout() {
   return (
-    <Box
-      component="main"
-      sx={{
-        minHeight: '100vh',
-        display: 'grid',
-        placeItems: 'center',
-        p: 2,
-        bgcolor: 'background.default',
-      }}
-    >
-      <Paper sx={{ p: 4, width: '100%', maxWidth: 420 }}>
-        <Stack
-          direction="row"
-          spacing={1}
-          sx={{ alignItems: 'center', mb: 3, color: 'primary.main' }}
-        >
+    <main className="grid min-h-screen place-items-center bg-canvas p-4">
+      <div className="card w-full max-w-md p-8">
+        <div className="mb-6 flex items-center gap-2 text-primary">
           <AccountBalanceIcon aria-hidden />
-          <Typography variant="h6" component="div" sx={{ fontWeight: 700 }}>
-            SecureBank
-          </Typography>
-        </Stack>
+          <span className="text-lg font-bold">SecureBank</span>
+        </div>
         <Outlet />
-      </Paper>
-    </Box>
+      </div>
+    </main>
   );
 }

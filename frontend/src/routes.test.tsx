@@ -1,7 +1,10 @@
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { renderRoute } from './test/renderRoute';
+import type { AccountService } from './services/accounts/AccountService';
+import { ApiError } from './services/http/errors';
+import { Tokens } from './services/tokens';
+import { createTestContainer, renderRoute } from './test/renderRoute';
 
 describe('route iskeleti', () => {
   it('/ adresi Hesaplarım ekranına yönlendirir ve sol menüyü gösterir', async () => {
@@ -42,5 +45,28 @@ describe('route iskeleti', () => {
     renderRoute('/olmayan-sayfa');
 
     expect(await screen.findByRole('heading', { name: 'Sayfa bulunamadı' })).toBeInTheDocument();
+  });
+
+  it('Hesaplarım, AccountService’ten gelen hesapları biçimli tutarla listeler', async () => {
+    renderRoute('/accounts');
+
+    expect(await screen.findByText('₺125.430,75')).toBeInTheDocument();
+    expect(screen.getByText('TR33 **** **** **** **** **** 1326')).toBeInTheDocument();
+    expect(screen.getByText('Bloke')).toBeInTheDocument();
+  });
+
+  it('servis hata verirse kullanıcıya ProblemDetail mesajı gösterilir', async () => {
+    const failing: AccountService = {
+      list: () =>
+        Promise.reject(new ApiError(503, { title: 'Hesap servisi geçici olarak kapalı' })),
+      getByIban: () => Promise.reject(new Error('kullanılmıyor')),
+    };
+    const container = createTestContainer().createScope().registerValue(Tokens.accounts, failing);
+
+    renderRoute('/accounts', { container });
+
+    expect(await screen.findByRole('alert', {}, { timeout: 3000 })).toHaveTextContent(
+      'Hesap servisi geçici olarak kapalı',
+    );
   });
 });

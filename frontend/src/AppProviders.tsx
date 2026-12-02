@@ -1,18 +1,36 @@
 import CssBaseline from '@mui/material/CssBaseline';
-import { ThemeProvider } from '@mui/material/styles';
-import { QueryClientProvider } from '@tanstack/react-query';
+import { StyledEngineProvider, ThemeProvider } from '@mui/material/styles';
+import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
-import { queryClient } from './lib/queryClient';
+import type { Resolver } from './services/container/ServiceContainer';
+import { ServiceContainerProvider } from './services/container/ServiceContainerProvider';
 import { theme } from './theme';
 
-/** Uygulamanın ve testlerin ortak sağlayıcıları: tema + TanStack Query. */
-export function AppProviders({ children }: { children: ReactNode }) {
+type Props = {
+  container: Resolver;
+  queryClient: QueryClient;
+  children: ReactNode;
+};
+
+/**
+ * Uygulamanın ve testlerin ortak sağlayıcıları.
+ * Container ve QueryClient dışarıdan verilir: uygulama gerçek/mock container'ı, testler kendi
+ * container'ını ve her test için temiz bir QueryClient'ı verir.
+ *
+ * StyledEngineProvider enableCssLayer: MUI stillerini `@layer mui` içine koyar. Böylece
+ * Tailwind utility'leri (`@layer utilities`) MUI'yi her zaman ezebilir, sıralama tahmin edilebilir olur.
+ */
+export function AppProviders({ container, queryClient, children }: Props) {
   return (
-    <QueryClientProvider client={queryClient}>
-      <ThemeProvider theme={theme}>
-        <CssBaseline />
-        {children}
-      </ThemeProvider>
-    </QueryClientProvider>
+    <ServiceContainerProvider container={container}>
+      <QueryClientProvider client={queryClient}>
+        <StyledEngineProvider enableCssLayer>
+          <ThemeProvider theme={theme}>
+            <CssBaseline />
+            {children}
+          </ThemeProvider>
+        </StyledEngineProvider>
+      </QueryClientProvider>
+    </ServiceContainerProvider>
   );
 }

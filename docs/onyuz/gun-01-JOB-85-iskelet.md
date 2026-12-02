@@ -2,6 +2,9 @@
 
 > **Not:** Bu iş, zaman kalmadığı için 2 Aralık 22:40'ta Claude tarafından yapıldı.
 > Kodu ben yazmadım; bu belge kodu **okuyup anlayabilmem** ve mülakatta anlatabilmem için.
+> **Güncelleme:** ServiceContainer, Tailwind ve strict TS sonradan eklendi; `queryClient` artık `createQueryClient()` fabrikası,
+> `AppProviders` container ve QueryClient'ı dışarıdan alıyor. Ayrıntı: [`gun-01-service-container-tailwind.md`](gun-01-service-container-tailwind.md).
+>
 > Yarın önyüz bloğunun ilk 30 dakikası: bu belgeyi oku, `npm run dev` ile çalıştır, testleri kır ve onar.
 
 ---

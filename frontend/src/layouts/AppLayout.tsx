@@ -13,25 +13,33 @@ import ListItemText from '@mui/material/ListItemText';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import Toolbar from '@mui/material/Toolbar';
-import Typography from '@mui/material/Typography';
+import { useQueryClient } from '@tanstack/react-query';
 import { useState, type MouseEvent } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router';
 import { navItems } from '../components/navItems';
+import { useService } from '../services/container/useService';
+import { Tokens } from '../services/tokens';
 
 const DRAWER_WIDTH = 240;
 
 export function AppLayout() {
   const navigate = useNavigate();
+  const auth = useService(Tokens.auth);
+  const queryClient = useQueryClient();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [userMenuAnchor, setUserMenuAnchor] = useState<HTMLElement | null>(null);
 
   const openUserMenu = (e: MouseEvent<HTMLElement>) => setUserMenuAnchor(e.currentTarget);
   const closeUserMenu = () => setUserMenuAnchor(null);
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
     closeUserMenu();
-    // TODO (Gün 13–15): backend'e /auth/logout, token temizliği, query cache temizliği
-    navigate('/login', { replace: true });
+    try {
+      await auth.logout(); // token bellekten silinir (sunucu hata verse bile)
+    } finally {
+      queryClient.clear(); // önceki kullanıcının hesap verisi önbellekte kalmasın
+      await navigate('/login', { replace: true });
+    }
   };
 
   const drawerContent = (
@@ -70,9 +78,7 @@ export function AppLayout() {
             <MenuIcon />
           </IconButton>
           <AccountBalanceIcon sx={{ mr: 1 }} aria-hidden />
-          <Typography variant="h6" component="div" sx={{ flexGrow: 1, fontWeight: 700 }}>
-            SecureBank
-          </Typography>
+          <span className="flex-1 text-lg font-bold">SecureBank</span>
           <IconButton
             color="inherit"
             aria-label="Kullanıcı menüsü"
@@ -91,7 +97,7 @@ export function AppLayout() {
             transformOrigin={{ vertical: 'top', horizontal: 'right' }}
           >
             <MenuItem disabled>Profil (yakında)</MenuItem>
-            <MenuItem onClick={handleLogout}>Çıkış yap</MenuItem>
+            <MenuItem onClick={() => void handleLogout()}>Çıkış yap</MenuItem>
           </Menu>
         </Toolbar>
       </AppBar>
@@ -123,10 +129,11 @@ export function AppLayout() {
         </Drawer>
       </Box>
 
-      <Box component="main" sx={{ flexGrow: 1, p: 3, minWidth: 0 }}>
+      {/* İçerik alanı: yerleşim Tailwind ile */}
+      <main className="min-w-0 flex-1 p-4 md:p-6">
         <Toolbar />
         <Outlet />
-      </Box>
+      </main>
     </Box>
   );
 }

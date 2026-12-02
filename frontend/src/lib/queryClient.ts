@@ -1,20 +1,39 @@
 import { QueryClient } from '@tanstack/react-query';
+import { isAppError, type AppError } from '../services/http/errors';
 
 /**
- * Tek QueryClient örneği (uygulama ömrü boyunca bir tane olmalı).
- * - retry: 1 → hatalı istek bir kez yeniden denenir; 4xx'lerde ileride kapatılacak.
- * - staleTime: 30 sn → bakiye gibi veriler sekme değişiminde hemen yeniden çekilmez.
+ * TanStack Query'ye hata tipimizi tanıtıyoruz: useQuery().error artık `unknown` değil `AppError`.
+ * (Module augmentation: bir kütüphanenin tipini dışarıdan genişletmek.)
  */
-export const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      retry: 1,
-      staleTime: 30_000,
-      refetchOnWindowFocus: false,
+declare module '@tanstack/react-query' {
+  interface Register {
+    defaultError: AppError;
+  }
+}
+
+/** 4xx hatalar tekrar denenmez (yetkisiz, bulunamadı, doğrulama hatası tekrar etse de değişmez). */
+function shouldRetry(failureCount: number, error: unknown): boolean {
+  if (isAppError(error) && error.kind === 'api' && error.isClientError) return false;
+  if (isAppError(error) && error.kind === 'contract') return false;
+  return failureCount < 1;
+}
+
+/**
+ * Her çağrı yeni bir QueryClient üretir: uygulamada bir kez (main.tsx), testlerde her test için
+ * ayrı (testler arasında önbellek sızmasın).
+ */
+export function createQueryClient(): QueryClient {
+  return new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: shouldRetry,
+        staleTime: 30_000,
+        refetchOnWindowFocus: false,
+      },
+      mutations: {
+        // Para transferi gibi mutasyonlar ASLA otomatik tekrar denenmez (çift gönderim riski).
+        retry: false,
+      },
     },
-    mutations: {
-      // Para transferi gibi mutasyonlar ASLA otomatik tekrar denenmemeli (çift gönderim riski).
-      retry: 0,
-    },
-  },
-});
+  });
+}

@@ -1,0 +1,17 @@
+import type { AppConfig } from '../config/env';
+import type { AccountService } from './accounts/AccountService';
+import type { AuthService } from './auth/AuthService';
+import type { TokenStore } from './auth/TokenStore';
+import { createToken } from './container/token';
+import type { HttpClient } from './http/HttpClient';
+import type { TransferService } from './transfers/TransferService';
+
+/** Uygulamadaki tüm servis anahtarları tek yerde. */
+export const Tokens = {
+  config: createToken<AppConfig>('AppConfig'),
+  tokenStore: createToken<TokenStore>('TokenStore'),
+  http: createToken<HttpClient>('HttpClient'),
+  auth: createToken<AuthService>('AuthService'),
+  accounts: createToken<AccountService>('AccountService'),
+  transfers: createToken<TransferService>('TransferService'),
+} as const;

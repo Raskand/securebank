@@ -1,15 +1,30 @@
 import { render } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { AppProviders } from '../AppProviders';
+import { createQueryClient } from '../lib/queryClient';
 import { routes } from '../routes';
+import type { ServiceContainer } from '../services/container/ServiceContainer';
+import { createAppContainer } from '../services/createAppContainer';
 
-/** Verilen adresi gerçek route ağacıyla, tarayıcı olmadan render eder. */
-export function renderRoute(path: string) {
+/** Testlerde: sahte servisler, gecikmesiz. */
+export function createTestContainer(): ServiceContainer {
+  return createAppContainer({ apiMode: 'mock', apiBaseUrl: '/api', mockLatencyMs: 0 });
+}
+
+type Options = {
+  /** Belirli bir servisi değiştirmek için: createTestContainer().createScope().registerValue(...) */
+  container?: ServiceContainer;
+};
+
+/** Verilen adresi gerçek route ağacıyla, tarayıcı olmadan ve temiz bir önbellekle render eder. */
+export function renderRoute(path: string, { container = createTestContainer() }: Options = {}) {
   const router = createMemoryRouter(routes, { initialEntries: [path] });
+  const queryClient = createQueryClient();
   return {
     router,
+    services: container,
     ...render(
-      <AppProviders>
+      <AppProviders container={container} queryClient={queryClient}>
         <RouterProvider router={router} />
       </AppProviders>,
     ),

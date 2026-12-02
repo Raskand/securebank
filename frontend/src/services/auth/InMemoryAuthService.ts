@@ -1,0 +1,56 @@
+import { UserSchema, type LoginRequest, type User } from '../../domain/auth';
+import { ApiError } from '../http/errors';
+import { delay } from '../mock/delay';
+import type { AuthService } from './AuthService';
+import type { TokenStore } from './TokenStore';
+
+const DEMO_USERS: Readonly<Record<string, User>> = {
+  aras: UserSchema.parse({
+    id: '0a6f1b2c-3d4e-4f50-8a1b-2c3d4e5f6a7b',
+    username: 'aras',
+    role: 'CUSTOMER',
+  }),
+  admin: UserSchema.parse({
+    id: '9e8d7c6b-5a49-4382-9716-05f4e3d2c1b0',
+    username: 'admin',
+    role: 'ADMIN',
+  }),
+};
+
+/** Sahte giriş: kullanıcı adı "aras" ya da "admin", şifre "Demo1234!". */
+export class InMemoryAuthService implements AuthService {
+  readonly #tokens: TokenStore;
+  readonly #latencyMs: number;
+  #current: User | null = null;
+
+  constructor(tokens: TokenStore, options: { latencyMs?: number } = {}) {
+    this.#tokens = tokens;
+    this.#latencyMs = options.latencyMs ?? 0;
+  }
+
+  async login({ username, password }: LoginRequest): Promise<User> {
+    await delay(this.#latencyMs);
+    const user = DEMO_USERS[username];
+    if (!user || password !== 'Demo1234!') {
+      throw new ApiError(401, {
+        title: 'Kullanıcı adı veya şifre hatalı',
+        code: 'BAD_CREDENTIALS',
+      });
+    }
+    this.#current = user;
+    this.#tokens.set(`mock-token-${user.id}`);
+    return user;
+  }
+
+  async logout(): Promise<void> {
+    await delay(this.#latencyMs);
+    this.#current = null;
+    this.#tokens.set(null);
+  }
+
+  async currentUser(signal?: AbortSignal): Promise<User> {
+    await delay(this.#latencyMs, signal);
+    if (!this.#current) throw new ApiError(401, { title: 'Oturum açılmamış' });
+    return this.#current;
+  }
+}
