@@ -39,5 +39,6 @@ src/
 ```
 
 Ayrıntılı açıklamalar:
+
 - [`docs/onyuz/gun-01-JOB-85-iskelet.md`](../docs/onyuz/gun-01-JOB-85-iskelet.md): iskelet, routing, layout
 - [`docs/onyuz/gun-01-service-container-tailwind.md`](../docs/onyuz/gun-01-service-container-tailwind.md): ServiceContainer, Tailwind, TS kurgusu
