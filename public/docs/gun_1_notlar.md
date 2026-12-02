@@ -273,8 +273,7 @@ public class Account {
 ```
 
 ### Bu sayfada olmayan, sıradaki konular
-Primitive tipler bölüm 6'da, diziler bölüm 7'de. `var` ayrı bir derste anlatılıyor
-(dev.java · Language Basics · "Local Variable Type Inference"); okuyunca bu dosyaya ekleriz.
+Primitive tipler bölüm 6'da, diziler bölüm 7'de, `var` bölüm 8'de.
 
 ### Kendine sor
 1. Instance variable ile static variable farkı ne? `accountCount` neden static?
@@ -613,7 +612,115 @@ SecureBank'te dizi yerine çoğunlukla **`List<Account>`**, **`Map<String, Accou
 
 ---
 
-## 8. SecureBank için notlar
+## 8. `var`: yerel değişken tip çıkarımı (dev.java · Using var)
+
+> Kaynak: [dev.java · Using the Var Type Identifier](https://dev.java/learn/language/constructs/basics/using-var/)
+> Not: Sayfanın kod blokları okunamadı; örnekler sayfadaki anlatıma göre yazılmıştır. "Sayfada yok"
+> işaretli maddeler Java dil spesifikasyonundan (JEP 286 / JEP 323) eklenmiştir.
+
+### `var` nedir?
+- **Java 10** ile geldi (*Local Variable Type Inference*).
+- Yerel değişkeni **tip yazmadan** bildirirsin; tipi **derleyici, sağdaki değerden çıkarır.**
+- **Tip sabittir:** Bir kez çıkarıldıktan sonra değişmez. `var` dinamik tip DEĞİLDİR; Java hâlâ statik tipli.
+- Amaç: Tip zaten açıkça belliyken onu tekrar yazmanın getirdiği gereksiz kalabalığı azaltmak.
+
+```java
+// Önce
+List<String> strings = List.of("TRY", "USD", "EUR");
+Map<String, List<Transaction>> byIban = new HashMap<>();
+
+// Sonra
+var strings = List.of("TRY", "USD", "EUR");          // tip: List<String>
+var byIban = new HashMap<String, List<Transaction>>(); // tip: HashMap<String, List<Transaction>>
+```
+
+### JS/TS ile farkı (en çok karıştırılan nokta)
+
+| JS `let x = 5` | TS `let x = 5` | Java `var x = 5;` |
+|---|---|---|
+| Tip yok; sonra `x = "a"` olur | Tip `number` olarak çıkarılır; `x = "a"` hata | Tip `int` olarak çıkarılır; `x = "a"` **derleme hatası** |
+
+> Java'daki `var`, **TypeScript'in tip çıkarımına** benzer; JS'teki `var`/`let` ile ilgisi yok.
+
+```java
+var count = 5;        // int
+count = 10;           // ✅ hâlâ int
+// count = "on";      // ❌ derleme hatası: incompatible types: String cannot be converted to int
+```
+
+### Nerede kullanılabilir?
+
+| Yer | Örnek | Çıkarılan tip |
+|---|---|---|
+| Metot içindeki local değişken | `var balance = new BigDecimal("100.00");` | `BigDecimal` |
+| Constructor içindeki local değişken | `var now = Instant.now();` | `Instant` |
+| Initializer blok içindeki local değişken | `{ var x = 1; }` | `int` |
+| `for` döngüsü | `for (var i = 0; i < 10; i++)` | `int` |
+| Gelişmiş `for` (for-each) | `for (var element : strings)` | `String` |
+| try-with-resources | `try (var stream = Files.newInputStream(path))` | `InputStream` |
+| Lambda parametreleri (Java 11+, *sayfada yok*) | `(var a, var b) -> a + b` | çıkarım |
+
+```java
+var strings = List.of("one", "two", "three");
+for (var element : strings) {              // element: String
+    System.out.println(element);
+}
+
+var path = Path.of("ekstre.txt");           // path: Path
+try (var stream = Files.newInputStream(path)) {   // stream: InputStream
+    // ...
+}
+```
+
+**Şart:** Değişkenin bir **ilk değeri (initializer)** olmalı; yoksa derleyici tipi seçemez.
+
+### Nerede KULLANILAMAZ?
+
+| Yer | Geçersiz örnek | Neden |
+|---|---|---|
+| **Field** (sınıf alanı) | `class Account { var balance = BigDecimal.ZERO; }` | `var` sadece **local** değişkenler için |
+| **Metot parametresi** | `void deposit(var amount) { }` | Parametre tipi açık yazılmalı |
+| **Constructor parametresi** | `Account(var iban) { }` | Aynı sebep |
+| **İlk değersiz bildirim** | `var greetings;` | Çıkaracak değer yok |
+| **`null` ile başlatma** | `var greetings = null;` | `null`'ın tipi yok |
+| Metot dönüş tipi (*sayfada yok*) | `var getBalance() { }` | Sadece local değişken |
+| Dizi kısayol başlatıcısı (*sayfada yok*) | `var arr = { 1, 2, 3 };` | `{ }` tek başına tip taşımaz → `var arr = new int[]{ 1, 2, 3 };` ✅ |
+
+```java
+class Account {
+    // var balance = BigDecimal.ZERO;   // ❌ field olamaz
+    // void deposit(var amount) { }     // ❌ parametre olamaz
+
+    void demo() {
+        // var greetings;               // ❌ initializer yok
+        // var nothing = null;          // ❌ null'ın tipi yok
+        var greetings = "Merhaba";      // ✅ String
+    }
+}
+```
+
+### Bilinmesi iyi olanlar (*sayfada yok*)
+- `var` bir **anahtar kelime değil**, **ayrılmış tip adı** (reserved type name): değişken adı olarak
+  `var var = 1;` hâlâ derlenir (ama yapma). Sınıf adı olarak kullanılamaz.
+- **Diamond tuzağı:** `var list = new ArrayList<>();` → tip `ArrayList<Object>` olur. Generic tipi sağda yaz:
+  `var list = new ArrayList<Account>();`
+- **Okunabilirlik kuralı:** Tip sağ taraftan **açıkça belli** ise `var` kullan (`new`, `List.of(...)`);
+  bir metot dönüşüyse ve tip belli değilse (`var result = service.process();`) açık tip yaz.
+
+### SecureBank notu
+Proje Java 17 hedefliyor; `var` serbestçe kullanılabilir. Ama mülakatta ve kod incelemesinde okunabilirlik
+önemli: tipin belli olmadığı yerde açık tip yaz. Para alanlarında (`BigDecimal`) tipi görmek faydalı.
+
+### Kendine sor
+1. `var` Java'yı dinamik tipli bir dil yapar mı? `var x = 5; x = "a";` ne olur?
+2. `var` hangi Java sürümüyle geldi? Nerelerde kullanılamaz (en az 4 yer)?
+3. `var x = null;` neden derlenmez?
+4. `var list = new ArrayList<>();` ifadesinde `list`'in tipi nedir?
+5. `var` bir keyword müdür?
+
+---
+
+## 9. SecureBank için notlar
 
 - Modül adı: **`bank-core`**, groupId: **`com.securebank`**.
 - `pom.xml`'de **`<maven.compiler.release>17</maven.compiler.release>`**: JDK 21 ile çalışıyoruz, ama
