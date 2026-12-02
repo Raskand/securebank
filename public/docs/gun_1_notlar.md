@@ -273,8 +273,8 @@ public class Account {
 ```
 
 ### Bu sayfada olmayan, sıradaki konular
-Primitive tipler bir sonraki bölümde (6). Diziler (array) ve `var` ayrı derslerde anlatılıyor:
-dev.java'da Language Basics altında "Arrays" ve "Local Variable Type Inference". Okuyunca bu dosyaya ekleriz.
+Primitive tipler bölüm 6'da, diziler bölüm 7'de. `var` ayrı bir derste anlatılıyor
+(dev.java · Language Basics · "Local Variable Type Inference"); okuyunca bu dosyaya ekleriz.
 
 ### Kendine sor
 1. Instance variable ile static variable farkı ne? `accountCount` neden static?
@@ -453,7 +453,167 @@ byte nybbles          = 0b0010_0101;
 
 ---
 
-## 7. SecureBank için notlar
+## 7. Diziler (dev.java · Arrays)
+
+> Kaynak: [dev.java · Creating Arrays in Your Programs](https://dev.java/learn/language/constructs/basics/arrays/)
+> Not: Sayfanın kod blokları okunamadı; örnekler Oracle Java Tutorials'daki klasik örneklerden uyarlanmıştır.
+
+### Dizi nedir?
+- **Tek bir tipte, sabit sayıda** değer tutan bir **nesnedir** (container object).
+- **Uzunluk oluşturulurken belirlenir ve sonra değişmez.**
+- Her öğeye **element** denir; elementlere **index** ile erişilir. Index **0'dan** başlar: 6. element → `[5]`.
+- İlk gördüğün dizi: `main(String[] args)`.
+
+```
+index:    0    1    2    3    4    5    6    7    8    9
+       ┌────┬────┬────┬────┬────┬────┬────┬────┬────┬────┐
+       │100 │200 │300 │400 │500 │600 │700 │800 │900 │1000│   length = 10
+       └────┴────┴────┴────┴────┴────┴────┴────┴────┴────┘
+```
+
+### JS ile en büyük fark
+
+| JS `Array` | Java dizisi |
+|---|---|
+| Boyutu dinamik (`push`, `pop`) | **Boyut sabit**; büyütülemez |
+| Farklı tipler karışık olabilir | **Tek tip** (`int[]`, `String[]`) |
+| Taşan index → `undefined` | Taşan index → **`ArrayIndexOutOfBoundsException`** (çalışma zamanı hatası) |
+| `console.log(arr)` içeriği gösterir | `System.out.println(arr)` **adres benzeri bir şey** basar (`[I@1b6d3586`) → `Arrays.toString(arr)` kullan |
+| `arr1 === arr2` referans karşılaştırır | `==` de referans karşılaştırır; içerik için `Arrays.equals(a, b)` |
+
+> Dinamik boyutlu liste gerekiyorsa Java'da `ArrayList` / `List` kullanılır (Gün 03, Collections).
+
+### Bildirme (declare)
+```java
+int[] anArray;          // ✅ önerilen: köşeli parantez TİPLE birlikte
+String[] ibans;
+BigDecimal[] amounts;
+double[] rates;
+
+int anArray2[];         // ⚠️ çalışır ama ÖNERİLMEZ (parantez isimde)
+```
+- Tip `tip[]` şeklinde yazılır; **boyut tipin parçası değildir**, parantezler boştur.
+- **Bildirmek diziyi OLUŞTURMAZ**; sadece "bu değişken bir `int` dizisi tutacak" der.
+
+### Oluşturma, değer atama, okuma
+```java
+int[] anArray = new int[10];   // new ile 10 elemanlık yer ayrılır (hepsi 0 ile başlar)
+
+anArray[0] = 100;              // değer atama
+anArray[1] = 200;
+
+System.out.println("Index 0: " + anArray[0]);   // okuma → 100
+System.out.println(anArray.length);             // 10
+
+// anArray[10] = 5;            // ❌ ArrayIndexOutOfBoundsException (son index 9)
+```
+- `new` ile oluşturulan dizinin elementleri tipin **varsayılan değeriyle** dolar (`int` → 0, `boolean` → false,
+  nesneler → `null`). Bkz. bölüm 6.
+- Elemanları tek tek yazmak yerine **döngü** kullanılır (Control Flow konusunda).
+
+**Kısayol: bildir + oluştur + doldur tek satırda**
+```java
+int[] limits = { 1000, 5000, 10000, 50000 };   // length = 4 (süslü parantezdeki eleman sayısı)
+String[] currencies = { "TRY", "USD", "EUR" };
+```
+
+### Çok boyutlu diziler
+```java
+String[][] names = {
+    { "Mr. ", "Mrs. ", "Ms. " },
+    { "Smith", "Jones" }
+};
+System.out.println(names[0][0] + names[1][0]);   // Mr. Smith
+System.out.println(names[0][2] + names[1][1]);   // Ms. Jones
+```
+- Dizi bir referanstır, bu yüzden **dizilerin dizisi** olabilir: `String[][]`, her boyut için bir index.
+- Java'da 2 boyutlu dizi, C'deki gibi **tek bir bitişik bellek bloğu değildir**; **referanslar dizisidir**.
+- Bu yüzden satırların **uzunluğu farklı olabilir** (*ragged / jagged array*). Yukarıda 1. satır 3, 2. satır 2 eleman.
+
+```
+names ──► [ ref0 , ref1 ]
+             │       └──► [ "Smith", "Jones" ]          length = 2
+             └──────────► [ "Mr. ", "Mrs. ", "Ms. " ]   length = 3
+```
+
+### `length` özelliği
+```java
+System.out.println(names.length);      // 2  (satır sayısı)
+System.out.println(names[0].length);   // 3
+System.out.println(names[1].length);   // 2
+```
+- Her dizinin yerleşik `length` **alanı** var (metot değil: `length()` değil `length`. `String`'de ise `length()`!).
+- Çok boyutlu dizide satırların aynı uzunlukta olduğunu **varsayma**, her satırın `length`'ini oku.
+
+### Dizi kopyalama
+
+**1) `System.arraycopy(kaynak, kaynakBaşlangıç, hedef, hedefBaşlangıç, adet)`**
+```java
+String[] copyFrom = {
+    "Affogato", "Americano", "Cappuccino", "Corretto", "Cortado",
+    "Doppio", "Espresso", "Frappucino", "Freddo", "Lungo", "Macchiato",
+    "Marocchino", "Ristretto" };
+
+String[] copyTo = new String[7];                 // hedef ÖNCEDEN oluşturulmalı
+System.arraycopy(copyFrom, 2, copyTo, 0, 7);     // index 2'den başlayarak 7 eleman
+System.out.println(Arrays.toString(copyTo));
+// [Cappuccino, Corretto, Cortado, Doppio, Espresso, Frappucino, Freddo]
+```
+
+| Parametre | Tip | Anlamı |
+|---|---|---|
+| `src` | `Object` | Kaynak dizi |
+| `srcPos` | `int` | Kaynakta başlangıç index'i |
+| `dest` | `Object` | Hedef dizi (önceden oluşturulmuş) |
+| `destPos` | `int` | Hedefte başlangıç index'i |
+| `length` | `int` | Kopyalanacak eleman sayısı |
+
+**2) `Arrays.copyOfRange(kaynak, başlangıç, bitiş)`**: hedefi **kendisi oluşturur**
+```java
+String[] copyTo = Arrays.copyOfRange(copyFrom, 2, 9);   // 2 DAHİL, 9 HARİÇ → index 2..8
+// "Lungo" (index 9) kopyalanmaz
+```
+- Başlangıç **dahil (inclusive)**, bitiş **hariç (exclusive)**: JS'teki `arr.slice(2, 9)` ile aynı mantık.
+- Primitive diziler için overload'ları var (`int[]`, `double[]` …).
+
+### `java.util.Arrays` yardımcıları
+
+| Metot | Ne yapar | JS karşılığı |
+|---|---|---|
+| `Arrays.toString(a)` | `[a, b, c]` biçiminde yazı | `JSON.stringify(arr)` / `console.log` |
+| `Arrays.equals(a, b)` | İki dizinin **içeriği** eşit mi | elle döngü / lodash `isEqual` |
+| `Arrays.fill(a, v)` | Tüm elemanlara aynı değeri ata | `arr.fill(v)` |
+| `Arrays.sort(a)` | Artan sırada sırala (sıralı/sequential) | `arr.sort()` |
+| `Arrays.parallelSort(a)` | Paralel sırala (Java 8+); çok çekirdekli makinede büyük dizilerde daha hızlı | yok |
+| `Arrays.binarySearch(a, key)` | Değerin index'ini bul. **Dizi önce sıralı olmalı** | `arr.indexOf(v)` (o lineer arar) |
+| `Arrays.stream(a)` | Diziyi Stream'e çevir (Gün 04) | `arr.map/filter/reduce` zinciri |
+
+```java
+int[] amounts = { 500, 100, 300 };
+Arrays.sort(amounts);                                   // [100, 300, 500]
+int idx = Arrays.binarySearch(amounts, 300);            // 1
+int total = Arrays.stream(amounts).sum();               // 900
+System.out.println(Arrays.toString(amounts));           // [100, 300, 500]
+System.out.println(Arrays.equals(amounts, new int[]{100, 300, 500}));  // true
+```
+
+### SecureBank notu
+SecureBank'te dizi yerine çoğunlukla **`List<Account>`**, **`Map<String, Account>`** kullanacağız (Gün 03),
+çünkü hesap ve işlem sayısı sabit değil. Dizi; sabit kümeler (ör. desteklenen para birimleri) ve
+`main(String[] args)` için yeterli.
+
+### Kendine sor
+1. Dizinin uzunluğu oluşturulduktan sonra değiştirilebilir mi? Değişken boyut gerekiyorsa ne kullanırsın?
+2. `int[] a;` satırı bellekte bir dizi oluşturur mu?
+3. `a[a.length]` neye yol açar?
+4. `System.out.println(arr)` neden içeriği basmıyor? Doğrusu ne?
+5. `System.arraycopy` ile `Arrays.copyOfRange` farkı ne? `copyOfRange`'in bitiş index'i dahil mi?
+6. Java'da 2 boyutlu dizinin satırları farklı uzunlukta olabilir mi? Neden?
+7. `binarySearch` kullanmadan önce ne yapılmalı?
+
+---
+
+## 8. SecureBank için notlar
 
 - Modül adı: **`bank-core`**, groupId: **`com.securebank`**.
 - `pom.xml`'de **`<maven.compiler.release>17</maven.compiler.release>`**: JDK 21 ile çalışıyoruz, ama
