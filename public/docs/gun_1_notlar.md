@@ -204,7 +204,88 @@ my-app/
 
 ---
 
-## 5. SecureBank için notlar
+## 5. Java'da değişkenler (dev.java · Variables)
+
+> Kaynak: [dev.java · Variables](https://dev.java/learn/language/constructs/basics/variables/)
+
+### Değişken türleri
+
+| Tür | Nerede tanımlanır | Kaç kopya / kapsam | Örnek |
+|---|---|---|---|
+| **Instance variable** (non-static field) | Sınıf gövdesinde, `static` **olmadan** | Her nesnenin **kendi** kopyası; nesnenin durumu (state) | `private BigDecimal balance;` |
+| **Class variable** (static field) | Sınıf gövdesinde, `static` **ile** | Sınıfın **tek** kopyası, tüm nesneler paylaşır | `static int accountCount = 0;` |
+| **Local variable** | Metot gövdesinin `{ }` içinde | Sadece o metot/blok içinde görünür; özel bir anahtar kelimesi yok, **yeri** onu local yapar | `int count = 0;` |
+| **Parameter** | Metot / constructor / `catch` imzasında | Çağrıda dışarıdan gelen değer; **field değil, variable** sayılır | `main(String[] args)`, `deposit(BigDecimal amount)` |
+
+- `static final` = değişmeyen sabit: `static final int MAX_DAILY_TRANSFERS = 10;`
+- **Member:** Bir sınıfın field'ları, metotları ve iç tipleri birlikte "member" olarak anılır.
+- **Terim notu:** "Field" ile "variable" sık karıştırılır. Pratikte **field** = sınıf seviyesindeki değişken
+  (instance veya static); **variable** = hepsini kapsayan genel terim.
+
+### JS/TS ile farkı
+
+| JS / TS | Java |
+|---|---|
+| `class` alanı her nesneye ait (`this.balance`) | Instance field: aynı mantık |
+| `static count = 0` | `static int count = 0;`: aynı mantık, tek kopya |
+| `const MAX = 10` (modül sabiti) | `static final int MAX = 10;` (sınıf sabiti) |
+| `let x = 0` (blok kapsamlı) | `int x = 0;` (local, blok kapsamlı); tip **zorunlu** (veya `var`) |
+| Tip opsiyonel (TS) | Tip **her zaman** var: derleyici kontrol eder |
+
+### İsimlendirme kuralları (zorunlu)
+- **Büyük/küçük harf duyarlı:** `balance` ≠ `Balance`.
+- Harf, rakam, `$` ve `_` içerebilir; **boşluk olamaz**; **rakamla başlayamaz**.
+- Java anahtar kelimeleri (`class`, `int`, `static`, `new` …) isim olamaz.
+
+### İsimlendirme konvansiyonları (zorunlu değil ama herkes uyar)
+- **Harfle başla.** `_` ile başlamak önerilmez; `$` hiç kullanılmaz (araçların ürettiği kodda görürsün).
+- **Açık ve tam kelimeler:** `s` değil `speed`; `amt` değil `amount`.
+- **camelCase:** tek kelime küçük harf (`balance`), çok kelimede sonrakiler büyük harfle başlar (`currentBalance`, `dailyLimit`).
+- **Sabitler:** BÜYÜK_HARF_ALT_ÇİZGİ (`MAX_DAILY_LIMIT`).
+- (Hatırlatma) Sınıflar **PascalCase** (`Account`), paketler küçük harf (`com.securebank`).
+
+### SecureBank'ten örnek
+
+```java
+import java.math.BigDecimal;
+
+public class Account {
+    private static final BigDecimal MIN_BALANCE = BigDecimal.ZERO; // class variable + sabit
+    private static int accountCount = 0;                            // class variable (tek kopya)
+
+    private final String iban;       // instance variable
+    private BigDecimal balance;      // instance variable (nesnenin durumu)
+
+    public Account(String iban) {    // iban → parameter
+        this.iban = iban;
+        this.balance = BigDecimal.ZERO;
+        accountCount++;
+    }
+
+    public void withdraw(BigDecimal amount) {              // amount → parameter
+        BigDecimal newBalance = balance.subtract(amount);  // newBalance → local variable
+        if (newBalance.compareTo(MIN_BALANCE) < 0) {
+            throw new IllegalArgumentException("Yetersiz bakiye");
+        }
+        balance = newBalance;
+    }
+}
+```
+
+### Bu sayfada olmayan, sıradaki konular
+Primitive tipler (boyut, aralık, varsayılan değerler), literal'ler, diziler (array) ve `var` ayrı derslerde
+anlatılıyor: dev.java'da Language Basics altında "Primitive Types", "Arrays" ve
+"Local Variable Type Inference". Okuyunca bu dosyaya ekleriz.
+
+### Kendine sor
+1. Instance variable ile static variable farkı ne? `accountCount` neden static?
+2. Parametre bir field mıdır?
+3. Bir local variable'a metot dışından erişilebilir mi? Neden?
+4. `MAX_DAILY_LIMIT` ile `maxDailyLimit` isimlendirmesi ne anlatır?
+
+---
+
+## 6. SecureBank için notlar
 
 - Modül adı: **`bank-core`**, groupId: **`com.securebank`**.
 - `pom.xml`'de **`<maven.compiler.release>17</maven.compiler.release>`**: JDK 21 ile çalışıyoruz, ama
