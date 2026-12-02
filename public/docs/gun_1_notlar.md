@@ -274,7 +274,7 @@ public class Account {
 
 ### Bu sayfada olmayan, sıradaki konular
 Primitive tipler bölüm 6'da, diziler bölüm 7'de, `var` bölüm 8'de, operatörler bölüm 9–10'da,
-ifadeler/komutlar/bloklar bölüm 11'de.
+ifadeler/komutlar/bloklar bölüm 11'de, akış kontrolü bölüm 12'de, `switch` bölüm 13'te.
 
 ### Kendine sor
 1. Instance variable ile static variable farkı ne? `accountCount` neden static?
@@ -1052,7 +1052,569 @@ if (condition) {
 
 ---
 
-## 12. SecureBank için notlar
+## 12. Akış kontrolü (dev.java · Control Flow Statements)
+
+> Kaynak: [dev.java · Control Flow Statements](https://dev.java/learn/language/constructs/basics/controlling-flow/)
+>
+> Not: Sayfanın kod blokları okunamadı. Aşağıdaki örnekler, sayfanın adını verdiği klasik demo'lardan
+> (Oracle Java Tutorials: `IfElseDemo`, `WhileDemo`, `BreakDemo` ...) uyarlanmıştır.
+
+Normalde kod yukarıdan aşağı çalışır. Akış kontrol komutları bu sırayı **karar verme**, **döngü** ve **dallanma** ile değiştirir.
+
+| Grup | Komutlar | Ne yapar |
+|---|---|---|
+| Karar verme | `if-then`, `if-then-else`, `switch` | Koşula göre bir yolu seçer |
+| Döngü | `while`, `do-while`, `for`, enhanced `for` | Bloğu tekrar tekrar çalıştırır |
+| Dallanma | `break`, `continue`, `return`, `yield` | Akışı başka bir yere atlatır |
+
+### 12.1 `if-then`
+Test `true` ise blok çalışır, `false` ise kontrol komutun sonuna atlar.
+
+```java
+void applyBrakes() {
+    if (isMoving) {          // test
+        currentSpeed--;      // "then" kısmı
+    }
+}
+```
+
+Tek komut varsa süslü parantez opsiyoneldir, ama **önerilmez**:
+```java
+if (isMoving)
+    currentSpeed--;
+    log("fren");             // ⚠️ girinti yanıltıcı: bu satır HER ZAMAN çalışır
+```
+Sonradan ikinci satırı eklerken parantezi unutmak yaygın bir hatadır ve **derleyici yakalamaz**. Kural: **her zaman `{}` kullan.**
+
+### 12.2 `if-then-else`
+```java
+void applyBrakes() {
+    if (isMoving) {
+        currentSpeed--;
+    } else {
+        System.err.println("Bisiklet zaten durmuş!");
+    }
+}
+```
+
+**IfElseDemo: not hesaplama**
+```java
+class IfElseDemo {
+    public static void main(String[] args) {
+        int testscore = 76;
+        char grade;
+
+        if (testscore >= 90) {
+            grade = 'A';
+        } else if (testscore >= 80) {
+            grade = 'B';
+        } else if (testscore >= 70) {
+            grade = 'C';
+        } else if (testscore >= 60) {
+            grade = 'D';
+        } else {
+            grade = 'F';
+        }
+        System.out.println("Grade = " + grade);   // Grade = C
+    }
+}
+```
+76 hem `>= 70` hem `>= 60` koşulunu sağlar. Ama ilk eşleşen koşulun bloğu çalışır, **geri kalan koşullar değerlendirilmez.** Yani **sıra önemlidir**: `>= 60`'ı başa koysaydın herkes D alırdı.
+
+### 12.3 `while` ve `do-while`
+
+| | `while` | `do-while` |
+|---|---|---|
+| Koşul ne zaman kontrol edilir | Her turdan **önce** | Her turdan **sonra** |
+| En az kaç kez çalışır | 0 | **1** |
+| Koşul tipi | `boolean` olmalı | `boolean` olmalı |
+| Sonunda `;` | Yok | **Var**: `} while (koşul);` |
+
+```java
+class WhileDemo {
+    public static void main(String[] args) {
+        int count = 1;
+        while (count < 11) {
+            System.out.println("Count is: " + count);
+            count++;
+        }
+    }
+}
+// Count is: 1 ... Count is: 10
+```
+
+```java
+class DoWhileDemo {
+    public static void main(String[] args) {
+        int count = 1;
+        do {
+            System.out.println("Count is: " + count);
+            count++;
+        } while (count < 11);
+    }
+}
+```
+
+Fark nerede belli olur? `count = 100` ile başlat: `while` hiçbir şey yazmaz, `do-while` bir kez `Count is: 100` yazar.
+
+Sonsuz döngü:
+```java
+while (true) {
+    // genelde içeride bir break ile çıkılır
+}
+```
+
+### 12.4 `for`
+```java
+for (başlatma; bitiş koşulu; artırma) {
+    komut(lar)
+}
+```
+
+| Parça | Ne zaman çalışır | Not |
+|---|---|---|
+| başlatma | Bir kez, döngü başında | Burada tanımlanan değişken **sadece döngü içinde** görünür |
+| bitiş koşulu | Her turdan önce | `false` olunca döngü biter |
+| artırma | Her turdan sonra | Artırabilir de, azaltabilir de (`i--`, `i += 2`) |
+
+```java
+class ForDemo {
+    public static void main(String[] args) {
+        for (int i = 1; i < 11; i++) {
+            System.out.println("Count is: " + i);
+        }
+        // System.out.println(i);   // ❌ i burada yok: kapsamı döngüyle sınırlı
+    }
+}
+```
+İpucu: `i`, `j`, `k` gibi sayaçları başlatma kısmında tanımla. Ömürleri kısalır, hata ihtimali azalır.
+
+Üç parça da opsiyonel, yani sonsuz döngü şöyle de yazılır:
+```java
+for ( ; ; ) {
+    // ...
+}
+```
+
+**Enhanced `for` (for-each):** diziler ve Collection'lar üzerinde dolaşır.
+```java
+class EnhancedForDemo {
+    public static void main(String[] args) {
+        int[] numbers = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
+        for (int item : numbers) {
+            System.out.println("Count is: " + item);
+        }
+    }
+}
+```
+Çıktı genel `for` ile aynıdır. Dev.java önerisi: **mümkün olan her yerde enhanced `for` kullan**, daha kısa ve okunaklı. İndekse ihtiyacın varsa (ör. `i`'yi yazdırmak, iki diziyi aynı anda gezmek) klasik `for` kullan.
+
+**JS/TS karşılaştırması**
+
+| Java | JS/TS | Dikkat |
+|---|---|---|
+| `for (int x : arr)` | `for (const x of arr)` | Java'da `:` kullanılır, `of` değil |
+| (yok) | `for (const k in obj)` | Java'da `for-in` yok; Map için `map.entrySet()` üzerinde for-each |
+| `list.forEach(x -> ...)` | `arr.forEach(x => ...)` | Lambda'dan `break`/`continue` ile çıkılmaz (JS'te de öyle) |
+| `if (x)` sadece `boolean` | `if (x)` truthy/falsy | Java'da `if (count)` **derlenmez**, `if (count != 0)` yaz |
+
+### 12.5 `break`
+
+| Türü | Ne yapar |
+|---|---|
+| Etiketsiz `break` | En içteki `switch`, `for`, `while` veya `do-while`'ı bitirir |
+| Etiketli `break label;` | Etiketi taşıyan **dış** komutu bitirir |
+
+**BreakDemo: dizide 12'yi ara**
+```java
+class BreakDemo {
+    public static void main(String[] args) {
+        int[] arrayOfInts = {32, 87, 3, 589, 12, 1076, 2000, 8, 622, 127};
+        int searchfor = 12;
+        int i;
+        boolean foundIt = false;
+
+        for (i = 0; i < arrayOfInts.length; i++) {
+            if (arrayOfInts[i] == searchfor) {
+                foundIt = true;
+                break;                       // bulunca döngüden çık
+            }
+        }
+
+        if (foundIt) {
+            System.out.println("Found " + searchfor + " at index " + i);   // Found 12 at index 4
+        } else {
+            System.out.println(searchfor + " not in the array");
+        }
+    }
+}
+```
+
+**BreakWithLabelDemo: iki boyutlu dizide arama**
+```java
+class BreakWithLabelDemo {
+    public static void main(String[] args) {
+        int[][] arrayOfInts = {
+            { 32, 87, 3, 589 },
+            { 12, 1076, 2000, 8 },
+            { 622, 127, 77, 955 }
+        };
+        int searchfor = 12;
+        int i, j = 0;
+        boolean foundIt = false;
+
+    search:
+        for (i = 0; i < arrayOfInts.length; i++) {
+            for (j = 0; j < arrayOfInts[i].length; j++) {
+                if (arrayOfInts[i][j] == searchfor) {
+                    foundIt = true;
+                    break search;            // DIŞ döngüyü bitir
+                }
+            }
+        }
+
+        if (foundIt) {
+            System.out.println("Found " + searchfor + " at " + i + ", " + j);   // Found 12 at 1, 0
+        } else {
+            System.out.println(searchfor + " not in the array");
+        }
+    }
+}
+```
+⚠️ Etiketli `break` etikete **atlamaz** (`goto` değildir). Etiketli komutu bitirir ve kontrol, o komuttan **hemen sonraki** satıra geçer. JS'te de aynı söz dizimi vardır (`outer: for (...) { break outer; }`).
+
+### 12.6 `continue`
+Döngünün **o anki turunun geri kalanını atlar**, sonra koşulu yeniden değerlendirir.
+
+**ContinueDemo: `p` harflerini say**
+```java
+class ContinueDemo {
+    public static void main(String[] args) {
+        String searchMe = "peter piper picked a peck of pickled peppers";
+        int max = searchMe.length();
+        int numPs = 0;
+
+        for (int i = 0; i < max; i++) {
+            if (searchMe.charAt(i) != 'p') {
+                continue;                    // p değilse bu turu atla
+            }
+            numPs++;                         // sadece p'lerde çalışır
+        }
+        System.out.println("Found " + numPs + " p's in the string.");   // Found 9 p's
+    }
+}
+```
+`continue`'yu silersen `numPs++` her karakterde çalışır ve sayı yanlış çıkar: dev.java'ya göre 9 yerine 35.
+
+**ContinueWithLabelDemo: alt metin arama**
+```java
+class ContinueWithLabelDemo {
+    public static void main(String[] args) {
+        String searchMe = "Look for a substring in me";
+        String substring = "sub";
+        boolean foundIt = false;
+        int max = searchMe.length() - substring.length();
+
+    test:
+        for (int i = 0; i <= max; i++) {
+            int n = substring.length();
+            int j = i;
+            int k = 0;
+            while (n-- != 0) {
+                if (searchMe.charAt(j++) != substring.charAt(k++)) {
+                    continue test;           // DIŞ döngünün sonraki turuna geç
+                }
+            }
+            foundIt = true;
+            break test;
+        }
+        System.out.println(foundIt ? "Found it" : "Didn't find it");   // Found it
+    }
+}
+```
+(Gerçek hayatta `searchMe.contains("sub")` yazarsın; örnek etiketli `continue`'yu göstermek için.)
+
+### 12.7 `return`
+Mevcut metottan çıkar ve kontrolü çağırana döndürür. İki biçimi var:
+
+| Biçim | Nerede | Örnek |
+|---|---|---|
+| Değer döndüren | Dönüş tipi olan metot | `return ++count;` |
+| Değersiz | `void` metot | `return;` |
+
+```java
+int nextId() {
+    return ++count;        // dönüş tipi int, ifade de int olmalı
+}
+
+void withdraw(BigDecimal amount) {
+    if (amount.signum() <= 0) {
+        return;            // erken çıkış (guard clause)
+    }
+    // ...
+}
+```
+⚠️ Döndürülen değerin tipi, metodun bildirilen dönüş tipiyle uyuşmalı. Aksi halde derleme hatası.
+
+### 12.8 `yield`
+Bir **switch expression**'dan çıkar ve o ifadenin değerini üretir. `yield`'den sonra değer üreten bir ifade gelmelidir, `void` olamaz. (Switch expression'lar bir sonraki derste; burada sadece tadımlık.)
+
+```java
+int quarter = switch (month) {
+    case 1, 2, 3 -> 1;
+    case 4, 5, 6 -> 2;
+    default -> {
+        System.out.println("Q3/Q4");
+        yield month <= 9 ? 3 : 4;     // blok içinden değer döndürmek için yield
+    }
+};
+```
+
+### SecureBank bağlantısı
+```java
+// Transfer limiti kontrolü: guard clause + return
+if (amount.compareTo(dailyLimit) > 0) {
+    throw new LimitExceededException();   // ya da return; erken çıkış
+}
+
+// Hesap listesinde IBAN arama: enhanced for + break
+Account found = null;
+for (Account acc : accounts) {
+    if (acc.getIban().equals(iban)) {
+        found = acc;
+        break;
+    }
+}
+```
+İleride bu aramayı `accounts.stream().filter(...).findFirst()` ile yazacağız. Mülakatta iki yolu da bilmen beklenir.
+
+### Kendine sor
+1. `while` ile `do-while` arasındaki fark ne? `do-while`'ın en az bir kez çalışmasını gerektiren bir senaryo düşün.
+2. `for (int i = 0; ...)` içinde tanımlanan `i`'ye döngü dışından erişebilir misin? Neden iyi bir şey bu?
+3. Etiketli `break` etikete mi atlar? Kontrol nereye geçer?
+4. `ContinueDemo`'da `continue` olmasaydı ne olurdu?
+5. `IfElseDemo`'da koşulların sırasını tersine çevirirsen 76 için sonuç ne olur?
+6. Java'da `if (list.size())` derlenir mi? JS'teki karşılığı neden çalışır?
+
+---
+
+## 13. `switch` komutu (dev.java · Switch Statement)
+
+> Kaynak: [dev.java · Branching with Switch Statements](https://dev.java/learn/language/constructs/basics/switch-statement/)
+>
+> Not: Sayfanın kod blokları okunamadı. Örnekler Oracle Java Tutorials'daki `SwitchDemo`,
+> `SwitchDemoFallThrough`, `SwitchDemo2` ve `StringSwitchDemo`'dan uyarlanmıştır.
+
+`switch`, Java'daki beş akış kontrol komutundan biridir. Bir **selector** değişkeninin değerine göre birçok yoldan birini seçer.
+
+### 13.1 Yapı
+- Gövdeye **switch block** denir.
+- İçindeki komutlar bir veya daha fazla `case` etiketi ya da `default` etiketiyle işaretlenir.
+- Java selector'ı değerlendirir ve **eşleşen `case`'ten itibaren** tüm komutları çalıştırır.
+
+```java
+public class SwitchDemo {
+    public static void main(String[] args) {
+        int month = 8;
+        String monthString;
+        switch (month) {
+            case 1:  monthString = "January";   break;
+            case 2:  monthString = "February";  break;
+            case 3:  monthString = "March";     break;
+            case 4:  monthString = "April";     break;
+            case 5:  monthString = "May";       break;
+            case 6:  monthString = "June";      break;
+            case 7:  monthString = "July";      break;
+            case 8:  monthString = "August";    break;
+            case 9:  monthString = "September"; break;
+            case 10: monthString = "October";   break;
+            case 11: monthString = "November";  break;
+            case 12: monthString = "December";  break;
+            default: monthString = "Invalid month"; break;
+        }
+        System.out.println(monthString);   // August
+    }
+}
+```
+
+### 13.2 Hangi tipler selector olabilir?
+
+| ✅ İzin verilen | ❌ İzin verilmeyen |
+|---|---|
+| `byte`, `short`, `char`, `int` | `boolean` |
+| `Byte`, `Short`, `Character`, `Integer` (wrapper) | `long` |
+| `enum` tipleri | `float`, `double` |
+| `String` (Java 7+) | |
+
+`long` neden yok? `case` etiketleri derleme zamanında sabit olmalı ve klasik `switch` int tabanlı bir atlama tablosuyla derlenir. Para tutarı (`BigDecimal`) zaten hiçbir zaman selector olamaz; aralık kontrolü için `if` kullan.
+
+### 13.3 Fall-through ve `break`
+`break`, switch'i bitirir ve kontrol switch bloğundan sonraki satıra geçer. `break` yoksa, eşleşen etiketten sonraki **tüm komutlar sırayla çalışır**, aradaki `case` etiketleri yok sayılır. Buna **fall-through** denir.
+
+Bilinçli fall-through örneği: bir aydan sonraki tüm ayları listeye ekle.
+```java
+import java.util.ArrayList;
+import java.util.List;
+
+public class SwitchDemoFallThrough {
+    public static void main(String[] args) {
+        List<String> futureMonths = new ArrayList<>();
+        int month = 8;
+
+        switch (month) {
+            case 1:  futureMonths.add("January");
+            case 2:  futureMonths.add("February");
+            case 3:  futureMonths.add("March");
+            case 4:  futureMonths.add("April");
+            case 5:  futureMonths.add("May");
+            case 6:  futureMonths.add("June");
+            case 7:  futureMonths.add("July");
+            case 8:  futureMonths.add("August");
+            case 9:  futureMonths.add("September");
+            case 10: futureMonths.add("October");
+            case 11: futureMonths.add("November");
+            case 12: futureMonths.add("December");
+                     break;
+            default: break;
+        }
+        System.out.println(futureMonths);   // [August, September, October, November, December]
+    }
+}
+```
+Son `break` teknik olarak gereksiz (akış zaten switch'ten çıkar), ama dev.java **koymayı önerir**: sonradan yeni `case` eklendiğinde hatayı önler.
+
+### 13.4 `default` ve çoklu `case` etiketi
+- `default`: hiçbir `case` ile eşleşmeyen değerleri yakalar.
+- Bir komut birden fazla `case` etiketine hizmet edebilir.
+
+**SwitchDemo2: ayın gün sayısı**
+```java
+class SwitchDemo2 {
+    public static void main(String[] args) {
+        int month = 2;
+        int year = 2024;
+        int numDays = 0;
+
+        switch (month) {
+            case 1: case 3: case 5:
+            case 7: case 8: case 10:
+            case 12:
+                numDays = 31;
+                break;
+            case 4: case 6:
+            case 9: case 11:
+                numDays = 30;
+                break;
+            case 2:
+                if (((year % 4 == 0) && !(year % 100 == 0)) || (year % 400 == 0)) {
+                    numDays = 29;     // artık yıl
+                } else {
+                    numDays = 28;
+                }
+                break;
+            default:
+                System.out.println("Invalid month.");
+                break;
+        }
+        System.out.println("Number of Days = " + numDays);   // Number of Days = 29
+    }
+}
+```
+
+### 13.5 `switch` mi, `if-then-else` mi?
+
+| Durum | Seçim | Neden |
+|---|---|---|
+| Tek bir değeri sabit değerlerle karşılaştırma (ay, enum, komut adı) | `switch` | Daha okunaklı |
+| Aralık testi (`score >= 90`) | `if-else` | `switch` aralık test edemez |
+| Genel koşul (`a > b && isActive`) | `if-else` | `switch` sadece tek bir değere bakar |
+| `boolean` koşul | `if-else` | `boolean` selector olamaz |
+| `long`, `double`, `BigDecimal` | `if-else` | Selector tipi olarak desteklenmez |
+
+`IfElseDemo`'daki not hesaplaması klasik `switch` ile yazılamaz, çünkü aralık testi gerekir.
+
+### 13.6 `String` ile switch (Java 7+)
+Eşleştirme, selector ile her etiket arasında **`String.equals()` çağrılmış gibi** çalışır. Büyük/küçük harf duyarlıdır.
+
+```java
+import java.util.Locale;
+
+public class StringSwitchDemo {
+    public static int getMonthNumber(String month) {
+        if (month == null) {
+            return 0;                       // null guard: aşağıya bak
+        }
+        int monthNumber = 0;
+        switch (month.toLowerCase(Locale.ROOT)) {   // ⚠️ tr_TR makinede Locale.ROOT şart
+            case "january":  monthNumber = 1;  break;
+            case "february": monthNumber = 2;  break;
+            case "march":    monthNumber = 3;  break;
+            // ...
+            case "december": monthNumber = 12; break;
+            default:         monthNumber = 0;  break;
+        }
+        return monthNumber;
+    }
+
+    public static void main(String[] args) {
+        System.out.println(getMonthNumber("August"));   // 8
+        System.out.println(getMonthNumber("FEBRUARY")); // 2
+    }
+}
+```
+dev.java örneği `toLowerCase()` kullanır. Bizim makinede locale `tr_TR` olduğu için `"MAIL".toLowerCase()` → `"maıl"` (noktasız ı) olur ve `case "mail"` eşleşmez. Bu yüzden **`toLowerCase(Locale.ROOT)`** kullan.
+
+### 13.7 `null` selector
+Selector bir nesne olabilir (`String`, `Integer`, enum), yani `null` da olabilir. Klasik `switch`'e `null` gelirse **`NullPointerException`** fırlatır. Selector'ı switch'ten önce `null` için kontrol et.
+
+```java
+Integer code = null;
+switch (code) {          // 💥 NullPointerException (unboxing)
+    case 1: ...
+}
+```
+
+### 13.8 Bu sayfada olmayan
+Arrow syntax (`case X ->`) ve **switch expression** bir sonraki derste ("Branching with Switch Expressions"). Kısa önizleme 12.8'de.
+
+### JS/TS karşılaştırması
+
+| Konu | Java | JS/TS |
+|---|---|---|
+| Fall-through | Var, `break` gerekir | Aynı |
+| String eşleşme | `equals()` gibi | `===` gibi |
+| Selector tipleri | Sınırlı (yukarıdaki tablo) | Her şey |
+| `case` etiketi | Derleme zamanı sabiti olmalı | Herhangi bir ifade olabilir |
+| `null` selector | `NullPointerException` | Sorun yok, `default`'a düşer |
+| Enum `case`'i | `case ACTIVE:` (tip adı yazılmaz) | `case Status.Active:` |
+| Kapsam kontrolü | Switch expression'da enum için derleyici eksik `case`'i yakalar | TS'te `never` ile exhaustive check |
+
+### SecureBank bağlantısı
+```java
+enum AccountStatus { ACTIVE, FROZEN, CLOSED }
+
+String statusMessage(AccountStatus status) {
+    switch (status) {                         // status null ise NPE!
+        case ACTIVE: return "Hesap aktif";
+        case FROZEN: return "Hesap donduruldu";
+        case CLOSED: return "Hesap kapatıldı";
+        default:     throw new IllegalStateException("Bilinmeyen durum: " + status);
+    }
+}
+```
+`case` içinde `return` kullanıldığında `break` gerekmez. Enum'a yeni bir değer eklenirse `default` patlar ve sorunu erken görürsün. Switch expression'da derleyici bunu daha da erken yakalar (sonraki ders).
+
+### Kendine sor
+1. `switch` selector'ı hangi tipler olabilir? `long` ve `boolean` neden olamaz?
+2. Fall-through nedir? Ne zaman bilinçli kullanılır, ne zaman bug'dır?
+3. Son `case`'teki `break` gereksiz olduğu halde neden yazılır?
+4. `switch`'e `null` bir `String` gelirse ne olur? Nasıl korunursun?
+5. `String` switch'te eşleştirme `==` ile mi `equals` ile mi yapılır?
+6. Bakiye eşiğine göre müşteri segmenti (`< 10.000`, `< 100.000`, üstü) belirlemek için `switch` mi `if-else` mi kullanırsın? Neden?
+
+---
+
+## 14. SecureBank için notlar
 
 - Modül adı: **`bank-core`**, groupId: **`com.securebank`**.
 - `pom.xml`'de **`<maven.compiler.release>17</maven.compiler.release>`**: JDK 21 ile çalışıyoruz, ama
