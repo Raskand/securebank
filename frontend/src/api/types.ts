@@ -12,7 +12,7 @@
  * | Transaction       | record Transaction                                   |
  * | TransactionStatus | enum TransactionStatus                               |
  * | TransferRequest   | TransferRequest DTO (Gün 9)                          |
- * | TransferResult    | sealed interface TransferResult (Success | Failed)   |
+ * | TransferResult    | sealed TransferResult: API tipi DEĞİL; HTTP'de ProblemDetail, önyüzde adaptör (transferResult.ts) |
  * | FailureReason     | enum FailureReason                                   |
  * | ProblemDetail     | org.springframework.http.ProblemDetail (RFC 9457)    |
  */

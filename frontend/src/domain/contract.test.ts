@@ -12,6 +12,11 @@ import { FailureReasonSchema } from './transfer';
  */
 const JAVA_ROOT = '../../../backend/src/main/java/com/securebank/core/';
 
+/**
+ * Sınır: basit enum'lar için (sabitler virgülle ayrılmış, ilk `;` ya da `}`'ye kadar). Sabite constructor argümanı
+ * (`ACTIVE("Aktif")`) ya da sabitler arasında `{@link …}` içeren yorum eklenirse ayrıştırma bozulur ve test KIRILIR
+ * (fail-closed). O gün burayı gerçek bir ayrıştırıcıyla değiştir.
+ */
 function javaEnumConstants(relativePath: string): string[] {
   const source = readFileSync(
     fileURLToPath(new URL(JAVA_ROOT + relativePath, import.meta.url)),

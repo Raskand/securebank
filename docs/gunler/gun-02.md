@@ -167,5 +167,23 @@ Testlerde `test/setup.ts`: `server.listen({ onUnhandledFrame: 'error' })` (handl
 4. `equals`'ı override edip `hashCode`'u etmezsen `HashMap`'te ne olur? Değişken alan neden hashCode'a girmemeli?
 5. (Full stack) Backend enum'a `PENDING_REVIEW` eklendi, önyüz güncellenmedi: CI'da hangi test kırılır, üretimde hangi hata (ContractError) görülür?
 
-## 7. Denetim
-PR merge edildikten sonra "SecureBank geçmiş gün denetimi (PR bazlı)" görevi çalıştırılır; sonuç Jira JOB-3'te ve bu belgenin sonunda.
+## 7. Denetim ve düzeltme
+
+### 7.1 PR #18 denetimi (01:06): ✅ Merge'e hazır · 8/10
+11 kriterin hepsi ✅; Java 21 ve `PENDING_OTP` sapmaları "makul". Puanı düşüren ve fix PR'ında kapatılanlar:
+
+| Bulgu | Düzeltme | Neden |
+|---|---|---|
+| **Varsayılan mod `msw` = fail-open**: prod'da `API_MODE` unutulursa Service Worker sahte bakiye/transfer gösterir | `loadConfig(..., isDev)`: mod verilmezse **dev'de `msw`, üretimde `http`**; üretimde `msw`/`mock` açıkça istense bile `ConfigError` (3 yeni test) | Bankacılıkta varsayılan fail-closed olmalı |
+| Sahte backend prod bundle'ına giriyor (demo şifresi) | `main.tsx`: MSW başlatma `import.meta.env.DEV` dalında (ölü kod → chunk üretilmez); `vite.config.ts`: `stripMockWorker` eklentisi `dist/mockServiceWorker.js`'i siler; **`mock` modu servisleri ayrı modül** (`services/mockServices.ts`), sadece dev'de dinamik import ve testlerde yüklenir | Build çıktısı tarandı: `Demo1234`, seed, `setupWorker` yok. (İlk denemede `createAppContainer`'ın InMemory servisleri statik import ettiği ve demo şifresinin bundle'a girdiği görüldü; ayrı modülle çözüldü) |
+| **Sözleşme belirsiz**: `TransferResult` union'ı vs ProblemDetail | **Karar:** HTTP'de başarı `201 + Transfer`, iş hatası `4xx + ProblemDetail` (`code` = `FailureReason`). Backend `sealed TransferResult` servis katmanının iç tipi; controller `Failed`'ı ProblemDetail'e çevirir. Önyüzde union **API tipi değil**, `toTransferResult()` adaptörünün çıktısı (`services/transfers/transferResult.ts`) | HTTP semantiği (409/423) proxy, log, izleme ve TanStack Query `onError` tarafından anlaşılır; 200 + `{outcome:'FAILED'}` hatayı gövdeye gömer |
+| Aynı `Idempotency-Key` + **farklı gövde** → ilk yanıt sessizce dönüyordu | Anahtarla birlikte gövde parmak izi saklanır; uyuşmazsa **422 `IDEMPOTENCY_KEY_REUSED`** (Stripe modeli); aynı gövde → ilk yanıt, para ikinci kez gitmez (testler) | Kullanıcı yanlış "başarılı" ekranı görmesin; Gün 5'in çift gönderim testleri bu ayrıma dayanacak |
+| 404 `detail` tam IBAN yansıtıyordu | Sahte backend'de de maskeli (`maskIban`) + test | Backend kuralı (Gün 1) mock'ta da geçerli olmalı; Gün 9'da "mock'taki gibi" yazılan kod tam IBAN loglamasın |
+| Handler'lar `Authorization`'a bakmıyor → `msw` modunda 401 akışı hiç sınanmıyor | `requireAuth` sarmalayıcı + `mockAuth.enforced` bayrağı; testler açar (401 testi), uygulamada **Gün 13'e (login ekranı) kadar kapalı** | Açık olsa login ekranı olmadan her sayfa login'e düşerdi; bayrak gerekçeyi gerçek yapar |
+| `Account.close()` bloke hesabı kapatabiliyor | `FROZEN` → `IllegalStateException` + test | Bloke genelde hukuki karardır, önce kaldırılmalı |
+| `assertTrue(!x.isBlank())` | `assertFalse(x.isBlank())`; `describe` testi bloke durumunu da doğruluyor | Okunurluk, kapsam |
+| `contract.test.ts` regex sınırı belirsiz | Sınır yorumla yazıldı (constructor argümanlı enum'da test kırılır, fail-closed) | Kafa karıştırıcı hata mesajını önceden açıklamak |
+
+**Bilerek bırakılan:** para birimi beyaz listesi. Önyüz bilinçli olarak TRY/USD/EUR ve 2 hane; backend `Money` her ISO para birimini kabul ediyor.
+Desteklenen para birimleri Gün 9'da backend yapılandırmasında tek yerde tanımlanacak, önyüz `CurrencySchema` onun aynası olacak.
+`record Iban` value object'i Gün 8–9 DTO'larından önce tekrar değerlendirilecek.

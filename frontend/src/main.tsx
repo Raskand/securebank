@@ -10,17 +10,26 @@ import { routes } from './routes';
 import { createAppContainer } from './services/createAppContainer';
 
 const config = loadConfig();
-const container = createAppContainer(config);
+// mock modu servisleri sadece geliştirmede ve dinamik import ile: üretim bundle'ına girmez
+const registerMock =
+  import.meta.env.DEV && config.apiMode === 'mock'
+    ? (await import('./services/mockServices')).registerMockServices
+    : undefined;
+const container = createAppContainer(config, { registerMock });
 const queryClient = createQueryClient();
 const router = createBrowserRouter(routes);
 
 const rootElement = document.getElementById('root');
 if (!rootElement) throw new Error('#root bulunamadı');
 
-/** API_MODE=msw ise sahte backend'i (Service Worker) uygulama render edilmeden ÖNCE başlat. */
+/**
+ * API_MODE=msw ise sahte backend'i (Service Worker) uygulama render edilmeden ÖNCE başlat.
+ * `import.meta.env.DEV` derleme zamanı sabitidir: üretim build'inde bu dal ölü koddur, Vite `mocks/` chunk'ını
+ * (seed verisi, demo şifreleri) HİÇ üretmez. (Gün 2 denetimi: sahte backend prod bundle'ına girmemeli.)
+ */
 async function startMockBackend(): Promise<void> {
-  if (config.apiMode !== 'msw') return;
-  const { worker } = await import('./mocks/browser'); // dinamik import: http modunda bundle'a girmez
+  if (!import.meta.env.DEV || config.apiMode !== 'msw') return;
+  const { worker } = await import('./mocks/browser');
   await worker.start({ onUnhandledFrame: 'bypass', quiet: true });
 }
 

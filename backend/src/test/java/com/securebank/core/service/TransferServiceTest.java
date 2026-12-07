@@ -1,6 +1,7 @@
 package com.securebank.core.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.securebank.core.model.Account;
@@ -69,10 +70,14 @@ class TransferServiceTest {
     void describeSwitchPatternMatchingIleHerDurumuIsler() {
         String ok = TransferService.describe(service.transfer(from, to, Money.of("1", TRY)));
         String fail = TransferService.describe(service.transfer(from, to, Money.of("1000", TRY)));
+        String frozen;
+        to.freeze();
+        frozen = TransferService.describe(service.transfer(from, to, Money.of("1", TRY)));
+        assertTrue(frozen.contains("[ACCOUNT_NOT_ACTIVE]"));
         assertTrue(ok.startsWith("Başarılı: 1.00 TRY"));
         assertTrue(fail.contains("[INSUFFICIENT_BALANCE]"));
         for (FailureReason reason : FailureReason.values()) {
-            assertTrue(!TransferService.hint(reason).isBlank());
+            assertFalse(TransferService.hint(reason).isBlank());
         }
     }
 

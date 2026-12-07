@@ -5,6 +5,7 @@ import { TransactionSchema } from '../domain/transaction';
 import { TransferSchema } from '../domain/transfer';
 import type { ProblemDetail } from '../services/http/errors';
 import { seedUsers } from './data';
+import { maskIban } from '../lib/format';
 import { db } from './db';
 import { fromCents, toCents } from './decimal';
 
@@ -29,11 +30,28 @@ function findAccount(raw: string | readonly string[] | undefined): Account | und
   return parsed.success ? db.accounts.find((a) => a.iban === parsed.data) : undefined;
 }
 
+// detail'de maskeli IBAN: backend'deki kural (Gün 1) sahte backend'de de geçerli; tam IBAN yanıtlara/log'a yansımaz.
 const notFound = (iban: unknown) =>
   problem(404, 'Hesap bulunamadı', {
     code: 'ACCOUNT_NOT_FOUND',
-    detail: `Hesap bulunamadı: ${String(iban)}`,
+    detail: `Hesap bulunamadı: ${maskIban(typeof iban === 'string' ? iban : '')}`,
   });
+
+/**
+ * Sahte kimlik doğrulama. `mockAuth.enforced` açıkken Authorization'sız istekler 401 alır; böylece 401 → refresh →
+ * tekrar akışı (interceptor'lar) MSW üzerinden uçtan uca sınanır. Login ekranı Gün 13'te gelene kadar uygulamada KAPALI
+ * (yoksa her sayfa login'e düşerdi); testler açar. Gerçek backend'de bu iş Spring Security filtresinin.
+ */
+export const mockAuth = { enforced: false };
+
+function requireAuth(resolver: HttpResponseResolver): HttpResponseResolver {
+  return (info) => {
+    if (mockAuth.enforced && !info.request.headers.get('Authorization')?.startsWith('Bearer ')) {
+      return problem(401, 'Kimlik doğrulama gerekli', { code: 'UNAUTHORIZED' });
+    }
+    return resolver(info);
+  };
+}
 
 const getAccount: HttpResponseResolver = ({ params }) => {
   const account = findAccount(params.iban);
@@ -61,12 +79,25 @@ const createTransfer: HttpResponseResolver = async ({ request }) => {
   if (!key)
     return problem(400, 'Idempotency-Key header zorunlu', { code: 'IDEMPOTENCY_KEY_REQUIRED' });
 
-  // Aynı anahtarla tekrar gelen istek: işlem TEKRAR yapılmaz, ilk yanıt aynen döner.
-  const previous = db.idempotency.get(key);
-  if (previous)
-    return HttpResponse.json(previous.body as Record<string, unknown>, { status: previous.status });
-
   const body = (await request.json()) as TransferBody;
+  const fingerprint = JSON.stringify([
+    body.fromIban,
+    body.toIban,
+    body.amount?.amount,
+    body.amount?.currency,
+  ]);
+
+  // Aynı anahtarla tekrar gelen istek: işlem TEKRAR yapılmaz, ilk yanıt aynen döner.
+  // Ama aynı anahtar FARKLI gövdeyle geldiyse bu bir istemci hatasıdır (Stripe modeli): 422.
+  const previous = db.idempotency.get(key);
+  if (previous) {
+    if (previous.fingerprint !== fingerprint) {
+      return problem(422, 'Bu Idempotency-Key farklı bir istekle kullanılmış', {
+        code: 'IDEMPOTENCY_KEY_REUSED',
+      });
+    }
+    return HttpResponse.json(previous.body as Record<string, unknown>, { status: previous.status });
+  }
   const from = findAccount(body.fromIban);
   const to = findAccount(body.toIban);
   const amount = body.amount?.amount ?? '';
@@ -80,7 +111,7 @@ const createTransfer: HttpResponseResolver = async ({ request }) => {
       detail: title,
       ...(field ? { errors: { [field]: [title] } } : {}),
     };
-    db.idempotency.set(key, { status, body: res });
+    db.idempotency.set(key, { status, body: res, fingerprint });
     return HttpResponse.json(res, {
       status,
       headers: { 'Content-Type': 'application/problem+json' },
@@ -130,7 +161,7 @@ const createTransfer: HttpResponseResolver = async ({ request }) => {
     );
   }
   db.transfers.set(transfer.id, transfer);
-  db.idempotency.set(key, { status: 201, body: transfer });
+  db.idempotency.set(key, { status: 201, body: transfer, fingerprint });
   return HttpResponse.json(transfer, { status: 201 });
 };
 
@@ -152,11 +183,14 @@ const getTransfer: HttpResponseResolver = ({ params }) => {
 let session: (typeof seedUsers)[number] | null = null;
 
 export const handlers = [
-  http.get(`${API}/accounts`, () => HttpResponse.json(db.accounts)),
-  http.get(`${API}/accounts/:iban`, getAccount),
-  http.get(`${API}/accounts/:iban/transactions`, listTransactions),
-  http.post(`${API}/transfers`, createTransfer),
-  http.get(`${API}/transfers/:id`, getTransfer),
+  http.get(
+    `${API}/accounts`,
+    requireAuth(() => HttpResponse.json(db.accounts)),
+  ),
+  http.get(`${API}/accounts/:iban`, requireAuth(getAccount)),
+  http.get(`${API}/accounts/:iban/transactions`, requireAuth(listTransactions)),
+  http.post(`${API}/transfers`, requireAuth(createTransfer)),
+  http.get(`${API}/transfers/:id`, requireAuth(getTransfer)),
 
   http.post(`${API}/auth/login`, async ({ request }) => {
     const { username, password } = (await request.json()) as {

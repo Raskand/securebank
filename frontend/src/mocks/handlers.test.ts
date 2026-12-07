@@ -7,6 +7,7 @@ import { ApiError } from '../services/http/errors';
 import { FetchHttpClient } from '../services/http/FetchHttpClient';
 import { authHeaderInterceptor } from '../services/http/interceptors';
 import { IBANS } from './data';
+import { mockAuth } from './handlers';
 import { server } from './node';
 
 /** Gerçek HTTP katmanı (FetchHttpClient + zod) ↔ MSW sahte backend entegrasyonu. */
@@ -37,6 +38,15 @@ describe('MSW sahte backend', () => {
       .catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ApiError);
     expect(error).toMatchObject({ status: 404, problem: { code: 'ACCOUNT_NOT_FOUND' } });
+    expect((error as ApiError).problem.detail).not.toContain('000000000000000000');
+  });
+
+  it('mockAuth.enforced açıkken token’sız istek 401 alır', async () => {
+    mockAuth.enforced = true;
+    const error = await accounts()
+      .list()
+      .catch((e: unknown) => e);
+    expect(error).toMatchObject({ status: 401, problem: { code: 'UNAUTHORIZED' } });
   });
 
   it('server.use ile tek istek stub’lanabilir', async () => {

@@ -12,7 +12,7 @@ interface Db {
   transactions: Transaction[];
   transfers: Map<string, Transfer>;
   /** Idempotency-Key → ilk isteğin yanıtı (status + gövde) */
-  idempotency: Map<string, { status: number; body: unknown }>;
+  idempotency: Map<string, { status: number; body: unknown; fingerprint: string }>;
 }
 
 function fresh(): Db {

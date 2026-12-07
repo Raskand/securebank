@@ -71,8 +71,14 @@ public final class Account {
         status = AccountStatus.ACTIVE;
     }
 
-    /** Kapatma geri alınamaz; bakiye sıfır olmalı. */
+    /**
+     * Kapatma geri alınamaz; bakiye sıfır olmalı. Bloke (FROZEN) hesap kapatılamaz: bloke genelde hukuki bir karardır
+     * (mahkeme, şüpheli işlem) ve önce kaldırılması gerekir (Gün 2 denetimi).
+     */
     public void close() {
+        if (status == AccountStatus.FROZEN) {
+            throw new IllegalStateException("Bloke hesap kapatılamaz: " + IbanMask.mask(iban));
+        }
         if (balance.isPositive()) {
             throw new IllegalStateException("Bakiyesi olan hesap kapatılamaz: " + IbanMask.mask(iban));
         }

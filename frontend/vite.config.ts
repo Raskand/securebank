@@ -1,10 +1,25 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import { defineConfig } from 'vitest/config';
+import { rmSync } from 'node:fs';
+import { defineConfig, type Plugin } from 'vitest/config';
+
+/**
+ * public/mockServiceWorker.js geliştirmede gerekli, ama üretim çıktısına (dist/) kopyalanmamalı:
+ * sahte backend'in hiçbir parçası prod'a gitmesin (Gün 2 denetimi).
+ */
+function stripMockWorker(): Plugin {
+  return {
+    name: 'securebank:strip-mock-worker',
+    apply: 'build',
+    closeBundle() {
+      rmSync('dist/mockServiceWorker.js', { force: true });
+    },
+  };
+}
 
 // https://vite.dev/config/ · https://vitest.dev/config/
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), stripMockWorker()],
   server: {
     port: 3000,
     strictPort: true, // 3000 doluysa başka porta kaymasın, hata versin
