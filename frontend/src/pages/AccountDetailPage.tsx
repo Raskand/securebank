@@ -127,11 +127,22 @@ export function AccountDetailPage() {
         </div>
 
         {statement.isError && <Alert severity="error">{userMessage(statement.error)}</Alert>}
-        {statement.data && <StatementTotals statement={statement.data} />}
+        {/*
+          Geçersiz aralıkta sorgu atılmaz (skipToken), ama keepPreviousData önceki aralığın verisini tutar. Kırmızı tarih
+          alanlarının altında BAŞKA bir aralığın rakamları görünmesin: hata varken veri gösterilmez (Gün 4 denetimi).
+        */}
+        {rangeError === null && statement.data && (
+          <div
+            aria-busy={statement.isPlaceholderData}
+            className={statement.isPlaceholderData ? 'opacity-50 transition-opacity' : undefined}
+          >
+            <StatementTotals statement={statement.data} />
+          </div>
+        )}
         {account.isSuccess && (
           <TransactionsGrid
             iban={account.data.iban}
-            transactions={statement.data?.transactions ?? []}
+            transactions={rangeError === null ? (statement.data?.transactions ?? []) : []}
             loading={statement.isFetching}
           />
         )}

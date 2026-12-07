@@ -40,8 +40,12 @@ class StatementServiceTest {
     }
 
     private Transaction add(String from, String to, String amount, String instant) {
-        return txRepo.save(new Transaction(UUID.randomUUID(), from, to, Money.of(amount, TRY),
-                TransactionStatus.COMPLETED, Instant.parse(instant)));
+        return add(from, to, amount, instant, TransactionStatus.COMPLETED);
+    }
+
+    private Transaction add(String from, String to, String amount, String instant, TransactionStatus status) {
+        return txRepo.save(new Transaction(UUID.randomUUID(), from, to, Money.of(amount, TRY), status,
+                Instant.parse(instant)));
     }
 
     @Test
@@ -90,6 +94,27 @@ class StatementServiceTest {
         assertTrue(s.transactions().isEmpty());
         assertEquals(Money.zero(TRY), s.totalIncoming());
         assertEquals(Money.zero(TRY), s.totalOutgoing());
+    }
+
+    @Test
+    void failedVePendingIslemlerListedeGorunurAmaToplamlaraVeTop5eGirmez() {
+        Transaction ok = add(MINE, OTHER, "100", "2026-11-03T09:00:00Z");
+        Transaction failed = add(MINE, OTHER, "5000", "2026-11-04T09:00:00Z", TransactionStatus.FAILED);
+        Transaction pending = add(OTHER, MINE, "7000", "2026-11-05T09:00:00Z", TransactionStatus.PENDING);
+
+        Statement s = service.getStatement(MINE, LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30));
+
+        assertEquals(List.of(pending, failed, ok), s.transactions()); // liste: hepsi, durumlarıyla
+        assertEquals(Money.of("100", TRY), s.totalOutgoing()); // FAILED 5000 hesaptan çıkmadı
+        assertEquals(Money.of("0", TRY), s.totalIncoming()); // PENDING 7000 henüz girmedi
+        assertEquals(List.of(ok), s.topTransactions());
+    }
+
+    @Test
+    void boslukluKucukHarfIbanIleBulunamazsaMesajKanonikMaskeli() {
+        AccountNotFoundException e = assertThrows(AccountNotFoundException.class,
+                () -> service.getStatement("tr99 0000 0000 0000 0000 0012 34", LocalDate.now(), LocalDate.now()));
+        assertTrue(e.getMessage().contains("TR99****1234"), e.getMessage());
     }
 
     @Test

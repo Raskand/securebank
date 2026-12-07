@@ -34,9 +34,11 @@ export function buildStatement(
 
   const sum = (list: readonly Transaction[]) =>
     fromCents(list.reduce((acc, t) => acc + toCents(t.amount.amount), 0n));
-  const incoming = inRange.filter((t) => t.toIban === account.iban);
-  const outgoing = inRange.filter((t) => t.toIban !== account.iban);
-  const top = [...inRange]
+  // Backend ile aynı kural: toplamlar ve top 5 sadece COMPLETED; liste hepsini durumuyla gösterir (Gün 4 denetimi)
+  const posted = inRange.filter((t) => t.status === 'COMPLETED');
+  const incoming = posted.filter((t) => t.toIban === account.iban);
+  const outgoing = posted.filter((t) => t.toIban !== account.iban);
+  const top = [...posted]
     .sort((a, b) => {
       const diff = toCents(b.amount.amount) - toCents(a.amount.amount);
       return diff === 0n ? b.createdAt.localeCompare(a.createdAt) : diff > 0n ? 1 : -1;

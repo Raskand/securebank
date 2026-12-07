@@ -6,6 +6,7 @@ import static java.util.stream.Collectors.reducing;
 import com.securebank.core.exception.AccountNotFoundException;
 import com.securebank.core.model.Account;
 import com.securebank.core.model.Transaction;
+import com.securebank.core.model.TransactionStatus;
 import com.securebank.core.money.Money;
 import com.securebank.core.repository.AccountRepository;
 import com.securebank.core.repository.TransactionRepository;
@@ -52,19 +53,27 @@ public class StatementService {
         if (from.isAfter(to)) {
             throw new IllegalArgumentException("Başlangıç tarihi bitişten sonra olamaz: " + from + " > " + to);
         }
-        Account account = accounts.findById(iban).orElseThrow(() -> new AccountNotFoundException(iban));
+        // Kanonik IBAN ile: "tr33 0006 …" girdisi log'a tutarlı maskeyle (TR33****1326) düşer
+        Account account = accounts.findById(iban)
+                .orElseThrow(() -> new AccountNotFoundException(Account.canonicalIban(iban)));
 
         List<Transaction> inRange = transactions.findByIban(account.getIban()).stream()
                 .filter(tx -> isWithin(tx, from, to))
                 .toList(); // findByIban zaten en yeniden eskiye
 
+        // Toplamlar ve top 5 sadece GERÇEKLEŞMİŞ (COMPLETED) hareketlerden. FAILED/PENDING işlem listede durumuyla
+        // görünür ama "Giden" toplamına girerse müşteri hesabından çıkmamış parayı çıkmış sanar (Gün 4 denetimi).
+        List<Transaction> posted = inRange.stream()
+                .filter(tx -> tx.status() == TransactionStatus.COMPLETED)
+                .toList();
+
         // true → gelen (alıcı bu hesap), false → giden. Her grubun tutarları Money::add ile toplanır.
         Money zero = Money.zero(account.getCurrency());
-        Map<Boolean, Money> totals = inRange.stream()
+        Map<Boolean, Money> totals = posted.stream()
                 .collect(partitioningBy(tx -> tx.toIban().equals(account.getIban()),
                         reducing(zero, Transaction::amount, Money::add)));
 
-        List<Transaction> top = inRange.stream().sorted(LARGEST_FIRST).limit(TOP_LIMIT).toList();
+        List<Transaction> top = posted.stream().sorted(LARGEST_FIRST).limit(TOP_LIMIT).toList();
 
         return new Statement(account.getIban(), from, to, inRange, totals.get(true), totals.get(false), top);
     }
