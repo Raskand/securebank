@@ -181,3 +181,36 @@ _Bu bölüm bootcamp ilerledikçe doldurulacak (neden pessimistic lock, neden ba
 `double` ikili kayan noktadır, 0.1'i tam tutamaz; bu yüzden tutarlar `BigDecimal`'dır ve **`new BigDecimal("0.1")`** ile
 oluşturulur, çünkü `new BigDecimal(0.1)` double'ın hatalı ikili yaklaşığını (`0.1000000000000000055511151231257827…`) aynen taşır.
 Karşılaştırmada `equals` değil `compareTo` kullanılır (`2.0` ile `2.00` `equals`'a göre farklıdır). Ayrıntı: [`docs/gunler/gun-01-backend.md`](docs/gunler/gun-01-backend.md).
+
+## Concurrency deneyi (Gün 5)
+
+Kod: [`backend/.../concurrency/`](backend/src/main/java/com/securebank/core/concurrency) · Ayrıntı: [`docs/gunler/gun-05.md`](docs/gunler/gun-05.md)
+
+```bash
+cd backend && mvn -q compile
+java -Dstdout.encoding=UTF-8 -cp target/classes com.securebank.core.concurrency.ConcurrencyExperiment
+```
+
+Örnek çıktı (2 çekirdekli makine; 1a her çalıştırmada farklı çıkar):
+```
+1a) Kilitsiz  : beklenen 0.00 TRY, gerçek 28350.00 TRY
+1b) Kilitli   : beklenen 0.00 TRY, gerçek 0.00 TRY
+2)  from→to sırasıyla kilit, A→B + B→A:
+    "transfer-A→B" WAITING bekliyor: ReentrantLock$NonfairSync@16b4a017 · sahibi: "transfer-B→A"
+    "transfer-B→A" WAITING bekliyor: ReentrantLock$NonfairSync@424c0bc4 · sahibi: "transfer-A→B"
+3)  IBAN sırasıyla kilit, 2×10.000 ters yönlü transfer bitti mi? true
+```
+
+| Adım | Ne oldu | Neden |
+|---|---|---|
+| 1a. Kilitsiz | 100 thread × 1.000 kez 1 TL çekildi, bakiye 0 olmalıyken **28.350 TL kaldı** | `withdraw` "oku → kontrol et → yaz" üç adım. İki thread aynı eski bakiyeyi okuyup üstüne yazınca bir çekim kayboluyor (*lost update*). Banka bu parayı müşteriye verdi ama bakiyeden düşmedi. |
+| 1b. `ReentrantLock` | Bakiye tam 0 | Hesap başına kilit (`AccountLocks`) üç adımı atomik yapar. Kilit bırakma → alma ayrıca *happens-before* kurar: bir thread'in yazdığı bakiyeyi sonraki görür. |
+| 2. Deadlock | İki thread sonsuza kadar bekliyor | Kilitler "önce gönderen, sonra alıcı" sırasıyla. A→B: A'yı tuttu, B'yi bekliyor. B→A: B'yi tuttu, A'yı bekliyor. Döngüsel bekleme. `ThreadMXBean.findDeadlockedThreads()` (jstack'in "Found one Java-level deadlock" bölümünün aynısı) ikisini de buluyor. |
+| 3. Sıralı kilit | 20.000 ters yönlü transfer bitti | Kilitler her zaman **küçük IBAN önce** alınır (`AccountLocks.withBothLocks`). A→B de B→A da önce A'yı ister; döngü oluşamaz. |
+
+**jstack ile görmek:** Deney 2. adımda beklerken başka terminalde `jps` ile PID'i bul, `jstack <PID>` çalıştır. Çıktının sonunda
+`Found one Java-level deadlock:` ve her thread için `waiting for ownable synchronizer ... which is held by "transfer-B→A"` görünür.
+
+**Bu kilitler neden Gün 10'da yetmeyecek?** `ReentrantLock` sadece **bu JVM** içinde çalışır. Uygulama 2 instance'a ölçeklenince
+ya da hesap her istekte veritabanından yeni nesne olarak gelince kilit hiçbir şeyi korumaz. Orada kilidin yeri veritabanı:
+`SELECT ... FOR UPDATE` (pessimistic) veya `@Version` (optimistic). Sıralı kilit kuralı ise aynen geçerli: `FOR UPDATE` da IBAN sırasıyla alınmalı.
