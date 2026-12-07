@@ -250,6 +250,27 @@ describe('hesap detayı ve ekstre (Gün 4)', () => {
     expect(await screen.findByTestId('total-incoming')).toHaveTextContent('₺86.200,00');
   });
 
+  it('geçerli aralıktan GEÇERSİZ aralığa geçilince önceki aralığın rakamları ekranda kalmaz', async () => {
+    renderRoute(`${TRY_DETAIL}?from=2026-11-01&to=2026-12-31`);
+    expect(await screen.findByTestId('total-incoming')).toHaveTextContent('₺171.950,00');
+
+    act(() => {
+      fireEvent.change(screen.getByLabelText('Başlangıç'), { target: { value: '2027-01-15' } });
+    });
+
+    expect(await screen.findByText('Başlangıç tarihi bitişten sonra olamaz')).toBeInTheDocument();
+    expect(screen.queryByTestId('total-incoming')).not.toBeInTheDocument();
+    const grid = screen.getByRole('grid', { name: 'Hesap hareketleri' });
+    expect(within(grid).queryByText('Kira payı')).not.toBeInTheDocument();
+  });
+
+  it('takvimde olmayan tarih (31 Şubat) reddedilir', async () => {
+    renderRoute(`${TRY_DETAIL}?from=2026-02-31&to=2026-03-05`);
+
+    expect(await screen.findByText('Geçerli bir tarih gir (YYYY-MM-DD)')).toBeInTheDocument();
+    expect(screen.queryByTestId('total-incoming')).not.toBeInTheDocument();
+  });
+
   it('olmayan hesap için uygulama içi 404 gösterilir', async () => {
     renderRoute('/accounts/TR000000000000000000000000');
 
