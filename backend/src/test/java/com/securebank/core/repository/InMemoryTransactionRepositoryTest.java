@@ -1,6 +1,7 @@
 package com.securebank.core.repository;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.securebank.core.model.Transaction;
 import com.securebank.core.model.TransactionStatus;
@@ -41,5 +42,30 @@ class InMemoryTransactionRepositoryTest {
         assertEquals(first, repo.findByIban(A));
         assertEquals(2, first.size());
         assertEquals(t1.id().compareTo(t2.id()) < 0 ? t1 : t2, first.get(0));
+    }
+
+    @Test
+    void findAllDeEnYenidenEskiye() {
+        InMemoryTransactionRepository repo = new InMemoryTransactionRepository();
+        Transaction old = repo.save(tx(A, B, "2026-11-01T10:00:00Z"));
+        Transaction newest = repo.save(tx(B, C, "2026-12-05T10:00:00Z"));
+        Transaction middle = repo.save(tx(C, A, "2026-11-20T10:00:00Z"));
+
+        // Ekleme sırası (old, newest, middle) DEĞİL, zaman sırası
+        assertEquals(List.of(newest, middle, old), repo.findAll());
+    }
+
+    @Test
+    void boslukluVeKucukHarfIbanIleDeBulunur() {
+        InMemoryTransactionRepository repo = new InMemoryTransactionRepository();
+        Transaction t = repo.save(tx(A, B, "2026-11-01T10:00:00Z"));
+
+        assertEquals(List.of(t), repo.findByIban("tr33 0006 1005 1978 6457 8413 26"));
+    }
+
+    @Test
+    void nullIbanIleAramaNpe() {
+        InMemoryTransactionRepository repo = new InMemoryTransactionRepository();
+        assertThrows(NullPointerException.class, () -> repo.findByIban(null));
     }
 }

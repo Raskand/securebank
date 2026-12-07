@@ -89,4 +89,25 @@ class InMemoryAccountRepositoryTest {
         assertThrows(UnsupportedOperationException.class, all::clear);
         assertEquals(1, repo.findAll().size());
     }
+
+    @Test
+    void hicHesabiOlmayanKullaniciIcinBosListe() {
+        repo.save(Account.open(IBAN_A, aras, TRY));
+        assertEquals(List.of(), repo.findByOwner(elif.getId()));
+    }
+
+    @Test
+    void findByOwnerNullIcinNpe() {
+        assertThrows(NullPointerException.class, () -> repo.findByOwner(null));
+    }
+
+    @Test
+    void boslukluVeKucukHarfIbanIleDeBulunurVeSilinir() {
+        Account a = repo.save(Account.open(IBAN_A, aras, TRY));
+        String typed = "tr33 0006 1005 1978 6457 8413 26";
+
+        assertSame(a, repo.findById(typed).orElseThrow());
+        assertTrue(repo.deleteById(typed));
+        assertFalse(repo.existsById(IBAN_A));
+    }
 }

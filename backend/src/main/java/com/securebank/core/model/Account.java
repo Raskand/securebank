@@ -107,12 +107,22 @@ public final class Account {
         }
     }
 
-    /** Boşlukları siler, büyük harfe çevirir (Locale.ROOT: Türkçe 'i' → 'İ' tuzağına düşmemek için). */
+    /**
+     * IBAN'ın kanonik biçimi: boşluksuz, büyük harf (Locale.ROOT: Türkçe 'i' → 'İ' tuzağına düşmemek için).
+     * Biçim DOĞRULAMAZ: sorgu tarafında (repository, Gün 6'da path değişkeni) kullanılır; "tr33 0006 ..." ile arama da bulsun.
+     * Tek normalizasyon noktası burası; hesap açılışı da bunu kullanır.
+     */
+    public static String canonicalIban(String raw) {
+        Objects.requireNonNull(raw, "iban");
+        return raw.replaceAll("\\s+", "").toUpperCase(Locale.ROOT);
+    }
+
+    /** Kanonik biçim + TR IBAN biçim doğrulaması (hesap açılışı). */
     static String normalizeIban(String raw) {
         if (raw == null) {
             throw new IllegalArgumentException("IBAN boş olamaz");
         }
-        String iban = raw.replaceAll("\\s+", "").toUpperCase(Locale.ROOT);
+        String iban = canonicalIban(raw);
         if (!iban.matches("TR\\d{24}")) {
             throw new IllegalArgumentException("Geçersiz TR IBAN biçimi");
         }

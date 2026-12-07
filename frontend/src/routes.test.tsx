@@ -148,14 +148,54 @@ describe('route iskeleti', () => {
 
   it('IBAN kopyalama tam IBAN’ı panoya yazar, ekranda maskeli kalır', async () => {
     const writeText = vi.fn(() => Promise.resolve());
+    const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
-    renderRoute('/accounts');
+    try {
+      renderRoute('/accounts');
 
-    await userEvent.click(await screen.findByRole('button', { name: "IBAN'ı kopyala" }));
+      await userEvent.click(await screen.findByRole('button', { name: "IBAN'ı kopyala" }));
 
-    expect(writeText).toHaveBeenCalledWith('TR330006100519786457841326');
-    expect(await screen.findByText('IBAN kopyalandı')).toBeInTheDocument();
-    expect(screen.queryByText(/0006100519786457841326/)).not.toBeInTheDocument();
+      expect(writeText).toHaveBeenCalledWith('TR330006100519786457841326');
+      expect(await screen.findByText('IBAN kopyalandı')).toBeInTheDocument();
+      expect(screen.queryByText(/0006100519786457841326/)).not.toBeInTheDocument();
+    } finally {
+      // Sahte pano sonraki testlere sızmasın (Gün 3 denetimi)
+      if (original) Object.defineProperty(navigator, 'clipboard', original);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+    }
+  });
+
+  it('toplamlar alınamazsa sessiz kalmaz: uyarı ve Tekrar dene', async () => {
+    const base = createTestContainer();
+    const real = base.resolve(Tokens.accounts);
+    let fail = true;
+    // Gerçek (in-memory) servis; sadece summary ilk çağrıda 400 döner (4xx: otomatik retry yok, test hızlı)
+    // Not: `...real` KULLANILMAZ: sınıf örneğinde metotlar prototype'tadır, spread onları kopyalamaz.
+    const flaky: AccountService = {
+      list: (signal) => real.list(signal),
+      getByIban: (iban, signal) => real.getByIban(iban, signal),
+      listTransactions: (iban, signal) => real.listTransactions(iban, signal),
+      getStatement: (iban, range, signal) => real.getStatement(iban, range, signal),
+      summary: (signal) =>
+        fail
+          ? Promise.reject(new ApiError(400, { title: 'Özet servisi geçici olarak kapalı' }))
+          : real.summary(signal),
+    };
+    renderRoute('/accounts', {
+      container: base.createScope().registerValue(Tokens.accounts, flaky),
+    });
+
+    expect(await screen.findByText(/Toplam bakiyeler alınamadı/)).toHaveTextContent(
+      'Özet servisi geçici olarak kapalı',
+    );
+    // Hesap listesi etkilenmez
+    expect(screen.getByRole('button', { name: /Hesap seç: TRY hesabı/ })).toBeInTheDocument();
+
+    fail = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Tekrar dene' }));
+    expect(
+      await screen.findByRole('list', { name: 'Para birimi bazında toplam bakiye' }),
+    ).toHaveTextContent('₺125.430,75');
   });
 });
 

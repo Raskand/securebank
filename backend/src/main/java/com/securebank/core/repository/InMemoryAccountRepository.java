@@ -21,10 +21,17 @@ public class InMemoryAccountRepository extends InMemoryRepository<Account, Strin
 
     @Override
     protected void beforeSave(Account account) {
-        Account existing = store.get(account.getIban());
-        if (existing != null && !existing.getId().equals(account.getId())) {
-            throw new DuplicateAccountException(account.getIban());
-        }
+        findById(account.getIban())
+                .filter(existing -> !existing.getId().equals(account.getId()))
+                .ifPresent(existing -> {
+                    throw new DuplicateAccountException(account.getIban());
+                });
+    }
+
+    /** "tr33 0006 ..." ile arama da kayıtlı "TR330006..." hesabını bulur. */
+    @Override
+    protected String canonicalId(String iban) {
+        return Account.canonicalIban(iban);
     }
 
     @Override

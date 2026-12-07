@@ -1,8 +1,8 @@
 package com.securebank.core.repository;
 
+import com.securebank.core.model.Account;
 import com.securebank.core.model.Transaction;
 import java.util.List;
-import java.util.Objects;
 import java.util.UUID;
 
 public class InMemoryTransactionRepository extends InMemoryRepository<Transaction, UUID> implements TransactionRepository {
@@ -13,9 +13,8 @@ public class InMemoryTransactionRepository extends InMemoryRepository<Transactio
 
     @Override
     public List<Transaction> findByIban(String iban) {
-        Objects.requireNonNull(iban, "iban");
-        return store.values().stream()
-                .filter(tx -> tx.fromIban().equals(iban) || tx.toIban().equals(iban))
+        String key = Account.canonicalIban(iban); // null → NPE; boşluklu/küçük harf girdi de eşleşir
+        return filter(tx -> tx.fromIban().equals(key) || tx.toIban().equals(key)).stream()
                 .sorted(NEWEST_FIRST)
                 .toList();
     }
@@ -23,6 +22,6 @@ public class InMemoryTransactionRepository extends InMemoryRepository<Transactio
     /** Tüm işlemler de en yeniden eskiye. */
     @Override
     public List<Transaction> findAll() {
-        return store.values().stream().sorted(NEWEST_FIRST).toList();
+        return super.findAll().stream().sorted(NEWEST_FIRST).toList();
     }
 }

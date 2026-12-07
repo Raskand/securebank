@@ -1,9 +1,12 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll } from 'vitest';
 import { resetDb } from '../mocks/db';
 import { mockAuth } from '../mocks/handlers';
 import { server } from '../mocks/node';
+
+// findBy*/waitFor varsayılanı 1 sn. Lazy route chunk'ı (DataGrid) yavaş CI'da ilk yüklemede bunu aşabiliyor.
+configure({ asyncUtilTimeout: 5000 });
 
 // Handler'sız bir istek testi sessizce geçirmesin: 'error' ile test patlar.
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
