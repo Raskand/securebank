@@ -1,0 +1,68 @@
+import Button from '@mui/material/Button';
+import CircularProgress from '@mui/material/CircularProgress';
+import Dialog from '@mui/material/Dialog';
+import DialogActions from '@mui/material/DialogActions';
+import DialogContent from '@mui/material/DialogContent';
+import DialogTitle from '@mui/material/DialogTitle';
+import type { CreateTransferRequest } from '../../domain/transfer';
+import { formatMoney } from '../../domain/money';
+import { maskIban } from '../../lib/format';
+
+type Props = {
+  request: CreateTransferRequest | null;
+  pending: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+};
+
+/** Son kontrol: kullanıcı neyi onayladığını görür. Gönderim sürerken kapatılamaz ve düğmeler kilitli. */
+export function TransferConfirmDialog({ request, pending, onConfirm, onCancel }: Props) {
+  return (
+    <Dialog
+      open={request !== null}
+      onClose={pending ? undefined : onCancel}
+      aria-labelledby="transfer-onay-baslik"
+      fullWidth
+      maxWidth="xs"
+    >
+      <DialogTitle id="transfer-onay-baslik">Transferi onayla</DialogTitle>
+      {request && (
+        <DialogContent>
+          <dl
+            className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm"
+            aria-label="Transfer özeti"
+          >
+            <dt className="text-fg-muted">Gönderen</dt>
+            <dd className="font-mono">{maskIban(request.fromIban)}</dd>
+            <dt className="text-fg-muted">Alıcı</dt>
+            <dd className="font-mono">{maskIban(request.toIban)}</dd>
+            <dt className="text-fg-muted">Tutar</dt>
+            <dd className="text-lg font-semibold tabular-nums">{formatMoney(request.amount)}</dd>
+            {request.description && (
+              <>
+                <dt className="text-fg-muted">Açıklama</dt>
+                <dd>{request.description}</dd>
+              </>
+            )}
+          </dl>
+        </DialogContent>
+      )}
+      <DialogActions>
+        <Button onClick={onCancel} disabled={pending}>
+          Vazgeç
+        </Button>
+        <Button
+          variant="contained"
+          onClick={onConfirm}
+          disabled={pending}
+          aria-busy={pending}
+          startIcon={
+            pending ? <CircularProgress size={16} color="inherit" aria-hidden /> : undefined
+          }
+        >
+          {pending ? 'Gönderiliyor…' : 'Onayla'}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}

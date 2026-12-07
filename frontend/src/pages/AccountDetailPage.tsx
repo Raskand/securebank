@@ -88,7 +88,8 @@ export function AccountDetailPage() {
           <Button
             variant="contained"
             component={Link}
-            to="/transfer"
+            // Hesap id'si (IBAN değil): URL geçmişe, log'lara ve Referer'a gider (Gün 3 denetimi önerisi)
+            to={`/transfer?hesap=${account.data.id}`}
             startIcon={<Send size={18} aria-hidden />}
             disabled={account.data.status !== 'ACTIVE'}
           >

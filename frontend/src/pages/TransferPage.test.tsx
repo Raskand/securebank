@@ -1,0 +1,224 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { delay, http, HttpResponse } from 'msw';
+import { afterEach, describe, expect, it } from 'vitest';
+import { IBANS } from '../mocks/data';
+import { server } from '../mocks/node';
+import { createHttpTestContainer, renderRoute } from '../test/renderRoute';
+
+const TRY_ACCOUNT_ID = '2f1c6c1e-3a52-4c8e-9a51-1f8d4a7c9b01';
+
+/** Transfer POST'larını kaydeder: kaç istek gitti, hangi Idempotency-Key ile. */
+const posts: { key: string | null; body: unknown }[] = [];
+server.events.on('request:start', ({ request }) => {
+  if (request.method === 'POST' && new URL(request.url).pathname.endsWith('/api/transfers')) {
+    void request
+      .clone()
+      .json()
+      .then((body: unknown) => posts.push({ key: request.headers.get('Idempotency-Key'), body }));
+  }
+});
+afterEach(() => {
+  posts.length = 0;
+});
+
+function renderTransfer(path = '/transfer') {
+  return renderRoute(path, { container: createHttpTestContainer() });
+}
+
+/** 5xx'te uygulama genelinde bir bildirim de çıkar (AppLayout); bu yüzden "bu metni içeren bir alert var mı" diye bakılır. */
+async function expectAlert(text: string) {
+  await waitFor(() => {
+    expect(screen.getAllByRole('alert').some((a) => a.textContent.includes(text))).toBe(true);
+  });
+}
+
+async function fillForm(toIban: string, amount: string) {
+  const user = userEvent.setup();
+  await screen.findByRole('form', { name: 'Transfer formu' });
+  await user.type(screen.getByLabelText('Alıcı IBAN'), toIban);
+  await user.type(screen.getByLabelText('Tutar'), amount);
+  await user.click(screen.getByRole('button', { name: 'Devam et' }));
+  return user;
+}
+
+describe('Para transferi formu (Gün 5)', () => {
+  it('bloke hesap listede seçilemez; ?hesap= ile gönderen önceden seçilir', async () => {
+    const user = userEvent.setup();
+    renderTransfer(`/transfer?hesap=${TRY_ACCOUNT_ID}`);
+
+    const select = await screen.findByRole('combobox', { name: 'Gönderen hesap' });
+    expect(select).toHaveTextContent('TRY hesabı');
+    await user.click(select);
+    const frozen = screen.getByRole('option', { name: /EUR hesabı.*Bloke/ });
+    expect(frozen).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it.each([
+    ['TR12', '10', 'Geçerli bir TR IBAN gir (TR + 24 hane)'],
+    [IBANS.ELIF, '0', "Tutar 0'dan büyük olmalı"],
+    [IBANS.ELIF, '12,345', 'Tutarı 1250,50 biçiminde gir (en fazla 2 kuruş hanesi)'],
+    // Bakiye 125.430,75: bir kuruş fazlası. BigInt karşılaştırma (number değil)
+    [IBANS.ELIF, '125430,76', 'Tutar bakiyeden büyük olamaz'],
+    [IBANS.TRY, '10', 'Gönderen ve alıcı hesap aynı olamaz'],
+  ])('doğrulama: alıcı %s, tutar %s → "%s"', async (toIban, amount, message) => {
+    renderTransfer();
+    await fillForm(toIban, amount);
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(posts).toHaveLength(0);
+  });
+
+  it('bakiyenin tamamı gönderilebilir (sınır değer)', async () => {
+    renderTransfer();
+    await fillForm(IBANS.ELIF, '125.430,75');
+
+    expect(await screen.findByRole('dialog', { name: 'Transferi onayla' })).toBeInTheDocument();
+  });
+
+  it('onay özetinden sonra COMPLETED → dekont; istek UUID idempotency key taşır', async () => {
+    renderTransfer();
+    const user = await fillForm('tr64 0006 2000 0000 0012 3456 78', '250,5');
+
+    const dialog = await screen.findByRole('dialog', { name: 'Transferi onayla' });
+    expect(dialog).toHaveTextContent('₺250,50');
+    expect(dialog).toHaveTextContent('TR64 **** **** **** **** **** 5678');
+    expect(dialog).not.toHaveTextContent(IBANS.ELIF); // özet de maskeli
+
+    await user.click(within(dialog).getByRole('button', { name: 'Onayla' }));
+
+    expect(await screen.findByRole('heading', { name: 'Dekont' })).toBeInTheDocument();
+    expect(screen.getByText('Transfer tamamlandı')).toBeInTheDocument();
+    expect(posts).toHaveLength(1);
+    expect(posts[0]?.key).toMatch(/^[0-9a-f-]{36}$/);
+    expect(posts[0]?.body).toMatchObject({ amount: { amount: '250.50', currency: 'TRY' } });
+  });
+
+  it('eşik üstü tutar PENDING_OTP → OTP ekranı', async () => {
+    renderTransfer();
+    const user = await fillForm(IBANS.ELIF, '15000');
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Onayla' }),
+    );
+
+    expect(
+      await screen.findByRole('heading', { name: 'Transfer onayı (OTP)' }),
+    ).toBeInTheDocument();
+  });
+
+  it('Onayla iki kez hızlıca tıklansa da TEK istek gider; gönderim sürerken düğme kilitli', async () => {
+    server.use(
+      http.post('*/api/transfers', async () => {
+        await delay(150);
+        return undefined; // asıl handler'a düş
+      }),
+    );
+    renderTransfer();
+    const user = await fillForm(IBANS.ELIF, '10');
+    const confirm = within(await screen.findByRole('dialog')).getByRole('button', {
+      name: 'Onayla',
+    });
+
+    await user.dblClick(confirm);
+
+    expect(await screen.findByRole('button', { name: 'Gönderiliyor…' })).toBeDisabled();
+    expect(await screen.findByRole('heading', { name: 'Dekont' })).toBeInTheDocument();
+    expect(posts).toHaveLength(1);
+  });
+
+  it('iş hatası (409 INSUFFICIENT_BALANCE) ProblemDetail mesajıyla alanda gösterilir', async () => {
+    server.use(
+      http.post('*/api/transfers', () =>
+        HttpResponse.json(
+          {
+            title: 'Yetersiz bakiye',
+            status: 409,
+            code: 'INSUFFICIENT_BALANCE',
+            detail: 'Bakiye bu işlem için yetersiz',
+          },
+          { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+        ),
+      ),
+    );
+    renderTransfer();
+    const user = await fillForm(IBANS.ELIF, '100');
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Onayla' }),
+    );
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Bakiye yetersiz');
+    expect(screen.getByText('Bakiye bu işlem için yetersiz')).toBeInTheDocument(); // tutar alanı altında
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('429 için anlaşılır mesaj gösterilir', async () => {
+    server.use(
+      http.post('*/api/transfers', () =>
+        HttpResponse.json(
+          { title: 'Too Many Requests', status: 429 },
+          { status: 429, headers: { 'Content-Type': 'application/problem+json' } },
+        ),
+      ),
+    );
+    renderTransfer();
+    const user = await fillForm(IBANS.ELIF, '100');
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Onayla' }),
+    );
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Çok sık deneme yapıldı');
+  });
+
+  it('aynı içerik tekrar gönderilirse AYNI anahtar, tutar değişirse YENİ anahtar', async () => {
+    let calls = 0;
+    server.use(
+      http.post('*/api/transfers', () => {
+        calls += 1;
+        // İlk deneme sunucu hatası; sonrakiler asıl handler'a düşer
+        return calls === 1
+          ? HttpResponse.json({ title: 'Geçici hata', status: 503 }, { status: 503 })
+          : undefined;
+      }),
+    );
+    renderTransfer();
+    const user = await fillForm(IBANS.ELIF, '20000'); // OTP: bakiye değişmez, ekran OTP'ye gider
+    const onayla = async () =>
+      user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Onayla' }));
+
+    await onayla();
+    await expectAlert('Geçici hata');
+
+    // Aynı içerikle tekrar: aynı anahtar (backend ikinci kez para göndermez)
+    await user.click(screen.getByRole('button', { name: 'Devam et' }));
+    await onayla();
+    await screen.findByRole('heading', { name: 'Transfer onayı (OTP)' });
+
+    await waitFor(() => expect(posts).toHaveLength(2));
+    expect(posts[1]?.key).toBe(posts[0]?.key);
+  });
+
+  it('içerik değişince yeni anahtar üretilir (aynı anahtar + farklı gövde = 422 olurdu)', async () => {
+    server.use(
+      http.post('*/api/transfers', () =>
+        HttpResponse.json({ title: 'Geçici hata', status: 503 }, { status: 503 }),
+      ),
+    );
+    renderTransfer();
+    const user = await fillForm(IBANS.ELIF, '10');
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Onayla' }),
+    );
+    await expectAlert('Geçici hata');
+
+    await user.clear(screen.getByLabelText('Tutar'));
+    await user.type(screen.getByLabelText('Tutar'), '11');
+    await user.click(screen.getByRole('button', { name: 'Devam et' }));
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Onayla' }),
+    );
+
+    await waitFor(() => expect(posts.length).toBeGreaterThanOrEqual(2));
+    expect(posts.at(-1)?.key).not.toBe(posts[0]?.key);
+  });
+});
