@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.securebank.core.exception.DuplicateAccountException;
 import com.securebank.core.model.Account;
 import com.securebank.core.model.Role;
 import com.securebank.core.model.User;
@@ -49,7 +50,7 @@ class InMemoryAccountRepositoryTest {
         Account first = repo.save(Account.open(IBAN_A, aras, TRY));
         Account impostor = Account.open(IBAN_A, elif, TRY);
 
-        assertThrows(IllegalStateException.class, () -> repo.save(impostor));
+        assertThrows(DuplicateAccountException.class, () -> repo.save(impostor));
         assertSame(first, repo.findById(IBAN_A).orElseThrow());
         assertEquals(1, repo.findAll().size());
     }
@@ -87,5 +88,26 @@ class InMemoryAccountRepositoryTest {
         List<Account> all = repo.findAll();
         assertThrows(UnsupportedOperationException.class, all::clear);
         assertEquals(1, repo.findAll().size());
+    }
+
+    @Test
+    void hicHesabiOlmayanKullaniciIcinBosListe() {
+        repo.save(Account.open(IBAN_A, aras, TRY));
+        assertEquals(List.of(), repo.findByOwner(elif.getId()));
+    }
+
+    @Test
+    void findByOwnerNullIcinNpe() {
+        assertThrows(NullPointerException.class, () -> repo.findByOwner(null));
+    }
+
+    @Test
+    void boslukluVeKucukHarfIbanIleDeBulunurVeSilinir() {
+        Account a = repo.save(Account.open(IBAN_A, aras, TRY));
+        String typed = "tr33 0006 1005 1978 6457 8413 26";
+
+        assertSame(a, repo.findById(typed).orElseThrow());
+        assertTrue(repo.deleteById(typed));
+        assertFalse(repo.existsById(IBAN_A));
     }
 }

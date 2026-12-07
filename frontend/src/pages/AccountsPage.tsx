@@ -43,7 +43,12 @@ export function AccountsPage() {
         >
           Toplam varlıklar
         </h2>
-        <BalanceSummary summary={summary.data} loading={summary.isPending} />
+        <BalanceSummary
+          summary={summary.data}
+          loading={summary.isPending}
+          error={summary.isError ? userMessage(summary.error) : undefined}
+          onRetry={() => void summary.refetch()}
+        />
       </section>
 
       {accounts.isPending && (

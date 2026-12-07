@@ -1,5 +1,7 @@
 import { AccountListSchema, type Account, type AccountSummary } from '../../domain/account';
 import { summarize } from '../../mocks/summary';
+import { buildStatement } from '../../mocks/statement';
+import type { DateRange, Statement } from '../../domain/statement';
 import { TransactionListSchema, type Transaction } from '../../domain/transaction';
 import { seedAccounts, seedTransactions } from '../../mocks/data';
 import type { Iban } from '../../domain/iban';
@@ -47,5 +49,10 @@ export class InMemoryAccountService implements AccountService {
   async summary(signal?: AbortSignal): Promise<AccountSummary[]> {
     await delay(this.#latencyMs, signal);
     return summarize(this.#accounts);
+  }
+
+  async getStatement(iban: Iban, range: DateRange, signal?: AbortSignal): Promise<Statement> {
+    const account = await this.getByIban(iban, signal);
+    return buildStatement(account, SEED_TX, range);
   }
 }

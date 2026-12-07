@@ -1,12 +1,12 @@
 package com.securebank.core.repository;
 
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 /**
  * Bellek içi depoların ortak tabanı. Kimlik, verilen fonksiyonla varlıktan çıkarılır
@@ -17,7 +17,12 @@ import java.util.function.Function;
  */
 public abstract class InMemoryRepository<T, ID> implements Repository<T, ID> {
 
-    protected final Map<ID, T> store = new LinkedHashMap<>();
+    /**
+     * {@code private}: alt sınıf {@code store.put} ile {@link #beforeSave} kuralını (ör. aynı IBAN engeli) atlayamasın.
+     * Template method'un amacı kuralı tek noktadan zorlamak (Gün 3 denetimi). Alt sınıflar okuma için {@link #findById}
+     * ve {@link #filter} kullanır.
+     */
+    private final Map<ID, T> store = new LinkedHashMap<>();
     private final Function<? super T, ? extends ID> idOf;
 
     protected InMemoryRepository(Function<? super T, ? extends ID> idOf) {
@@ -35,9 +40,15 @@ public abstract class InMemoryRepository<T, ID> implements Repository<T, ID> {
     /** Alt sınıfın kayıttan önce kural koyabileceği kanca (ör. tekrar eden IBAN). */
     protected void beforeSave(T entity) {}
 
+    /** Sorgu anahtarını kanonik biçime çeviren kanca (ör. IBAN'da boşluk/küçük harf). Varsayılan: olduğu gibi. */
+    protected ID canonicalId(ID id) {
+        return id;
+    }
+
     @Override
     public Optional<T> findById(ID id) {
-        return Optional.ofNullable(store.get(id));
+        Objects.requireNonNull(id, "id");
+        return Optional.ofNullable(store.get(canonicalId(id)));
     }
 
     @Override
@@ -47,17 +58,12 @@ public abstract class InMemoryRepository<T, ID> implements Repository<T, ID> {
 
     @Override
     public boolean deleteById(ID id) {
-        return store.remove(id) != null;
+        Objects.requireNonNull(id, "id");
+        return store.remove(canonicalId(id)) != null;
     }
 
-    /** Alt sınıflar için: koşula uyanlar, değiştirilemez liste. */
-    protected List<T> filter(java.util.function.Predicate<? super T> predicate) {
-        List<T> result = new ArrayList<>();
-        store.values().forEach(t -> {
-            if (predicate.test(t)) {
-                result.add(t);
-            }
-        });
-        return List.copyOf(result);
+    /** Alt sınıflar için: koşula uyanlar, değiştirilemez liste. (Gün 4: Stream ile; {@code toList()} zaten değiştirilemez.) */
+    protected List<T> filter(Predicate<? super T> predicate) {
+        return store.values().stream().filter(predicate).toList();
     }
 }

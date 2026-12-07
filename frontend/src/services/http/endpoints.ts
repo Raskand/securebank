@@ -21,6 +21,7 @@ export const Endpoints = {
     summary: '/accounts/summary',
     detail: (iban: Iban) => `/accounts/${seg(iban)}`,
     transactions: (iban: Iban) => `/accounts/${seg(iban)}/transactions`,
+    statement: (iban: Iban) => `/accounts/${seg(iban)}/statement`,
   },
   transfers: {
     create: '/transfers',

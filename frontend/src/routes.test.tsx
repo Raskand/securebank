@@ -1,4 +1,4 @@
-import { act, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { AccountService } from './services/accounts/AccountService';
@@ -28,9 +28,10 @@ describe('route iskeleti', () => {
   });
 
   it('hesap detayında IBAN maskelenmiş görünür', async () => {
-    renderRoute('/accounts/TR330006100519786457841326');
+    renderRoute('/accounts/TR330006100519786457841326?from=2026-11-01&to=2026-12-31');
 
-    expect(await screen.findByText('IBAN: TR33 **** **** **** **** **** 1326')).toBeInTheDocument();
+    expect(await screen.findByText('TR33 **** **** **** **** **** 1326')).toBeInTheDocument();
+    await screen.findByRole('grid', { name: 'Hesap hareketleri' });
     expect(screen.queryByText(/0006100519786457841326/)).not.toBeInTheDocument();
   });
 
@@ -83,6 +84,7 @@ describe('route iskeleti', () => {
       getByIban: () => Promise.reject(new Error('kullanılmıyor')),
       listTransactions: () => Promise.reject(new Error('kullanılmıyor')),
       summary: () => Promise.resolve([]),
+      getStatement: () => Promise.reject(new Error('kullanılmıyor')),
     };
     const container = createTestContainer().createScope().registerValue(Tokens.accounts, failing);
 
@@ -146,13 +148,118 @@ describe('route iskeleti', () => {
 
   it('IBAN kopyalama tam IBAN’ı panoya yazar, ekranda maskeli kalır', async () => {
     const writeText = vi.fn(() => Promise.resolve());
+    const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
-    renderRoute('/accounts');
+    try {
+      renderRoute('/accounts');
 
-    await userEvent.click(await screen.findByRole('button', { name: "IBAN'ı kopyala" }));
+      await userEvent.click(await screen.findByRole('button', { name: "IBAN'ı kopyala" }));
 
-    expect(writeText).toHaveBeenCalledWith('TR330006100519786457841326');
-    expect(await screen.findByText('IBAN kopyalandı')).toBeInTheDocument();
-    expect(screen.queryByText(/0006100519786457841326/)).not.toBeInTheDocument();
+      expect(writeText).toHaveBeenCalledWith('TR330006100519786457841326');
+      expect(await screen.findByText('IBAN kopyalandı')).toBeInTheDocument();
+      expect(screen.queryByText(/0006100519786457841326/)).not.toBeInTheDocument();
+    } finally {
+      // Sahte pano sonraki testlere sızmasın (Gün 3 denetimi)
+      if (original) Object.defineProperty(navigator, 'clipboard', original);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+    }
+  });
+
+  it('toplamlar alınamazsa sessiz kalmaz: uyarı ve Tekrar dene', async () => {
+    const base = createTestContainer();
+    const real = base.resolve(Tokens.accounts);
+    let fail = true;
+    // Gerçek (in-memory) servis; sadece summary ilk çağrıda 400 döner (4xx: otomatik retry yok, test hızlı)
+    // Not: `...real` KULLANILMAZ: sınıf örneğinde metotlar prototype'tadır, spread onları kopyalamaz.
+    const flaky: AccountService = {
+      list: (signal) => real.list(signal),
+      getByIban: (iban, signal) => real.getByIban(iban, signal),
+      listTransactions: (iban, signal) => real.listTransactions(iban, signal),
+      getStatement: (iban, range, signal) => real.getStatement(iban, range, signal),
+      summary: (signal) =>
+        fail
+          ? Promise.reject(new ApiError(400, { title: 'Özet servisi geçici olarak kapalı' }))
+          : real.summary(signal),
+    };
+    renderRoute('/accounts', {
+      container: base.createScope().registerValue(Tokens.accounts, flaky),
+    });
+
+    expect(await screen.findByText(/Toplam bakiyeler alınamadı/)).toHaveTextContent(
+      'Özet servisi geçici olarak kapalı',
+    );
+    // Hesap listesi etkilenmez
+    expect(screen.getByRole('button', { name: /Hesap seç: TRY hesabı/ })).toBeInTheDocument();
+
+    fail = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Tekrar dene' }));
+    expect(
+      await screen.findByRole('list', { name: 'Para birimi bazında toplam bakiye' }),
+    ).toHaveTextContent('₺125.430,75');
+  });
+});
+
+describe('hesap detayı ve ekstre (Gün 4)', () => {
+  const TRY_DETAIL = '/accounts/TR330006100519786457841326';
+
+  it('tarih aralığındaki gelen/giden toplamlarını ve işlemleri gösterir', async () => {
+    renderRoute(`${TRY_DETAIL}?from=2026-11-01&to=2026-12-31`);
+
+    // Toplamları backend (burada MSW) hesaplar; önyüz sadece formatlar
+    expect(await screen.findByTestId('total-incoming')).toHaveTextContent('₺171.950,00');
+    expect(screen.getByTestId('total-outgoing')).toHaveTextContent('₺21.889,75');
+
+    const grid = screen.getByRole('grid', { name: 'Hesap hareketleri' });
+    expect(within(grid).getByText('Kira payı')).toBeInTheDocument();
+    // Gelen işlem işaretli ve maskeli karşı taraf
+    expect(within(grid).getAllByLabelText('Gelen ₺85.000,00')).toHaveLength(2);
+    expect(within(grid).getAllByText('TR98 **** **** **** **** **** 7890').length).toBeGreaterThan(
+      0,
+    );
+
+    const top = screen.getByRole('region', { name: 'En yüksek 5 işlem' });
+    expect(within(top).getAllByRole('listitem')).toHaveLength(5);
+  });
+
+  it('dar tarih aralığında sadece o günlerin işlemleri listelenir', async () => {
+    renderRoute(`${TRY_DETAIL}?from=2026-12-01&to=2026-12-31`);
+
+    expect(await screen.findByTestId('total-incoming')).toHaveTextContent('₺86.200,00');
+    const grid = screen.getByRole('grid', { name: 'Hesap hareketleri' });
+    expect(within(grid).queryByText('Kira payı')).not.toBeInTheDocument();
+    expect(within(grid).getByText('Hediye')).toBeInTheDocument();
+  });
+
+  it('başlangıç bitişten sonraysa hata gösterilir ve sorgu atılmaz', async () => {
+    renderRoute(`${TRY_DETAIL}?from=2026-12-10&to=2026-12-01`);
+
+    expect(await screen.findByText('Başlangıç tarihi bitişten sonra olamaz')).toBeInTheDocument();
+    expect(screen.queryByTestId('total-incoming')).not.toBeInTheDocument();
+  });
+
+  it("tarih değişince filtre URL'e yazılır", async () => {
+    const { router } = renderRoute(`${TRY_DETAIL}?from=2026-11-01&to=2026-12-31`);
+    const start = await screen.findByLabelText('Başlangıç');
+
+    act(() => {
+      // type="date" input'u userEvent ile yazmak jsdom'da güvenilir değil; change olayı yeterli
+      fireEvent.change(start, { target: { value: '2026-12-01' } });
+    });
+
+    expect(router.state.location.search).toContain('from=2026-12-01');
+    expect(await screen.findByTestId('total-incoming')).toHaveTextContent('₺86.200,00');
+  });
+
+  it('olmayan hesap için uygulama içi 404 gösterilir', async () => {
+    renderRoute('/accounts/TR000000000000000000000000');
+
+    expect(await screen.findByRole('heading', { name: 'Hesap bulunamadı' })).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'Ana menü' })).toBeInTheDocument();
+  });
+
+  it('geçersiz IBAN parametresinde istek atmadan 404 gösterilir', async () => {
+    renderRoute('/accounts/abc');
+
+    expect(await screen.findByRole('heading', { name: 'Hesap bulunamadı' })).toBeInTheDocument();
   });
 });
