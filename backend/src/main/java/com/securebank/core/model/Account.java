@@ -1,5 +1,8 @@
 package com.securebank.core.model;
 
+import com.securebank.core.exception.AccountClosedException;
+import com.securebank.core.exception.AccountFrozenException;
+import com.securebank.core.exception.InsufficientBalanceException;
 import com.securebank.core.money.Money;
 import java.util.Currency;
 import java.util.Locale;
@@ -45,14 +48,11 @@ public final class Account {
         balance = balance.add(amount); // Money immutable: yeni nesne geri atanır
     }
 
-    /**
-     * Para çeker. Bakiye yetersizse {@link IllegalStateException} ve bakiye DEĞİŞMEZ.
-     * (Gün 4'te bu genel exception'lar alan exception'larına dönüşecek.)
-     */
+    /** Para çeker. Bakiye yetersizse {@link InsufficientBalanceException} ve bakiye DEĞİŞMEZ. */
     public void withdraw(Money amount) {
         requireValid(amount);
         if (!balance.isGreaterThanOrEqual(amount)) {
-            throw new IllegalStateException("Yetersiz bakiye: " + IbanMask.mask(iban));
+            throw new InsufficientBalanceException(iban);
         }
         balance = balance.subtract(amount);
     }
@@ -77,7 +77,7 @@ public final class Account {
      */
     public void close() {
         if (status == AccountStatus.FROZEN) {
-            throw new IllegalStateException("Bloke hesap kapatılamaz: " + IbanMask.mask(iban));
+            throw new AccountFrozenException(iban);
         }
         if (balance.isPositive()) {
             throw new IllegalStateException("Bakiyesi olan hesap kapatılamaz: " + IbanMask.mask(iban));
@@ -87,7 +87,7 @@ public final class Account {
 
     private void requireNotClosed() {
         if (status == AccountStatus.CLOSED) {
-            throw new IllegalStateException("Kapalı hesap: " + IbanMask.mask(iban));
+            throw new AccountClosedException(iban);
         }
     }
 
@@ -99,8 +99,11 @@ public final class Account {
         if (!amount.hasSameCurrency(balance)) {
             throw new IllegalArgumentException("Para birimi uyuşmuyor: hesap " + getCurrency() + ", tutar " + amount.currency());
         }
-        if (!status.allowsTransactions()) {
-            throw new IllegalStateException("Hesap işleme kapalı (" + status + "): " + IbanMask.mask(iban));
+        // Gün 4: durum, alan exception'ına çevrilir (switch expression, default yok: yeni durum eklenirse derlenmez)
+        switch (status) {
+            case ACTIVE -> { }
+            case FROZEN -> throw new AccountFrozenException(iban);
+            case CLOSED -> throw new AccountClosedException(iban);
         }
     }
 

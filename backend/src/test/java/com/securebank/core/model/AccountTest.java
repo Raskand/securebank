@@ -6,6 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.securebank.core.exception.AccountClosedException;
+import com.securebank.core.exception.AccountFrozenException;
+import com.securebank.core.exception.InsufficientBalanceException;
 import com.securebank.core.money.Money;
 import java.math.BigDecimal;
 import java.util.Currency;
@@ -42,7 +45,7 @@ class AccountTest {
     @Test
     void yetersizBakiyedeCekimReddedilirVeBakiyeDegismez() {
         account.deposit(Money.of("10", TRY));
-        assertThrows(IllegalStateException.class, () -> account.withdraw(Money.of("10.01", TRY)));
+        assertThrows(InsufficientBalanceException.class, () -> account.withdraw(Money.of("10.01", TRY)));
         assertEquals(Money.of("10", TRY), account.getBalance());
     }
 
@@ -58,8 +61,8 @@ class AccountTest {
         account.deposit(Money.of("10", TRY));
         account.freeze();
         assertEquals(AccountStatus.FROZEN, account.getStatus());
-        assertThrows(IllegalStateException.class, () -> account.withdraw(Money.of("1", TRY)));
-        assertThrows(IllegalStateException.class, () -> account.deposit(Money.of("1", TRY)));
+        assertThrows(AccountFrozenException.class, () -> account.withdraw(Money.of("1", TRY)));
+        assertThrows(AccountFrozenException.class, () -> account.deposit(Money.of("1", TRY)));
         assertFalse(account.canWithdraw(Money.of("1", TRY)));
     }
 
@@ -69,13 +72,14 @@ class AccountTest {
         assertThrows(IllegalStateException.class, account::close);
         account.withdraw(Money.of("1", TRY));
         account.close();
-        assertThrows(IllegalStateException.class, account::activate);
+        assertThrows(AccountClosedException.class, account::activate);
+        assertThrows(AccountClosedException.class, () -> account.deposit(Money.of("1", TRY)));
     }
 
     @Test
     void blokeHesapKapatilamaz() {
         account.freeze();
-        assertThrows(IllegalStateException.class, account::close);
+        assertThrows(AccountFrozenException.class, account::close);
         assertEquals(AccountStatus.FROZEN, account.getStatus());
     }
 
@@ -107,7 +111,8 @@ class AccountTest {
 
     @Test
     void hataMesajiVeToStringTamIbanIcermez() {
-        IllegalStateException e = assertThrows(IllegalStateException.class, () -> account.withdraw(Money.of("1", TRY)));
+        InsufficientBalanceException e =
+                assertThrows(InsufficientBalanceException.class, () -> account.withdraw(Money.of("1", TRY)));
         assertFalse(e.getMessage().contains("0006100519786457841326"));
         assertTrue(e.getMessage().contains("TR33****1326"));
         assertFalse(account.toString().contains("0006100519786457841326"));

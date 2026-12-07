@@ -1,12 +1,12 @@
 package com.securebank.core.repository;
 
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 /**
  * Bellek içi depoların ortak tabanı. Kimlik, verilen fonksiyonla varlıktan çıkarılır
@@ -50,14 +50,8 @@ public abstract class InMemoryRepository<T, ID> implements Repository<T, ID> {
         return store.remove(id) != null;
     }
 
-    /** Alt sınıflar için: koşula uyanlar, değiştirilemez liste. */
-    protected List<T> filter(java.util.function.Predicate<? super T> predicate) {
-        List<T> result = new ArrayList<>();
-        store.values().forEach(t -> {
-            if (predicate.test(t)) {
-                result.add(t);
-            }
-        });
-        return List.copyOf(result);
+    /** Alt sınıflar için: koşula uyanlar, değiştirilemez liste. (Gün 4: Stream ile; {@code toList()} zaten değiştirilemez.) */
+    protected List<T> filter(Predicate<? super T> predicate) {
+        return store.values().stream().filter(predicate).toList();
     }
 }

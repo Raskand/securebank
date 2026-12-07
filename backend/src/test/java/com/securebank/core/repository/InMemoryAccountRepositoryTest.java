@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.securebank.core.exception.DuplicateAccountException;
 import com.securebank.core.model.Account;
 import com.securebank.core.model.Role;
 import com.securebank.core.model.User;
@@ -49,7 +50,7 @@ class InMemoryAccountRepositoryTest {
         Account first = repo.save(Account.open(IBAN_A, aras, TRY));
         Account impostor = Account.open(IBAN_A, elif, TRY);
 
-        assertThrows(IllegalStateException.class, () -> repo.save(impostor));
+        assertThrows(DuplicateAccountException.class, () -> repo.save(impostor));
         assertSame(first, repo.findById(IBAN_A).orElseThrow());
         assertEquals(1, repo.findAll().size());
     }
