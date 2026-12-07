@@ -1,7 +1,8 @@
 import { useSearchParams } from 'react-router';
-import type { DateRange } from '../../domain/statement';
+import { IsoDateSchema, type DateRange } from '../../domain/statement';
 
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+/** Takvimde var olan tarih mi? (Regex `2026-02-31`'i geçirirdi; z.iso.date() geçirmez, backend LocalDate.parse ile aynı.) */
+const isIsoDate = (value: string) => IsoDateSchema.safeParse(value).success;
 
 /** YYYY-MM-DD, Türkiye saatine göre bugün. */
 function todayInIstanbul(): string {
@@ -26,8 +27,8 @@ export function useDateRange() {
   const range: DateRange = { from, to };
 
   const error =
-    !ISO_DATE.test(from) || !ISO_DATE.test(to)
-      ? 'Tarih biçimi YYYY-MM-DD olmalı'
+    !isIsoDate(from) || !isIsoDate(to)
+      ? 'Geçerli bir tarih gir (YYYY-MM-DD)'
       : from > to
         ? 'Başlangıç tarihi bitişten sonra olamaz'
         : null;

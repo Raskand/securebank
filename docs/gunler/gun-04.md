@@ -131,3 +131,17 @@ artık **lazy**; ilk test DataGrid chunk'ını yüklüyor ve yavaş CI makinesin
 
 ## 6. Denetim
 PR merge edildikten sonra "SecureBank geçmiş gün denetimi (PR bazlı)" görevi çalıştırılır; sonuç Jira JOB-5'te ve bu belgenin sonunda.
+
+### 6.1 İlk denetim (PR #21, `29ea792`): 🔧 Düzeltme gerekli · 8/10
+Kriterlerin hepsi ✅. Karar tek bir para/tutarlılık bulgusu yüzünden 🔧. Düzeltme PR'ı: `gun-04/JOB-5-fix`.
+
+| Bulgu | Ne yapıldı | Neden |
+|---|---|---|
+| **(Para)** Ekstre toplamları ve top 5 işlem durumuna bakmıyor: FAILED transfer "Giden"e giriyordu | `StatementService`: `posted = inRange.filter(COMPLETED)`; toplamlar ve top 5 `posted`'dan, liste `inRange` (hepsi, durumuyla). Mock `buildStatement` aynı kural. Testler: backend `failedVePendingIslemler…`, mock `statement.test.ts` | Müşteri hesabından çıkmamış parayı çıkmış sanmasın. Mock ile backend aynı sonucu vermeli |
+| **(Bug, önyüz)** Geçersiz aralığa geçince `keepPreviousData` önceki aralığın rakamlarını gösteriyordu | Aralık hatasında toplamlar ve grid satırları gösterilmez; yeni aralık yüklenirken toplamlar soluk + `aria-busy`. Test: geçerli → geçersiz aralık, `total-incoming` kayboluyor | Kırmızı tarih alanının altında başka bir aralığın rakamları yanıltıcı |
+| **(Test)** `makineIcinSabitKod` 5 koddan 3'ünü doğruluyordu | `ACCOUNT_CLOSED`, `DUPLICATE_ACCOUNT` eklendi | Kodlar önyüzle sözleşme (Gün 9 `ProblemDetail.code`) |
+| Öneri: `AccountNotFoundException` ham girdiyi maskeliyor | `Account.canonicalIban(iban)` ile maskeleniyor + test | Log'larda tutarlı maske |
+| Öneri: regex `2026-02-31`'i geçiriyor | `useDateRange` artık `IsoDateSchema` (`z.iso.date()`) + test | Backend `LocalDate.parse` ile aynı kural |
+| Öneri: DataGrid `columns` her render'da yeni | `useMemo(…, [iban])` | MUI X önerisi |
+
+Testler: backend 59, önyüz 88.
