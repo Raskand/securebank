@@ -42,13 +42,20 @@ export function refreshOn401Interceptor(options: {
   /** Tembel (lazy) çağrı: container'da AuthService ↔ HttpClient döngüsünü kırar. */
   refresh: () => Promise<boolean>;
   events: AppEventBus;
+  /** Yeni bir token yazılınca (login, refresh) "oturum düştü" bayrağı sıfırlanır. */
+  tokens?: TokenStore | undefined;
 }): HttpInterceptor {
   let inFlight: Promise<boolean> | null = null;
   /**
    * Oturum düştü olayı bir "patlamada" TEK kez yayınlanır. Aynı anda 5 istek 401 alıp refresh de başarısız olursa
-   * 5 kez değil 1 kez login'e yönlendirilir ve tek bildirim gösterilir. Başarılı bir refresh bayrağı sıfırlar.
+   * 5 kez değil 1 kez login'e yönlendirilir ve tek bildirim gösterilir.
+   * Bayrak YENİ BİR OTURUMDA sıfırlanır: token store'a token yazılınca (login ya da başarılı refresh). Gün 1 denetimi:
+   * önceden sadece başarılı refresh sıfırlıyordu; login → tekrar oturum düşmesi durumunda olay hiç yayınlanmıyordu.
    */
   let expiredAnnounced = false;
+  options.tokens?.subscribe(() => {
+    if (options.tokens?.get()) expiredAnnounced = false;
+  });
 
   const announceExpired = (reason: AppEventMap['session:expired']['reason']) => {
     if (expiredAnnounced) return;

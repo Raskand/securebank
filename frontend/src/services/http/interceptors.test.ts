@@ -104,6 +104,28 @@ describe('refreshOn401Interceptor', () => {
     expect(expired).toHaveBeenCalledWith({ reason: 'refresh-failed' });
   });
 
+  it('oturum düştü → tekrar login → yine düştü: olay İKİNCİ kez de yayınlanır', async () => {
+    const tokens = new InMemoryTokenStore();
+    const events = new EventBus<AppEventMap>();
+    const expired = vi.fn();
+    events.on('session:expired', expired);
+    const http = new FetchHttpClient({
+      baseUrl: '/api',
+      fetchFn: () => Promise.resolve(json({}, 401)),
+      interceptors: [
+        authHeaderInterceptor(tokens),
+        refreshOn401Interceptor({ refresh: () => Promise.resolve(false), events, tokens }),
+      ],
+    });
+
+    await http.request('GET', '/accounts', { schema: Ok }).catch(() => undefined);
+    expect(expired).toHaveBeenCalledTimes(1);
+
+    tokens.set('yeni-oturum-tokeni'); // kullanıcı tekrar giriş yaptı
+    await http.request('GET', '/accounts', { schema: Ok }).catch(() => undefined);
+    expect(expired).toHaveBeenCalledTimes(2);
+  });
+
   it('refresh başarılı ama tekrar yine 401 ise session:expired yayınlar', async () => {
     const tokens = new InMemoryTokenStore();
     const events = new EventBus<AppEventMap>();

@@ -1,5 +1,14 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup } from '@testing-library/react';
-import { afterEach } from 'vitest';
+import { afterAll, afterEach, beforeAll } from 'vitest';
+import { resetDb } from '../mocks/db';
+import { server } from '../mocks/node';
 
-afterEach(() => cleanup());
+// Handler'sız bir istek testi sessizce geçirmesin: 'error' ile test patlar.
+beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
+afterEach(() => {
+  cleanup();
+  server.resetHandlers(); // testte server.use ile eklenen stub'lar temizlenir
+  resetDb(); // sahte veritabanı başa döner
+});
+afterAll(() => server.close());

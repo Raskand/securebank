@@ -1,0 +1,31 @@
+import { AccountListSchema, type Account } from '../domain/account';
+import { TransactionListSchema, type Transaction } from '../domain/transaction';
+import type { Transfer } from '../domain/transfer';
+import { seedAccounts, seedTransactions } from './data';
+
+/**
+ * Sahte backend'in bellek içi "veritabanı". Seed şemalardan geçirilir: sahte veri sözleşmeye uymazsa
+ * uygulama açılışta patlar. `reset()` testler arasında temiz başlangıç için.
+ */
+interface Db {
+  accounts: Account[];
+  transactions: Transaction[];
+  transfers: Map<string, Transfer>;
+  /** Idempotency-Key → ilk isteğin yanıtı (status + gövde) */
+  idempotency: Map<string, { status: number; body: unknown }>;
+}
+
+function fresh(): Db {
+  return {
+    accounts: AccountListSchema.parse(seedAccounts),
+    transactions: TransactionListSchema.parse(seedTransactions),
+    transfers: new Map(),
+    idempotency: new Map(),
+  };
+}
+
+export const db: Db = fresh();
+
+export function resetDb(): void {
+  Object.assign(db, fresh());
+}

@@ -145,3 +145,15 @@ tutar kuralının `Account`'tan `Money`'ye taşınması da Gün 2'de.
 
 Denetimdeki mentor notu: bu kod Claude tarafından yazıldı. **`Account`'u boş bir dosyaya kendi elinle yazıp testleri yeşile çek**;
 özellikle `stripTrailingZeros().scale()` mantığını anlatabilecek hale gel.
+
+### 8.3 PR #17 (fix) denetimi (00:59): ✅ Merge'e hazır · 9/10
+00:51'deki dört madde kapandı; sabit `SCALE` gerekçesi "makul" bulundu. Yeni tek bulgu: `expiredAnnounced` bayrağı tekrar login'de
+sıfırlanmıyordu (oturum düştü → login → yine düştü → olay yayınlanmaz, kullanıcı login'e gönderilmez). Denetimin önerisiyle iki madde
+**Gün 2 PR'ında** kapatıldı:
+
+| Madde | Gün 2'de |
+|---|---|
+| Sabit `SCALE` | `Money.scaleOf(currency)` = `getDefaultFractionDigits()` (JPY 0, KWD 3) + test |
+| `expiredAnnounced` login'de sıfırlanmıyor | Interceptor token store'a abone; yeni token yazılınca (login/refresh) bayrak sıfırlanır + "ikinci kez de yayınlanır" testi |
+
+Öneriler: `record Iban` value object'i (maskeleme `toString`'de, normalizasyon compact constructor'da) Gün 3'te değerlendirilecek.

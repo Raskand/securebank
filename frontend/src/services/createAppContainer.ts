@@ -22,7 +22,8 @@ import { InMemoryTransferService } from './transfers/InMemoryTransferService';
  * Composition root: hangi arayüze hangi gerçekleştirmenin bağlanacağına karar verilen TEK yer.
  * (Spring'deki @Configuration + @Bean sınıfının önyüz karşılığı.)
  *
- * - mock: backend yokken sahte servisler (Gün 1–8)
+ * - msw : gerçek HTTP katmanı; istekleri Service Worker'daki sahte backend yanıtlar (varsayılan, Gün 2+)
+ * - mock: HTTP yok, InMemory servisler (hızlı birim testleri)
  * - http: gerçek Spring Boot backend'i (Gün 9+), API_MODE=http
  */
 export function createAppContainer(config: AppConfig): ServiceContainer {
@@ -32,6 +33,8 @@ export function createAppContainer(config: AppConfig): ServiceContainer {
     .register(Tokens.tokenStore, () => new InMemoryTokenStore());
 
   switch (config.apiMode) {
+    // msw ve http aynı kod yolunu kullanır: fark sadece isteği kimin yanıtladığı (Service Worker mı, Spring mi).
+    case 'msw':
     case 'http':
       return container
         .register(Tokens.http, (r) => {
@@ -46,7 +49,11 @@ export function createAppContainer(config: AppConfig): ServiceContainer {
               // AuthService de HttpClient'a bağımlı. r.resolve(Tokens.auth) burada HEMEN çağrılsaydı
               // döngü olurdu (CircularDependencyError). Tembel fonksiyon: ilk 401'de çözülür.
               // (Spring'deki @Lazy / ObjectProvider ile aynı fikir.)
-              refreshOn401Interceptor({ refresh: () => r.resolve(Tokens.auth).refresh(), events }),
+              refreshOn401Interceptor({
+                refresh: () => r.resolve(Tokens.auth).refresh(),
+                events,
+                tokens: r.resolve(Tokens.tokenStore),
+              }),
               forbiddenInterceptor(events),
               availabilityInterceptor(events),
             ],
