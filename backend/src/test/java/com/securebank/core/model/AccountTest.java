@@ -1,8 +1,10 @@
 package com.securebank.core.model;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
 import java.util.Currency;
@@ -68,11 +70,22 @@ class AccountTest {
 
     @Test
     void ibanNormalizeEdilirVeBicimKontrolEdilir() {
-        assertEquals("TR330006100519786457841326", account.getIban());
+        // küçük harf + boşluklu giriş gerçekten normalize ediliyor mu?
+        Account spaced = Account.open("tr33 0006 1005 1978 6457 8413 26", account.getOwner(), Currency.getInstance("TRY"));
+        assertEquals("TR330006100519786457841326", spaced.getIban());
         User owner = account.getOwner();
         Currency tryCur = Currency.getInstance("TRY");
         assertThrows(IllegalArgumentException.class, () -> Account.open("DE89370400440532013000", owner, tryCur));
         assertThrows(IllegalArgumentException.class, () -> Account.open("TR33", owner, tryCur));
+    }
+
+    @Test
+    void hataMesajiVeToStringTamIbanIcermez() {
+        account.deposit(new BigDecimal("1"));
+        IllegalStateException e = assertThrows(IllegalStateException.class, () -> account.withdraw(new BigDecimal("2")));
+        assertFalse(e.getMessage().contains("0006100519786457841326"));
+        assertTrue(e.getMessage().contains("TR33****1326"));
+        assertFalse(account.toString().contains("0006100519786457841326"));
     }
 
     @Test

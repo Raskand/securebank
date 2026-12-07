@@ -28,7 +28,10 @@ export class EventBus<EventMap extends object> {
 /** Uygulama genelindeki olaylar ve taşıdıkları veri. Yeni olay = buraya bir satır. */
 export type AppEventMap = {
   /** Refresh token da geçersiz: kullanıcı login'e gönderilmeli. */
-  'session:expired': { reason: 'refresh-failed' };
+  'session:expired': {
+    /** refresh-failed: refresh token da geçersiz · retry-unauthorized: yeni token ile tekrar da 401 */
+    reason: 'refresh-failed' | 'retry-unauthorized';
+  };
   /** 403: yetki yok. */
   'api:forbidden': { message: string; path: string };
   /** 503 alındı (true) ya da servis yeniden yanıt verdi (false). */

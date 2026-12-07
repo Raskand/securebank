@@ -88,6 +88,22 @@ describe('refreshOn401Interceptor', () => {
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 
+  it('aynı anda 3 istek 401 alıp refresh de başarısız olursa session:expired TAM 1 kez yayınlanır', async () => {
+    const { http, events, refresh } = setup({ refreshResult: false });
+    const expired = vi.fn();
+    events.on('session:expired', expired);
+
+    await Promise.allSettled([
+      http.request('GET', '/a', { schema: Ok }),
+      http.request('GET', '/b', { schema: Ok }),
+      http.request('GET', '/c', { schema: Ok }),
+    ]);
+
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(expired).toHaveBeenCalledTimes(1);
+    expect(expired).toHaveBeenCalledWith({ reason: 'refresh-failed' });
+  });
+
   it('refresh başarılı ama tekrar yine 401 ise session:expired yayınlar', async () => {
     const tokens = new InMemoryTokenStore();
     const events = new EventBus<AppEventMap>();
@@ -104,6 +120,7 @@ describe('refreshOn401Interceptor', () => {
 
     await expect(http.request('GET', '/accounts', { schema: Ok })).rejects.toBeInstanceOf(ApiError);
     expect(expired).toHaveBeenCalledTimes(1);
+    expect(expired).toHaveBeenCalledWith({ reason: 'retry-unauthorized' });
   });
 });
 

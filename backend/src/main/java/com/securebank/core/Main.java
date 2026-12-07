@@ -1,6 +1,7 @@
 package com.securebank.core;
 
 import com.securebank.core.model.Account;
+import com.securebank.core.model.IbanMask;
 import com.securebank.core.model.Role;
 import com.securebank.core.model.Transaction;
 import com.securebank.core.model.User;
@@ -59,7 +60,7 @@ public final class Main {
             throw new IllegalArgumentException("Para birimleri farklı: " + from.getCurrency() + " → " + to.getCurrency());
         }
         if (!from.canWithdraw(amount)) {
-            throw new IllegalStateException("Yetersiz bakiye: " + from.getIban());
+            throw new IllegalStateException("Yetersiz bakiye: " + IbanMask.mask(from.getIban()));
         }
         from.withdraw(amount);
         to.deposit(amount);

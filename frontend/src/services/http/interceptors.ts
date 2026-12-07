@@ -1,5 +1,5 @@
 import type { TokenStore } from '../auth/TokenStore';
-import type { AppEventBus } from '../events/EventBus';
+import type { AppEventBus, AppEventMap } from '../events/EventBus';
 import { NO_REFRESH_PATHS } from './endpoints';
 import type { HttpInterceptor } from './HttpClient';
 
@@ -44,11 +44,26 @@ export function refreshOn401Interceptor(options: {
   events: AppEventBus;
 }): HttpInterceptor {
   let inFlight: Promise<boolean> | null = null;
+  /**
+   * Oturum düştü olayı bir "patlamada" TEK kez yayınlanır. Aynı anda 5 istek 401 alıp refresh de başarısız olursa
+   * 5 kez değil 1 kez login'e yönlendirilir ve tek bildirim gösterilir. Başarılı bir refresh bayrağı sıfırlar.
+   */
+  let expiredAnnounced = false;
+
+  const announceExpired = (reason: AppEventMap['session:expired']['reason']) => {
+    if (expiredAnnounced) return;
+    expiredAnnounced = true;
+    options.events.emit('session:expired', { reason });
+  };
 
   const refreshOnce = (): Promise<boolean> => {
     inFlight ??= options
       .refresh()
       .catch(() => false)
+      .then((ok) => {
+        if (ok) expiredAnnounced = false;
+        return ok;
+      })
       .finally(() => {
         inFlight = null;
       });
@@ -62,14 +77,13 @@ export function refreshOn401Interceptor(options: {
       if (NO_REFRESH_PATHS.has(request.path)) return 'continue'; // login/refresh/logout'un kendisi
       if (request.attempt > 0) {
         // Yeni token ile tekrar denendi ve yine 401: oturum gerçekten geçersiz.
-        // (Önceden burada olay yayınlanmıyordu; kullanıcı sayfada asılı kalıyordu.)
-        options.events.emit('session:expired', { reason: 'refresh-failed' });
+        announceExpired('retry-unauthorized');
         return 'continue';
       }
 
       const refreshed = await refreshOnce();
       if (refreshed) return 'retry';
-      options.events.emit('session:expired', { reason: 'refresh-failed' });
+      announceExpired('refresh-failed');
       return 'continue';
     },
   };
