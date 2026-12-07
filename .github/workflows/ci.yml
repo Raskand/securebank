@@ -69,5 +69,6 @@ jobs:
           npm ci
           npm run lint --if-present
           npx tsc --noEmit -p tsconfig.app.json 2>/dev/null || npx tsc --noEmit
-          npm run test --if-present -- --run
+          # Gün 6: coverage eşiği (%60, bileşenler) CI'da da zorunlu; script yoksa düz test
+          if npm run | grep -q 'test:coverage'; then npm run test:coverage; else npm run test --if-present -- --run; fi
           npm run build

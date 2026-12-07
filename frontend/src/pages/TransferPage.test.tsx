@@ -1,10 +1,14 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { TransferSchema, type Transfer } from '../domain/transfer';
+import { ApiError } from '../services/http/errors';
+import { Tokens } from '../services/tokens';
+import type { TransferService } from '../services/transfers/TransferService';
 import { IBANS } from '../mocks/data';
 import { server } from '../mocks/node';
-import { createHttpTestContainer, renderRoute } from '../test/renderRoute';
+import { createHttpTestContainer, createTestContainer, renderRoute } from '../test/renderRoute';
 
 const TRY_ACCOUNT_ID = '2f1c6c1e-3a52-4c8e-9a51-1f8d4a7c9b01';
 
@@ -20,6 +24,7 @@ server.events.on('request:start', ({ request }) => {
 });
 afterEach(() => {
   posts.length = 0;
+  vi.restoreAllMocks(); // spyOn'lar orijinal fonksiyona döner
 });
 
 function renderTransfer(path = '/transfer') {
@@ -220,5 +225,79 @@ describe('Para transferi formu (Gün 5)', () => {
 
     await waitFor(() => expect(posts.length).toBeGreaterThanOrEqual(2));
     expect(posts.at(-1)?.key).not.toBe(posts[0]?.key);
+  });
+});
+
+/**
+ * Gün 6: MOCK ve SPY. Burada ağ yok; TransferService'in kendisi sahte (Mockito'da `@Mock TransferService`).
+ */
+describe('Transfer formu: vi.fn() mock ve vi.spyOn spy', () => {
+  const completed: Transfer = TransferSchema.parse({
+    id: '0f6a1c2e-1111-4a10-8b00-000000000001',
+    fromIban: IBANS.TRY,
+    toIban: IBANS.ELIF,
+    amount: { amount: '10.00', currency: 'TRY' },
+    status: 'COMPLETED',
+    createdAt: '2026-12-08T10:00:00Z',
+  });
+
+  /** vi.fn(): hem sahte davranış (stub) hem çağrı kaydı (mock). `mock.calls` ≈ Mockito `verify` + `ArgumentCaptor`. */
+  function mockTransferService(create: TransferService['create']) {
+    const service = {
+      create: vi.fn(create),
+      getById: vi.fn(() => Promise.resolve(completed)),
+      downloadReceipt: vi.fn(),
+    } satisfies TransferService;
+    const container = createTestContainer().createScope().registerValue(Tokens.transfers, service);
+    renderRoute('/transfer', { container });
+    return service;
+  }
+
+  it('çift tıklamada create TEK kez çağrılır (vi.fn mock) ve doğru argümanları alır', async () => {
+    const service = mockTransferService(
+      () => new Promise((resolve) => setTimeout(() => resolve(completed), 100)),
+    );
+    const user = await fillForm(IBANS.ELIF, '10');
+
+    await user.dblClick(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Onayla' }),
+    );
+    await screen.findByRole('heading', { name: 'Dekont' });
+
+    expect(service.create).toHaveBeenCalledTimes(1); // Mockito: verify(service, times(1)).create(...)
+    expect(service.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        fromIban: IBANS.TRY,
+        toIban: IBANS.ELIF,
+        amount: { amount: '10.00', currency: 'TRY' },
+      }),
+      expect.stringMatching(/^[0-9a-f-]{36}$/),
+    );
+    expect(service.getById).toHaveBeenCalledWith(completed.id, expect.any(AbortSignal));
+  });
+
+  it('crypto.randomUUID spy: aynı içerikle tekrar denemede yeni anahtar ÜRETİLMEZ, gönderilen anahtar onun ürettiği', async () => {
+    // spyOn: GERÇEK randomUUID çalışır (Mockito @Spy), ama çağrılar kaydedilir
+    const uuid = vi.spyOn(crypto, 'randomUUID');
+    let attempt = 0;
+    const service = mockTransferService(() => {
+      attempt += 1;
+      return attempt === 1
+        ? Promise.reject(new ApiError(503, { title: 'Geçici hata' }))
+        : Promise.resolve(completed);
+    });
+    const user = await fillForm(IBANS.ELIF, '10');
+    const onayla = async () =>
+      user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Onayla' }));
+
+    await onayla();
+    await expectAlert('Geçici hata');
+    await user.click(screen.getByRole('button', { name: 'Devam et' }));
+    await onayla();
+    await screen.findByRole('heading', { name: 'Dekont' });
+
+    expect(uuid).toHaveBeenCalledTimes(1);
+    const generated = uuid.mock.results[0]?.value as string;
+    expect(service.create.mock.calls.map(([, key]) => key)).toEqual([generated, generated]);
   });
 });

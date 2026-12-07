@@ -44,12 +44,23 @@ const notFound = (iban: unknown) =>
  * tekrar akışı (interceptor'lar) MSW üzerinden uçtan uca sınanır. Login ekranı Gün 13'te gelene kadar uygulamada KAPALI
  * (yoksa her sayfa login'e düşerdi); testler açar. Gerçek backend'de bu iş Spring Security filtresinin.
  */
-export const mockAuth = { enforced: false };
+export const mockAuth = {
+  enforced: false,
+  /**
+   * Geçerli access token'lar (login ve refresh ekler). Önceden `Bearer ` önekli HER token kabul ediliyordu; "süresi dolmuş
+   * token" senaryosu kurulamıyordu (Gün 2 denetimi). Test `validTokens.clear()` ile tüm token'ların süresini doldurur.
+   */
+  validTokens: new Set<string>(),
+};
 
 function requireAuth(resolver: HttpResponseResolver): HttpResponseResolver {
   return (info) => {
-    if (mockAuth.enforced && !info.request.headers.get('Authorization')?.startsWith('Bearer ')) {
-      return problem(401, 'Kimlik doğrulama gerekli', { code: 'UNAUTHORIZED' });
+    if (mockAuth.enforced) {
+      const header = info.request.headers.get('Authorization') ?? '';
+      const token = header.startsWith('Bearer ') ? header.slice('Bearer '.length) : '';
+      if (!mockAuth.validTokens.has(token)) {
+        return problem(401, 'Kimlik doğrulama gerekli', { code: 'UNAUTHORIZED' });
+      }
     }
     return resolver(info);
   };
@@ -225,20 +236,20 @@ export const handlers = [
     const user = seedUsers.find((u) => u.username === username && u.password === password);
     if (!user) return problem(401, 'Kullanıcı adı veya şifre hatalı', { code: 'BAD_CREDENTIALS' });
     session = user;
+    const accessToken = `msw-token-${user.id}-${crypto.randomUUID()}`;
+    mockAuth.validTokens.add(accessToken);
     return HttpResponse.json({
-      accessToken: `msw-token-${user.id}`,
+      accessToken,
       expiresIn: 900,
       user: { id: user.id, username: user.username, role: user.role },
     });
   }),
-  http.post(`${API}/auth/refresh`, () =>
-    session
-      ? HttpResponse.json({
-          accessToken: `msw-token-${session.id}-${String(Date.now())}`,
-          expiresIn: 900,
-        })
-      : problem(401, 'Oturum yok'),
-  ),
+  http.post(`${API}/auth/refresh`, () => {
+    if (!session) return problem(401, 'Oturum yok');
+    const accessToken = `msw-token-${session.id}-${crypto.randomUUID()}`;
+    mockAuth.validTokens.add(accessToken);
+    return HttpResponse.json({ accessToken, expiresIn: 900 });
+  }),
   http.get(`${API}/auth/me`, () =>
     session
       ? HttpResponse.json({ id: session.id, username: session.username, role: session.role })
@@ -246,6 +257,7 @@ export const handlers = [
   ),
   http.post(`${API}/auth/logout`, () => {
     session = null;
+    mockAuth.validTokens.clear();
     return new HttpResponse(null, { status: 204 });
   }),
 ];

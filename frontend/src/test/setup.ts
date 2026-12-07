@@ -15,5 +15,6 @@ afterEach(() => {
   server.resetHandlers(); // testte server.use ile eklenen stub'lar temizlenir
   resetDb(); // sahte veritabanı başa döner
   mockAuth.enforced = false;
+  mockAuth.validTokens.clear();
 });
 afterAll(() => server.close());
