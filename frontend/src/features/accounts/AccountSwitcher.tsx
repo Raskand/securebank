@@ -1,7 +1,9 @@
 import Button from '@mui/material/Button';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
-import { ArrowUpRight, Check, ChevronDown, Send } from 'lucide-react';
+import { ArrowUpRight, Check, ChevronDown, Copy, Send } from 'lucide-react';
+import IconButton from '@mui/material/IconButton';
+import Tooltip from '@mui/material/Tooltip';
 import { useId, useState, type MouseEvent } from 'react';
 import { Link } from 'react-router';
 import type { Account } from '../../domain/account';
@@ -10,6 +12,7 @@ import { maskIban } from '../../lib/format';
 import { CURRENCY_LABEL } from './currency';
 import { CurrencyIcon } from './CurrencyIcon';
 import { StatusBadge } from './StatusBadge';
+import { useCopyIban } from './useCopyIban';
 
 type Props = {
   accounts: readonly Account[];
@@ -27,6 +30,7 @@ export function AccountSwitcher({ accounts, selected, onSelect }: Props) {
   const [anchor, setAnchor] = useState<{ el: HTMLElement; width: number } | null>(null);
   const open = anchor !== null;
   const menuId = useId();
+  const copyIban = useCopyIban();
 
   const toggle = (e: MouseEvent<HTMLButtonElement>) => {
     const el = e.currentTarget;
@@ -71,6 +75,19 @@ export function AccountSwitcher({ accounts, selected, onSelect }: Props) {
       </button>
 
       <div className="px-5 py-6">
+        <div className="mb-4 flex items-center gap-1 text-sm text-fg-muted">
+          <span>IBAN</span>
+          <span className="font-mono">{maskIban(selected.iban)}</span>
+          <Tooltip title="Tam IBAN'ı kopyala">
+            <IconButton
+              size="small"
+              aria-label="IBAN'ı kopyala"
+              onClick={() => void copyIban(selected.iban)}
+            >
+              <Copy size={16} aria-hidden />
+            </IconButton>
+          </Tooltip>
+        </div>
         <p className="text-sm font-medium text-fg-muted">Kullanılabilir bakiye</p>
         <p className="mt-1 text-4xl font-semibold tracking-tight text-fg tabular-nums">
           {formatMoney(selected.balance)}

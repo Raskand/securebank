@@ -24,3 +24,15 @@ export const AccountSchema = z
 export type Account = z.infer<typeof AccountSchema>;
 
 export const AccountListSchema = z.array(AccountSchema);
+
+/**
+ * Para birimi bazında toplam bakiye. Toplamı BACKEND hesaplar (BigDecimal); önyüz sadece gösterir.
+ * Farklı para birimleri asla birbirine eklenmez: her para birimi ayrı satır.
+ */
+export const AccountSummarySchema = z.object({
+  currency: CurrencySchema,
+  total: MoneySchema,
+  accountCount: z.number().int().nonnegative(),
+});
+export type AccountSummary = z.infer<typeof AccountSummarySchema>;
+export const AccountSummaryListSchema = z.array(AccountSummarySchema);

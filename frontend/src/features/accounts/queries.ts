@@ -10,6 +10,7 @@ import { Tokens } from '../../services/tokens';
 export const accountKeys = {
   all: ['accounts'] as const,
   list: () => [...accountKeys.all, 'list'] as const,
+  summary: () => [...accountKeys.all, 'summary'] as const,
   detail: (iban: Iban) => [...accountKeys.all, 'detail', iban] as const,
 };
 
@@ -19,5 +20,13 @@ export function useAccounts() {
     queryKey: accountKeys.list(),
     // signal: sayfadan çıkılırsa TanStack Query isteği iptal eder
     queryFn: ({ signal }) => accounts.list(signal),
+  });
+}
+
+export function useAccountSummary() {
+  const accounts = useService(Tokens.accounts);
+  return useQuery({
+    queryKey: accountKeys.summary(),
+    queryFn: ({ signal }) => accounts.summary(signal),
   });
 }
