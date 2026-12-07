@@ -49,7 +49,11 @@ export function createAppContainer(config: AppConfig): ServiceContainer {
               // AuthService de HttpClient'a bağımlı. r.resolve(Tokens.auth) burada HEMEN çağrılsaydı
               // döngü olurdu (CircularDependencyError). Tembel fonksiyon: ilk 401'de çözülür.
               // (Spring'deki @Lazy / ObjectProvider ile aynı fikir.)
-              refreshOn401Interceptor({ refresh: () => r.resolve(Tokens.auth).refresh(), events }),
+              refreshOn401Interceptor({
+                refresh: () => r.resolve(Tokens.auth).refresh(),
+                events,
+                tokens: r.resolve(Tokens.tokenStore),
+              }),
               forbiddenInterceptor(events),
               availabilityInterceptor(events),
             ],

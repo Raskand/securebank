@@ -140,9 +140,16 @@ Testlerde `test/setup.ts`: `server.listen({ onUnhandledFrame: 'error' })` (handl
 - `formatIban` (**yeni**): `TR33 0006 1005 1978 6457 8413 26`
 - `maskIban`: `TR33 **** **** **** **** **** 1326`
 
-### 4.5 Testler: 66 (önceki 57 + 9)
+### 4.5 Testler: 67 (önceki 57 + 10)
 `contract.test.ts` (3 enum), `handlers.test.ts` (MSW ↔ gerçek HTTP katmanı: hesaplar, işlemler sıralı, 404 ProblemDetail, `server.use` stub),
 `format.test.ts` (+2 `formatIban`).
+
+### 4.6 Gün 1 denetimlerinden bu PR'a taşınanlar
+| Madde | Çözüm |
+|---|---|
+| Sabit `SCALE = 2` (Gün 1, 00:51 ve 00:59 denetimleri) | `Money.scaleOf(currency)`; `MoneyTest.ondalikHaneParaBirimineGore` |
+| `expiredAnnounced` login'de sıfırlanmıyor (00:59) | `refreshOn401Interceptor({ ..., tokens })`: token store'a yeni token yazılınca bayrak sıfırlanır; test: "expired → login → yine expired → olay 2. kez" |
+| `Account` `final`, mesajlarda maskeli IBAN, `TransactionTest` (PR #17) | Gün 2'nin yeni `Account`/`Transaction` sürümüne de uygulandı (rebase); record `toString` override edildi |
 
 ## 5. JS/TS ↔ Java
 | Java | TS |
