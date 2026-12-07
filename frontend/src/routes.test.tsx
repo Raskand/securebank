@@ -77,6 +77,7 @@ describe('route iskeleti', () => {
       list: () =>
         Promise.reject(new ApiError(503, { title: 'Hesap servisi geçici olarak kapalı' })),
       getByIban: () => Promise.reject(new Error('kullanılmıyor')),
+      listTransactions: () => Promise.reject(new Error('kullanılmıyor')),
     };
     const container = createTestContainer().createScope().registerValue(Tokens.accounts, failing);
 

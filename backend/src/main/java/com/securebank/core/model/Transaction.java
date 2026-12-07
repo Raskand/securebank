@@ -1,59 +1,38 @@
 package com.securebank.core.model;
 
-import java.math.BigDecimal;
+import com.securebank.core.money.Money;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Gerçekleşmiş bir para hareketi. Değişmez (immutable): muhasebe kaydı sonradan değiştirilemez,
- * düzeltme gerekirse ters kayıt atılır.
- *
- * <p>Zaman {@link Instant} (UTC) olarak tutulur; saat dilimi sadece gösterimde uygulanır.
+ * Para hareketi. Gün 2: değişmez veri taşıyıcısı olduğu için {@code record}'a dönüştü
+ * (Gün 1'deki final class + getter'ların yaptığı işin kısa ve hatasız hâli).
+ * Accessor'lar {@code getAmount()} değil {@code amount()}.
  */
-public final class Transaction {
+public record Transaction(
+        UUID id, String fromIban, String toIban, Money amount, TransactionStatus status, Instant createdAt) {
 
-    private final UUID id;
-    private final String fromIban;
-    private final String toIban;
-    private final BigDecimal amount;
-    private final Instant createdAt;
-
-    public Transaction(UUID id, String fromIban, String toIban, BigDecimal amount, Instant createdAt) {
-        this.id = Objects.requireNonNull(id, "id");
-        this.fromIban = Objects.requireNonNull(fromIban, "fromIban");
-        this.toIban = Objects.requireNonNull(toIban, "toIban");
-        this.amount = Account.requireValidAmount(amount);
-        this.createdAt = Objects.requireNonNull(createdAt, "createdAt");
+    public Transaction {
+        Objects.requireNonNull(id, "id");
+        Objects.requireNonNull(fromIban, "fromIban");
+        Objects.requireNonNull(toIban, "toIban");
+        Objects.requireNonNull(amount, "amount");
+        Objects.requireNonNull(status, "status");
+        Objects.requireNonNull(createdAt, "createdAt");
+        if (!amount.isPositive()) {
+            throw new IllegalArgumentException("İşlem tutarı pozitif olmalı: " + amount);
+        }
     }
 
-    public static Transaction of(String fromIban, String toIban, BigDecimal amount) {
-        return new Transaction(UUID.randomUUID(), fromIban, toIban, amount, Instant.now());
-    }
-
-    public UUID getId() {
-        return id;
-    }
-
-    public String getFromIban() {
-        return fromIban;
-    }
-
-    public String getToIban() {
-        return toIban;
-    }
-
-    public BigDecimal getAmount() {
-        return amount;
-    }
-
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
-
+    /** Record'un otomatik toString'i tam IBAN yazardı; log'lara maskeli hâli gitsin. */
     @Override
     public String toString() {
-        return "Transaction{id=" + id + ", " + IbanMask.mask(fromIban) + " -> " + IbanMask.mask(toIban) + ", amount=" + amount
-                + ", createdAt=" + createdAt + "}";
+        return "Transaction{id=" + id + ", " + IbanMask.mask(fromIban) + " -> " + IbanMask.mask(toIban)
+                + ", amount=" + amount + ", status=" + status + ", createdAt=" + createdAt + "}";
+    }
+
+    public static Transaction completed(String fromIban, String toIban, Money amount) {
+        return new Transaction(UUID.randomUUID(), fromIban, toIban, amount, TransactionStatus.COMPLETED, Instant.now());
     }
 }

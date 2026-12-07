@@ -2,7 +2,27 @@
 
 React 19 + TypeScript (strict) + Vite 8 + MUI 9 + Tailwind 4 + React Router 8 + TanStack Query 5 + zod 4.
 
-Varsayılan olarak **sahte servislerle** çalışır (backend gerekmez). Gerçek backend için `.env.local`'a `VITE_API_MODE=http` yaz (bkz. `.env.example`).
+## API modları (`VITE_API_MODE`)
+
+| Mod                    | Ne olur                                                                                                                                                            | Ne zaman                           |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------- |
+| `msw` (**varsayılan**) | Gerçek HTTP katmanı (FetchHttpClient, interceptor'lar, zod) çalışır; istekleri tarayıcıdaki Service Worker'da koşan **sahte backend** (MSW, `src/mocks/`) yanıtlar | Gün 2–8, backend yokken geliştirme |
+| `mock`                 | HTTP hiç yok; `InMemory*` servisler                                                                                                                                | Hızlı birim testleri               |
+| `http`                 | Gerçek Spring Boot backend'i (`/api` → `localhost:8080` proxy)                                                                                                     | Gün 9+                             |
+
+Sahte backend'in verisi `src/mocks/data.ts`'te (MSW ve InMemory servisler aynı seed'i kullanır). Testlerde aynı handler'lar
+`msw/node` ile çalışır; bir testte tek bir yanıtı değiştirmek için `server.use(...)`.
+
+## Para: önyüzde `number` ile aritmetik YOK
+
+Tutarlar backend'den **string** gelir (`"125430.75"`, Java'da `BigDecimal`) ve öyle kalır:
+
+- `number` IEEE-754 ikili kayan noktadır: `0.1 + 0.2 === 0.30000000000000004`. Java'daki `double` ile aynı sorun.
+- `Number.MAX_SAFE_INTEGER` (2^53−1) üstündeki tutarlar sessizce yuvarlanır; string'de bu risk yok (test: `money.test.ts`).
+- Gösterim `formatMoney` → `Intl.NumberFormat('tr-TR', { style: 'currency' })`'a string'i **doğrudan** verir (ES2023, hassasiyet kaybı yok).
+- Toplam, bakiye düşme gibi hesapları **backend** yapar; önyüz sadece gösterir. (Sahte backend'deki `mocks/decimal.ts` kuruş cinsinden
+  `BigInt` kullanır; o kod "sunucuyu" taklit ediyor, bileşenler onu kullanmaz.)
+- `DecimalString` branded tipi: doğrulanmamış bir string ya da number tutar alanına derleme zamanında konamaz.
 
 ## Komutlar
 

@@ -10,11 +10,11 @@
   <version>0.1.0-SNAPSHOT</version>
   <packaging>jar</packaging>
   <name>SecureBank Core</name>
-  <description>SecureBank çekirdek alan modeli (Gün 1: düz Java, framework yok)</description>
+  <description>SecureBank çekirdek alan modeli (Gün 1–7: düz Java, framework yok)</description>
 
   <properties>
-    <!-- release: hem kaynak sürümü hem de kullanılabilecek JDK API'leri 17 ile sınırlanır -->
-    <maven.compiler.release>17</maven.compiler.release>
+    <!-- Gün 2: 17 → 21 (LTS). Switch pattern matching ve record pattern 21'de kalıcı (JEP 440/441); 17'de sadece preview -->
+    <maven.compiler.release>21</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <junit.version>5.13.4</junit.version>
   </properties>

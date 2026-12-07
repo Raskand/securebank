@@ -1,6 +1,6 @@
 package com.securebank.core.model;
 
-import java.math.BigDecimal;
+import com.securebank.core.money.Money;
 import java.util.Currency;
 import java.util.Locale;
 import java.util.Objects;
@@ -9,73 +9,93 @@ import java.util.UUID;
 /**
  * Banka hesabı.
  *
- * <p>Neden {@link BigDecimal}? {@code double} ikili (binary) kayan nokta sayısıdır;
- * 0.1 gibi ondalık değerleri tam tutamaz ({@code 0.1 + 0.2 = 0.30000000000000004}).
- * Para için her kuruş önemli olduğundan ondalık tabanlı ve tam hassasiyetli {@code BigDecimal} kullanılır.
+ * <p>Gün 2: bakiye artık {@link Money} (tutar + para birimi), durum {@link AccountStatus}.
+ * Kapsülleme: bakiye ve durum sadece metotlarla, kurallar kontrol edilerek değişir. Negatif bakiye mümkün değildir
+ * (Money negatif değeri zaten kabul etmez; {@link #withdraw} ayrıca açıkça kontrol eder).
  *
- * <p>Kapsülleme: {@code balance} dışarıdan doğrudan değiştirilemez; sadece {@link #deposit} ve
- * {@link #withdraw} üzerinden, kurallar kontrol edilerek değişir. Negatif bakiye mümkün değildir.
+ * <p><b>equals/hashCode sadece IBAN üzerinden.</b> Hesabın kimliği IBAN'dır; bakiye ve durum değişse de aynı hesaptır.
+ * Değişen alanlar (bakiye) hashCode'a girseydi, HashSet/HashMap'e konduktan sonra bakiye değişince nesne
+ * "kaybolurdu" (yanlış bucket'ta kalırdı).
  *
- * <p>{@code final}: alt sınıf {@code withdraw}'ı override edip bakiye kontrolünü atlayamaz ("negatif bakiye olmaz"
- * değişmezini kimse kıramaz). Effective Java: ya kalıtım için tasarla ve belgele, ya da yasakla.
+ * <p>{@code final}: alt sınıf {@code withdraw}'ı override edip bakiye kontrolünü atlayamaz (Gün 1 denetimi).
+ * Log ve mesajlarda IBAN maskelenir ({@link IbanMask}).
  */
 public final class Account {
-
-    /** Bakiye ve tutarlar kuruş hassasiyetinde: en fazla 2 ondalık hane. */
-    public static final int SCALE = 2;
 
     private final UUID id;
     private final String iban;
     private final User owner;
-    private final Currency currency;
-    private BigDecimal balance;
+    private Money balance;
+    private AccountStatus status;
 
     public Account(UUID id, String iban, User owner, Currency currency) {
         this.id = Objects.requireNonNull(id, "id");
         this.iban = normalizeIban(iban);
         this.owner = Objects.requireNonNull(owner, "owner");
-        this.currency = Objects.requireNonNull(currency, "currency");
-        this.balance = BigDecimal.ZERO.setScale(SCALE);
+        this.balance = Money.zero(Objects.requireNonNull(currency, "currency"));
+        this.status = AccountStatus.ACTIVE;
     }
 
     public static Account open(String iban, User owner, Currency currency) {
         return new Account(UUID.randomUUID(), iban, owner, currency);
     }
 
-    /** Hesaba para yatırır. Tutar pozitif ve en fazla 2 ondalıklı olmalı. */
-    public void deposit(BigDecimal amount) {
-        BigDecimal valid = requireValidAmount(amount);
-        balance = balance.add(valid); // BigDecimal immutable: sonuç geri atanmalı
+    public void deposit(Money amount) {
+        requireValid(amount);
+        balance = balance.add(amount); // Money immutable: yeni nesne geri atanır
     }
 
     /**
-     * Hesaptan para çeker. Bakiye yetersizse {@link IllegalStateException} fırlatır ve
-     * bakiye DEĞİŞMEZ (önce kontrol, sonra değişiklik).
+     * Para çeker. Bakiye yetersizse {@link IllegalStateException} ve bakiye DEĞİŞMEZ.
+     * (Gün 4'te bu genel exception'lar alan exception'larına dönüşecek.)
      */
-    public void withdraw(BigDecimal amount) {
-        BigDecimal valid = requireValidAmount(amount);
-        // equals değil compareTo: new BigDecimal("2.0").equals(new BigDecimal("2.00")) == false (scale farklı)
-        if (balance.compareTo(valid) < 0) {
+    public void withdraw(Money amount) {
+        requireValid(amount);
+        if (!balance.isGreaterThanOrEqual(amount)) {
             throw new IllegalStateException("Yetersiz bakiye: " + IbanMask.mask(iban));
         }
-        balance = balance.subtract(valid);
+        balance = balance.subtract(amount);
     }
 
-    /** Çekilebilir mi? Transfer öncesi her iki tarafı değiştirmeden kontrol etmek için. */
-    public boolean canWithdraw(BigDecimal amount) {
-        return balance.compareTo(requireValidAmount(amount)) >= 0;
+    public boolean canWithdraw(Money amount) {
+        return status.allowsTransactions() && amount.hasSameCurrency(balance) && balance.isGreaterThanOrEqual(amount);
     }
 
-    static BigDecimal requireValidAmount(BigDecimal amount) {
+    public void freeze() {
+        requireNotClosed();
+        status = AccountStatus.FROZEN;
+    }
+
+    public void activate() {
+        requireNotClosed();
+        status = AccountStatus.ACTIVE;
+    }
+
+    /** Kapatma geri alınamaz; bakiye sıfır olmalı. */
+    public void close() {
+        if (balance.isPositive()) {
+            throw new IllegalStateException("Bakiyesi olan hesap kapatılamaz: " + IbanMask.mask(iban));
+        }
+        status = AccountStatus.CLOSED;
+    }
+
+    private void requireNotClosed() {
+        if (status == AccountStatus.CLOSED) {
+            throw new IllegalStateException("Kapalı hesap: " + IbanMask.mask(iban));
+        }
+    }
+
+    private void requireValid(Money amount) {
         Objects.requireNonNull(amount, "amount");
-        if (amount.signum() <= 0) {
+        if (!amount.isPositive()) {
             throw new IllegalArgumentException("Tutar pozitif olmalı: " + amount);
         }
-        // 10.50 ve 10.5 aynı tutar; 10.505 ise kuruştan küçük olduğu için reddedilir
-        if (amount.stripTrailingZeros().scale() > SCALE) {
-            throw new IllegalArgumentException("Tutar en fazla " + SCALE + " ondalık olabilir: " + amount);
+        if (!amount.hasSameCurrency(balance)) {
+            throw new IllegalArgumentException("Para birimi uyuşmuyor: hesap " + getCurrency() + ", tutar " + amount.currency());
         }
-        return amount.setScale(SCALE);
+        if (!status.allowsTransactions()) {
+            throw new IllegalStateException("Hesap işleme kapalı (" + status + "): " + IbanMask.mask(iban));
+        }
     }
 
     /** Boşlukları siler, büyük harfe çevirir (Locale.ROOT: Türkçe 'i' → 'İ' tuzağına düşmemek için). */
@@ -103,16 +123,33 @@ public final class Account {
     }
 
     public Currency getCurrency() {
-        return currency;
+        return balance.currency();
     }
 
-    /** BigDecimal immutable olduğu için referansı dışarı vermek güvenli: kimse içini değiştiremez. */
-    public BigDecimal getBalance() {
+    public Money getBalance() {
         return balance;
+    }
+
+    public AccountStatus getStatus() {
+        return status;
+    }
+
+    /** Kimlik = IBAN. {@code instanceof} pattern (Java 16): cast satırı gerekmez. */
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) {
+            return true;
+        }
+        return o instanceof Account other && iban.equals(other.iban);
+    }
+
+    @Override
+    public int hashCode() {
+        return iban.hashCode();
     }
 
     @Override
     public String toString() {
-        return "Account{iban=" + IbanMask.mask(iban) + ", currency=" + currency + ", balance=" + balance + "}";
+        return "Account{iban=" + IbanMask.mask(iban) + ", balance=" + balance + ", status=" + status + "}";
     }
 }

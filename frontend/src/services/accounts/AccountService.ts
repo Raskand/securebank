@@ -1,5 +1,6 @@
 import { AccountListSchema, AccountSchema, type Account } from '../../domain/account';
 import type { Iban } from '../../domain/iban';
+import { TransactionListSchema, type Transaction } from '../../domain/transaction';
 import { Endpoints } from '../http/endpoints';
 import type { HttpClient } from '../http/HttpClient';
 
@@ -7,6 +8,8 @@ import type { HttpClient } from '../http/HttpClient';
 export interface AccountService {
   list(signal?: AbortSignal): Promise<Account[]>;
   getByIban(iban: Iban, signal?: AbortSignal): Promise<Account>;
+  /** Hesabın işlemleri, en yeniden eskiye. */
+  listTransactions(iban: Iban, signal?: AbortSignal): Promise<Transaction[]>;
 }
 
 export class HttpAccountService implements AccountService {
@@ -26,6 +29,13 @@ export class HttpAccountService implements AccountService {
   getByIban(iban: Iban, signal?: AbortSignal): Promise<Account> {
     return this.#http.request('GET', Endpoints.accounts.detail(iban), {
       schema: AccountSchema,
+      signal,
+    });
+  }
+
+  listTransactions(iban: Iban, signal?: AbortSignal): Promise<Transaction[]> {
+    return this.#http.request('GET', Endpoints.accounts.transactions(iban), {
+      schema: TransactionListSchema,
       signal,
     });
   }

@@ -4,7 +4,7 @@ import { loadConfig } from './env';
 describe('loadConfig', () => {
   it('hiçbir şey verilmezse güvenli varsayılanlar', () => {
     expect(loadConfig({}, undefined)).toEqual({
-      apiMode: 'mock',
+      apiMode: 'msw',
       apiBaseUrl: '/api',
       mockLatencyMs: 300,
       requestTimeoutMs: 15000,

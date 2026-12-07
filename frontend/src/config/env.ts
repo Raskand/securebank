@@ -12,7 +12,12 @@ import { z } from 'zod';
  * Ortam değişkenleri de dışarıdan gelen veri: zod ile doğrulanır, yanlış değer açılışta patlar.
  */
 const ConfigSchema = z.object({
-  API_MODE: z.enum(['mock', 'http']).default('mock'),
+  /**
+   * - msw  (varsayılan, geliştirme): gerçek HTTP katmanı + Service Worker'daki sahte backend
+   * - mock : HTTP hiç yok, InMemory servisler (birim testleri)
+   * - http : gerçek Spring Boot backend'i (Gün 9+)
+   */
+  API_MODE: z.enum(['msw', 'mock', 'http']).default('msw'),
   API_BASE_URL: z.string().min(1).default('/api'),
   MOCK_LATENCY_MS: z.coerce.number().int().min(0).default(300),
   REQUEST_TIMEOUT_MS: z.coerce.number().int().positive().default(15_000),

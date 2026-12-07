@@ -11,3 +11,9 @@ export function maskIban(iban: string): string {
     ' ',
   );
 }
+
+/** IBAN'ı okunur biçimde yazar: 4'lü gruplar. "TR330006100519786457841326" → "TR33 0006 1005 1978 6457 8413 26" */
+export function formatIban(iban: string): string {
+  const clean = iban.replace(/\s+/g, '').toUpperCase();
+  return clean.replace(/(.{4})(?=.)/g, '$1 ');
+}
