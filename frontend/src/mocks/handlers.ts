@@ -7,6 +7,7 @@ import type { ProblemDetail } from '../services/http/errors';
 import { seedUsers } from './data';
 import { maskIban } from '../lib/format';
 import { db } from './db';
+import { summarize } from './summary';
 import { fromCents, toCents } from './decimal';
 
 /**
@@ -186,6 +187,11 @@ export const handlers = [
   http.get(
     `${API}/accounts`,
     requireAuth(() => HttpResponse.json(db.accounts)),
+  ),
+  // :iban'dan ÖNCE: yoksa 'summary' bir IBAN sanılır
+  http.get(
+    `${API}/accounts/summary`,
+    requireAuth(() => HttpResponse.json(summarize(db.accounts))),
   ),
   http.get(`${API}/accounts/:iban`, requireAuth(getAccount)),
   http.get(`${API}/accounts/:iban/transactions`, requireAuth(listTransactions)),

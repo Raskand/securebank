@@ -4,7 +4,8 @@ import Skeleton from '@mui/material/Skeleton';
 import { useSearchParams } from 'react-router';
 import type { Account } from '../domain/account';
 import { AccountSwitcher } from '../features/accounts/AccountSwitcher';
-import { useAccounts } from '../features/accounts/queries';
+import { BalanceSummary } from '../features/accounts/BalanceSummary';
+import { useAccountSummary, useAccounts } from '../features/accounts/queries';
 import { userMessage } from '../services/http/errors';
 
 /** Varsayılan hesap: URL'de seçili yoksa TRY hesabı, o da yoksa ilk hesap. */
@@ -21,6 +22,7 @@ function pickSelected(
 
 export function AccountsPage() {
   const accounts = useAccounts();
+  const summary = useAccountSummary();
   // Seçim URL'de (?hesap=<id>): sayfa yenilense de seçili hesap korunur. IBAN değil id taşınır.
   const [params, setParams] = useSearchParams();
   const selected = accounts.isSuccess
@@ -33,6 +35,16 @@ export function AccountsPage() {
         <h1 className="text-2xl font-semibold tracking-tight text-fg">Hesaplarım</h1>
         <p className="mt-1 text-fg-muted">Hesabını seç; bakiyeni gör, para gönder.</p>
       </header>
+
+      <section aria-labelledby="toplam-varliklar" className="space-y-3">
+        <h2
+          id="toplam-varliklar"
+          className="text-sm font-semibold tracking-wide text-fg-muted uppercase"
+        >
+          Toplam varlıklar
+        </h2>
+        <BalanceSummary summary={summary.data} loading={summary.isPending} />
+      </section>
 
       {accounts.isPending && (
         <div className="max-w-2xl" aria-busy="true">

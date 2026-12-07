@@ -1,6 +1,6 @@
-import { act, screen } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { AccountService } from './services/accounts/AccountService';
 import { ApiError } from './services/http/errors';
 import { Tokens } from './services/tokens';
@@ -50,9 +50,12 @@ describe('route iskeleti', () => {
   it('Hesaplarım varsayılan olarak TRY hesabını gösterir', async () => {
     renderRoute('/accounts');
 
-    expect(await screen.findByText('₺125.430,75')).toBeInTheDocument();
-    expect(screen.getByText('TR33 **** **** **** **** **** 1326')).toBeInTheDocument();
-    expect(screen.queryByText('$3.200,00')).not.toBeInTheDocument();
+    const card = await screen.findByRole('region', { name: 'Seçili hesap' });
+    expect(await within(card).findByText('₺125.430,75')).toBeInTheDocument();
+    expect(within(card).getAllByText('TR33 **** **** **** **** **** 1326').length).toBeGreaterThan(
+      0,
+    );
+    expect(within(card).queryByText('$3.200,00')).not.toBeInTheDocument();
   });
 
   it('hesap seçiciden USD seçilince kartta USD hesabı kalır', async () => {
@@ -67,7 +70,8 @@ describe('route iskeleti', () => {
 
     await user.click(screen.getByRole('menuitem', { name: /USD hesabı/ }));
 
-    expect(await screen.findByText('$3.200,00')).toBeInTheDocument();
+    const card = screen.getByRole('region', { name: 'Seçili hesap' });
+    expect(await within(card).findByText('$3.200,00')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Hesap seç: USD hesabı/ })).toBeInTheDocument();
     expect(router.state.location.search).toMatch(/^\?hesap=/);
   });
@@ -78,6 +82,7 @@ describe('route iskeleti', () => {
         Promise.reject(new ApiError(503, { title: 'Hesap servisi geçici olarak kapalı' })),
       getByIban: () => Promise.reject(new Error('kullanılmıyor')),
       listTransactions: () => Promise.reject(new Error('kullanılmıyor')),
+      summary: () => Promise.resolve([]),
     };
     const container = createTestContainer().createScope().registerValue(Tokens.accounts, failing);
 
@@ -129,5 +134,25 @@ describe('route iskeleti', () => {
       events.emit('api:availability', { available: true });
     });
     expect(screen.queryByText(/servisleri şu an yanıt vermiyor/)).not.toBeInTheDocument();
+  });
+
+  it('para birimi bazında toplamları gösterir (toplamı servis hesaplar)', async () => {
+    renderRoute('/accounts');
+    const list = await screen.findByRole('list', { name: 'Para birimi bazında toplam bakiye' });
+    expect(list).toHaveTextContent('Türk Lirası · 1 hesap');
+    expect(list).toHaveTextContent('₺125.430,75');
+    expect(list).toHaveTextContent('$3.200,00');
+  });
+
+  it('IBAN kopyalama tam IBAN’ı panoya yazar, ekranda maskeli kalır', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    renderRoute('/accounts');
+
+    await userEvent.click(await screen.findByRole('button', { name: "IBAN'ı kopyala" }));
+
+    expect(writeText).toHaveBeenCalledWith('TR330006100519786457841326');
+    expect(await screen.findByText('IBAN kopyalandı')).toBeInTheDocument();
+    expect(screen.queryByText(/0006100519786457841326/)).not.toBeInTheDocument();
   });
 });

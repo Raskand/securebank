@@ -1,4 +1,5 @@
-import { AccountListSchema, type Account } from '../../domain/account';
+import { AccountListSchema, type Account, type AccountSummary } from '../../domain/account';
+import { summarize } from '../../mocks/summary';
 import { TransactionListSchema, type Transaction } from '../../domain/transaction';
 import { seedAccounts, seedTransactions } from '../../mocks/data';
 import type { Iban } from '../../domain/iban';
@@ -41,5 +42,10 @@ export class InMemoryAccountService implements AccountService {
     return SEED_TX.filter((t) => t.fromIban === iban || t.toIban === iban).sort((a, b) =>
       b.createdAt.localeCompare(a.createdAt),
     );
+  }
+
+  async summary(signal?: AbortSignal): Promise<AccountSummary[]> {
+    await delay(this.#latencyMs, signal);
+    return summarize(this.#accounts);
   }
 }
