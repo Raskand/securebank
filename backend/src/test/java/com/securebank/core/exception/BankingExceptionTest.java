@@ -41,5 +41,8 @@ class BankingExceptionTest {
         assertEquals("INSUFFICIENT_BALANCE", new InsufficientBalanceException(IBAN).code());
         assertEquals("ACCOUNT_NOT_FOUND", new AccountNotFoundException(IBAN).code());
         assertEquals("ACCOUNT_FROZEN", new AccountFrozenException(IBAN).code());
+        // Önyüzle sözleşme (Gün 9 ProblemDetail.code): beşi de sabitlenir
+        assertEquals("ACCOUNT_CLOSED", new AccountClosedException(IBAN).code());
+        assertEquals("DUPLICATE_ACCOUNT", new DuplicateAccountException(IBAN).code());
     }
 }
