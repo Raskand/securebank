@@ -96,7 +96,7 @@ export function AccountSwitcher({ accounts, selected, onSelect }: Props) {
           <Button
             variant="contained"
             component={Link}
-            to="/transfer"
+            to={`/transfer?hesap=${selected.id}`}
             startIcon={<Send size={18} aria-hidden />}
             disabled={selected.status !== 'ACTIVE'}
           >

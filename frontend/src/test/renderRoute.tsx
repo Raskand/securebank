@@ -20,6 +20,19 @@ export function createTestContainer(): ServiceContainer {
   );
 }
 
+/**
+ * HTTP modunda container: servisler gerçek FetchHttpClient ile MSW'ye (test/setup.ts'teki node sunucusu) gider.
+ * Transfer gibi sözleşmenin (ProblemDetail, Idempotency-Key, durum kodları) uçtan uca sınanması gereken ekranlar için.
+ */
+export function createHttpTestContainer(): ServiceContainer {
+  return createAppContainer({
+    apiMode: 'http',
+    apiBaseUrl: 'http://localhost/api',
+    mockLatencyMs: 0,
+    requestTimeoutMs: 2000,
+  });
+}
+
 type Options = {
   /** Belirli bir servisi değiştirmek için: createTestContainer().createScope().registerValue(...) */
   container?: ServiceContainer;

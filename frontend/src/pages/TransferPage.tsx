@@ -1,5 +1,243 @@
-import { PagePlaceholder } from '../components/PagePlaceholder';
+import { zodResolver } from '@hookform/resolvers/zod';
+import Alert from '@mui/material/Alert';
+import Button from '@mui/material/Button';
+import InputAdornment from '@mui/material/InputAdornment';
+import MenuItem from '@mui/material/MenuItem';
+import Skeleton from '@mui/material/Skeleton';
+import TextField from '@mui/material/TextField';
+import { Send } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
+import { Controller, useForm, useWatch } from 'react-hook-form';
+import { useNavigate, useSearchParams } from 'react-router';
+import type { Account } from '../domain/account';
+import type { CreateTransferRequest } from '../domain/transfer';
+import { formatMoney } from '../domain/money';
+import { useAccounts } from '../features/accounts/queries';
+import { transferErrorMessage } from '../features/transfer/errorMessage';
+import { FAILURE } from '../features/transfer/failureMessages';
+import { TransferConfirmDialog } from '../features/transfer/TransferConfirmDialog';
+import {
+  buildTransferFormSchema,
+  toTransferRequest,
+  type TransferFormValues,
+} from '../features/transfer/transferFormSchema';
+import { useCreateTransfer, useIdempotencyKey } from '../features/transfer/useCreateTransfer';
+import { maskIban } from '../lib/format';
+import { isAppError, userMessage } from '../services/http/errors';
+
+const CURRENCY_SYMBOL = { TRY: '₺', USD: '$', EUR: '€' } as const;
 
 export function TransferPage() {
-  return <PagePlaceholder title="Para Transferi" plannedFor="4–5. günlerde (form + onay)" />;
+  const accounts = useAccounts();
+
+  return (
+    <section className="mx-auto max-w-xl space-y-6">
+      <h1 className="text-2xl font-semibold text-fg">Para Transferi</h1>
+      {accounts.isPending && <Skeleton variant="rounded" height={320} />}
+      {accounts.isError && <Alert severity="error">{userMessage(accounts.error)}</Alert>}
+      {accounts.isSuccess && <TransferForm accounts={accounts.data} />}
+    </section>
+  );
+}
+
+function TransferForm({ accounts }: { accounts: readonly Account[] }) {
+  const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const preselected = accounts.find((a) => a.id === params.get('hesap') && a.status === 'ACTIVE');
+  const firstActive = accounts.find((a) => a.status === 'ACTIVE');
+
+  const schema = useMemo(() => buildTransferFormSchema(accounts), [accounts]);
+  const form = useForm<TransferFormValues, unknown, TransferFormValues>({
+    resolver: zodResolver(schema),
+    mode: 'onTouched',
+    defaultValues: {
+      fromIban: (preselected ?? firstActive)?.iban ?? '',
+      toIban: '',
+      amount: '',
+      description: '',
+    },
+  });
+
+  const [pendingRequest, setPendingRequest] = useState<CreateTransferRequest | null>(null);
+  const [banner, setBanner] = useState<string | null>(null);
+  const mutation = useCreateTransfer();
+  const keyFor = useIdempotencyKey();
+  // State güncellemesi asenkron: aynı "tick"teki iki tıklama ikisi de isPending=false görebilir. Ref senkron kilit.
+  const inFlight = useRef(false);
+
+  // useWatch: abonelik tabanlı; form.watch() React Compiler ile memoize edilemez (lint uyarısı)
+  const fromIban = useWatch({ control: form.control, name: 'fromIban' });
+  const from = accounts.find((a) => a.iban === fromIban);
+
+  const onValid = (values: TransferFormValues) => {
+    setBanner(null);
+    setPendingRequest(toTransferRequest(values, accounts));
+  };
+
+  const confirm = async () => {
+    if (!pendingRequest || inFlight.current) return;
+    inFlight.current = true;
+    try {
+      const result = await mutation.mutateAsync({
+        request: pendingRequest,
+        idempotencyKey: keyFor(pendingRequest),
+      });
+      switch (result.outcome) {
+        case 'SUCCESS': {
+          const { transfer } = result;
+          switch (transfer.status) {
+            case 'COMPLETED':
+              void navigate(`/transfer/${transfer.id}/receipt`);
+              return;
+            case 'PENDING_OTP':
+              void navigate(`/transfer/${transfer.id}/otp`);
+              return;
+            case 'FAILED':
+              setBanner('Transfer tamamlanamadı. Hesabından para çıkmadı.');
+              setPendingRequest(null);
+              return;
+          }
+          return;
+        }
+        case 'FAILED': {
+          const failure = FAILURE[result.reason];
+          form.setError(failure.field, { message: result.message || failure.message });
+          setBanner(failure.message);
+          setPendingRequest(null);
+          return;
+        }
+      }
+    } catch (error) {
+      setBanner(isAppError(error) ? transferErrorMessage(error) : 'Beklenmeyen bir hata oluştu.');
+      setPendingRequest(null);
+    } finally {
+      inFlight.current = false;
+    }
+  };
+
+  return (
+    <>
+      {banner && (
+        <Alert severity="error" onClose={() => setBanner(null)}>
+          {banner}
+        </Alert>
+      )}
+      <form
+        noValidate
+        className="card space-y-5"
+        aria-label="Transfer formu"
+        onSubmit={(e) => void form.handleSubmit(onValid)(e)}
+      >
+        <Controller
+          control={form.control}
+          name="fromIban"
+          render={({ field, fieldState }) => (
+            <TextField
+              {...field}
+              select
+              fullWidth
+              label="Gönderen hesap"
+              error={!!fieldState.error}
+              helperText={
+                fieldState.error?.message ??
+                (from ? `Kullanılabilir bakiye: ${formatMoney(from.balance)}` : ' ')
+              }
+            >
+              {accounts.map((a) => (
+                <MenuItem key={a.id} value={a.iban} disabled={a.status !== 'ACTIVE'}>
+                  <span className="flex w-full items-center justify-between gap-3">
+                    <span>
+                      {a.currency} hesabı{' '}
+                      <span className="font-mono text-xs text-fg-muted">{maskIban(a.iban)}</span>
+                    </span>
+                    <span className="text-sm tabular-nums">
+                      {a.status === 'ACTIVE'
+                        ? formatMoney(a.balance)
+                        : a.status === 'FROZEN'
+                          ? 'Bloke'
+                          : 'Kapalı'}
+                    </span>
+                  </span>
+                </MenuItem>
+              ))}
+            </TextField>
+          )}
+        />
+
+        <Controller
+          control={form.control}
+          name="toIban"
+          render={({ field, fieldState }) => (
+            <TextField
+              {...field}
+              fullWidth
+              label="Alıcı IBAN"
+              placeholder="TR00 0000 0000 0000 0000 0000 00"
+              autoComplete="off"
+              slotProps={{ htmlInput: { spellCheck: false, className: 'font-mono' } }}
+              error={!!fieldState.error}
+              helperText={fieldState.error?.message ?? ' '}
+            />
+          )}
+        />
+
+        <Controller
+          control={form.control}
+          name="amount"
+          render={({ field, fieldState }) => (
+            <TextField
+              {...field}
+              fullWidth
+              label="Tutar"
+              placeholder="0,00"
+              autoComplete="off"
+              slotProps={{
+                htmlInput: { inputMode: 'decimal' },
+                input: {
+                  endAdornment: from && (
+                    <InputAdornment position="end">{CURRENCY_SYMBOL[from.currency]}</InputAdornment>
+                  ),
+                },
+              }}
+              error={!!fieldState.error}
+              helperText={fieldState.error?.message ?? ' '}
+            />
+          )}
+        />
+
+        <Controller
+          control={form.control}
+          name="description"
+          render={({ field, fieldState }) => (
+            <TextField
+              {...field}
+              fullWidth
+              label="Açıklama (isteğe bağlı)"
+              slotProps={{ htmlInput: { maxLength: 140 } }}
+              error={!!fieldState.error}
+              helperText={fieldState.error?.message ?? `${String(field.value.length)}/140`}
+            />
+          )}
+        />
+
+        <Button
+          type="submit"
+          variant="contained"
+          size="large"
+          fullWidth
+          startIcon={<Send size={18} aria-hidden />}
+          disabled={mutation.isPending}
+        >
+          Devam et
+        </Button>
+      </form>
+
+      <TransferConfirmDialog
+        request={pendingRequest}
+        pending={mutation.isPending}
+        onConfirm={() => void confirm()}
+        onCancel={() => setPendingRequest(null)}
+      />
+    </>
+  );
 }
