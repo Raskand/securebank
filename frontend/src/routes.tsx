@@ -1,7 +1,6 @@
 import { Navigate, type RouteObject } from 'react-router';
 import { AppLayout } from './layouts/AppLayout';
 import { AuthLayout } from './layouts/AuthLayout';
-import { AccountDetailPage } from './pages/AccountDetailPage';
 import { AccountsPage } from './pages/AccountsPage';
 import { AdminPage } from './pages/AdminPage';
 import { LoginPage } from './pages/LoginPage';
@@ -28,7 +27,13 @@ export const routes: RouteObject[] = [
     children: [
       { path: '/', element: <Navigate to="/accounts" replace /> },
       { path: '/accounts', element: <AccountsPage /> },
-      { path: '/accounts/:iban', element: <AccountDetailPage /> },
+      {
+        path: '/accounts/:iban',
+        // DataGrid (~600 kB) sadece bu ekranda: route seviyesinde lazy ile ana bundle'dan ayrılır
+        lazy: async () => ({
+          Component: (await import('./pages/AccountDetailPage')).AccountDetailPage,
+        }),
+      },
       { path: '/transfer', element: <TransferPage /> },
       { path: '/transfer/:id/otp', element: <TransferOtpPage /> },
       { path: '/transfer/:id/receipt', element: <TransferReceiptPage /> },

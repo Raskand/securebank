@@ -8,6 +8,7 @@ import { seedUsers } from './data';
 import { maskIban } from '../lib/format';
 import { db } from './db';
 import { summarize } from './summary';
+import { buildStatement } from './statement';
 import { fromCents, toCents } from './decimal';
 
 /**
@@ -57,6 +58,20 @@ function requireAuth(resolver: HttpResponseResolver): HttpResponseResolver {
 const getAccount: HttpResponseResolver = ({ params }) => {
   const account = findAccount(params.iban);
   return account ? HttpResponse.json(account) : notFound(params.iban);
+};
+
+const getStatement: HttpResponseResolver = ({ params, request }) => {
+  const account = findAccount(params.iban);
+  if (!account) return notFound(params.iban);
+  const url = new URL(request.url);
+  const from = url.searchParams.get('from') ?? '';
+  const to = url.searchParams.get('to') ?? '';
+  const isDate = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d);
+  if (!isDate(from) || !isDate(to))
+    return problem(400, 'from ve to YYYY-MM-DD olmalı', { code: 'INVALID_DATE_RANGE' });
+  if (from > to)
+    return problem(400, 'Başlangıç tarihi bitişten sonra olamaz', { code: 'INVALID_DATE_RANGE' });
+  return HttpResponse.json(buildStatement(account, db.transactions, { from, to }));
 };
 
 const listTransactions: HttpResponseResolver = ({ params }) => {
@@ -198,6 +213,7 @@ export const handlers = [
   ),
   http.get(`${API}/accounts/:iban`, requireAuth(getAccount)),
   http.get(`${API}/accounts/:iban/transactions`, requireAuth(listTransactions)),
+  http.get(`${API}/accounts/:iban/statement`, requireAuth(getStatement)),
   http.post(`${API}/transfers`, requireAuth(createTransfer)),
   http.get(`${API}/transfers/:id`, requireAuth(getTransfer)),
 

@@ -1,4 +1,4 @@
-import { act, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { AccountService } from './services/accounts/AccountService';
@@ -28,9 +28,10 @@ describe('route iskeleti', () => {
   });
 
   it('hesap detayında IBAN maskelenmiş görünür', async () => {
-    renderRoute('/accounts/TR330006100519786457841326');
+    renderRoute('/accounts/TR330006100519786457841326?from=2026-11-01&to=2026-12-31');
 
-    expect(await screen.findByText('IBAN: TR33 **** **** **** **** **** 1326')).toBeInTheDocument();
+    expect(await screen.findByText('TR33 **** **** **** **** **** 1326')).toBeInTheDocument();
+    await screen.findByRole('grid', { name: 'Hesap hareketleri' });
     expect(screen.queryByText(/0006100519786457841326/)).not.toBeInTheDocument();
   });
 
@@ -83,6 +84,7 @@ describe('route iskeleti', () => {
       getByIban: () => Promise.reject(new Error('kullanılmıyor')),
       listTransactions: () => Promise.reject(new Error('kullanılmıyor')),
       summary: () => Promise.resolve([]),
+      getStatement: () => Promise.reject(new Error('kullanılmıyor')),
     };
     const container = createTestContainer().createScope().registerValue(Tokens.accounts, failing);
 
@@ -154,5 +156,70 @@ describe('route iskeleti', () => {
     expect(writeText).toHaveBeenCalledWith('TR330006100519786457841326');
     expect(await screen.findByText('IBAN kopyalandı')).toBeInTheDocument();
     expect(screen.queryByText(/0006100519786457841326/)).not.toBeInTheDocument();
+  });
+});
+
+describe('hesap detayı ve ekstre (Gün 4)', () => {
+  const TRY_DETAIL = '/accounts/TR330006100519786457841326';
+
+  it('tarih aralığındaki gelen/giden toplamlarını ve işlemleri gösterir', async () => {
+    renderRoute(`${TRY_DETAIL}?from=2026-11-01&to=2026-12-31`);
+
+    // Toplamları backend (burada MSW) hesaplar; önyüz sadece formatlar
+    expect(await screen.findByTestId('total-incoming')).toHaveTextContent('₺171.950,00');
+    expect(screen.getByTestId('total-outgoing')).toHaveTextContent('₺21.889,75');
+
+    const grid = screen.getByRole('grid', { name: 'Hesap hareketleri' });
+    expect(within(grid).getByText('Kira payı')).toBeInTheDocument();
+    // Gelen işlem işaretli ve maskeli karşı taraf
+    expect(within(grid).getAllByLabelText('Gelen ₺85.000,00')).toHaveLength(2);
+    expect(within(grid).getAllByText('TR98 **** **** **** **** **** 7890').length).toBeGreaterThan(
+      0,
+    );
+
+    const top = screen.getByRole('region', { name: 'En yüksek 5 işlem' });
+    expect(within(top).getAllByRole('listitem')).toHaveLength(5);
+  });
+
+  it('dar tarih aralığında sadece o günlerin işlemleri listelenir', async () => {
+    renderRoute(`${TRY_DETAIL}?from=2026-12-01&to=2026-12-31`);
+
+    expect(await screen.findByTestId('total-incoming')).toHaveTextContent('₺86.200,00');
+    const grid = screen.getByRole('grid', { name: 'Hesap hareketleri' });
+    expect(within(grid).queryByText('Kira payı')).not.toBeInTheDocument();
+    expect(within(grid).getByText('Hediye')).toBeInTheDocument();
+  });
+
+  it('başlangıç bitişten sonraysa hata gösterilir ve sorgu atılmaz', async () => {
+    renderRoute(`${TRY_DETAIL}?from=2026-12-10&to=2026-12-01`);
+
+    expect(await screen.findByText('Başlangıç tarihi bitişten sonra olamaz')).toBeInTheDocument();
+    expect(screen.queryByTestId('total-incoming')).not.toBeInTheDocument();
+  });
+
+  it("tarih değişince filtre URL'e yazılır", async () => {
+    const { router } = renderRoute(`${TRY_DETAIL}?from=2026-11-01&to=2026-12-31`);
+    const start = await screen.findByLabelText('Başlangıç');
+
+    act(() => {
+      // type="date" input'u userEvent ile yazmak jsdom'da güvenilir değil; change olayı yeterli
+      fireEvent.change(start, { target: { value: '2026-12-01' } });
+    });
+
+    expect(router.state.location.search).toContain('from=2026-12-01');
+    expect(await screen.findByTestId('total-incoming')).toHaveTextContent('₺86.200,00');
+  });
+
+  it('olmayan hesap için uygulama içi 404 gösterilir', async () => {
+    renderRoute('/accounts/TR000000000000000000000000');
+
+    expect(await screen.findByRole('heading', { name: 'Hesap bulunamadı' })).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'Ana menü' })).toBeInTheDocument();
+  });
+
+  it('geçersiz IBAN parametresinde istek atmadan 404 gösterilir', async () => {
+    renderRoute('/accounts/abc');
+
+    expect(await screen.findByRole('heading', { name: 'Hesap bulunamadı' })).toBeInTheDocument();
   });
 });

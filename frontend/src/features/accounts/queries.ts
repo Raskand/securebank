@@ -1,4 +1,5 @@
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, skipToken, useQuery } from '@tanstack/react-query';
+import type { DateRange } from '../../domain/statement';
 import type { Iban } from '../../domain/iban';
 import { useService } from '../../services/container/useService';
 import { Tokens } from '../../services/tokens';
@@ -12,6 +13,8 @@ export const accountKeys = {
   list: () => [...accountKeys.all, 'list'] as const,
   summary: () => [...accountKeys.all, 'summary'] as const,
   detail: (iban: Iban) => [...accountKeys.all, 'detail', iban] as const,
+  statement: (iban: Iban, range: DateRange) =>
+    [...accountKeys.all, 'statement', iban, range.from, range.to] as const,
 };
 
 export function useAccounts() {
@@ -28,5 +31,25 @@ export function useAccountSummary() {
   return useQuery({
     queryKey: accountKeys.summary(),
     queryFn: ({ signal }) => accounts.summary(signal),
+  });
+}
+
+export function useAccount(iban: Iban | undefined) {
+  const accounts = useService(Tokens.accounts);
+  return useQuery({
+    queryKey: accountKeys.detail(iban ?? ('' as Iban)),
+    // skipToken: iban yoksa sorgu çalışmaz; `as`/`!` ile tipi zorlamaya gerek kalmaz
+    queryFn: iban ? ({ signal }) => accounts.getByIban(iban, signal) : skipToken,
+  });
+}
+
+export function useStatement(iban: Iban | undefined, range: DateRange, enabled: boolean) {
+  const accounts = useService(Tokens.accounts);
+  return useQuery({
+    queryKey: accountKeys.statement(iban ?? ('' as Iban), range),
+    queryFn:
+      iban && enabled ? ({ signal }) => accounts.getStatement(iban, range, signal) : skipToken,
+    // Tarih değişince eski veri yeni gelene kadar kalsın (tablo "zıplamasın")
+    placeholderData: keepPreviousData,
   });
 }
