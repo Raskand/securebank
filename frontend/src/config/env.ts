@@ -17,13 +17,13 @@ const ConfigSchema = z.object({
    * - mock : HTTP hiç yok, InMemory servisler (birim testleri)
    * - http : gerçek Spring Boot backend'i (Gün 9+)
    */
-  API_MODE: z.enum(['msw', 'mock', 'http']).default('msw'),
+  API_MODE: z.enum(['msw', 'mock', 'http']).optional(),
   API_BASE_URL: z.string().min(1).default('/api'),
   MOCK_LATENCY_MS: z.coerce.number().int().min(0).default(300),
   REQUEST_TIMEOUT_MS: z.coerce.number().int().positive().default(15_000),
 });
 
-export type ApiMode = z.infer<typeof ConfigSchema>['API_MODE'];
+export type ApiMode = NonNullable<z.infer<typeof ConfigSchema>['API_MODE']>;
 
 export interface AppConfig {
   readonly apiMode: ApiMode;
@@ -55,15 +55,29 @@ function withoutEmpty(runtime: RuntimeConfig | undefined): Record<string, string
   return result;
 }
 
+export class ConfigError extends Error {
+  override readonly name = 'ConfigError';
+}
+
+/**
+ * FAIL-CLOSED varsayılan (Gün 2 denetimi): mod verilmezse geliştirmede `msw`, ÜRETİM build'inde `http`.
+ * Üretimde `msw`/`mock` açıkça istense bile reddedilir: Docker'da bir ortam değişkeni unutuldu diye kullanıcıya
+ * sahte bakiye gösterilmesi ya da sahte transferin "başarılı" görünmesi kabul edilemez.
+ */
 export function loadConfig(
   buildEnv: Readonly<Record<string, unknown>> = import.meta.env,
   runtime: RuntimeConfig | undefined = typeof window === 'undefined'
     ? undefined
     : window.__APP_CONFIG__,
+  isDev: boolean = import.meta.env.DEV,
 ): AppConfig {
   const parsed = ConfigSchema.parse({ ...fromViteEnv(buildEnv), ...withoutEmpty(runtime) });
+  const apiMode = parsed.API_MODE ?? (isDev ? 'msw' : 'http');
+  if (!isDev && apiMode !== 'http') {
+    throw new ConfigError(`Üretim build'i yalnız 'http' modunda çalışır (istenen: '${apiMode}')`);
+  }
   return {
-    apiMode: parsed.API_MODE,
+    apiMode,
     apiBaseUrl: parsed.API_BASE_URL,
     mockLatencyMs: parsed.MOCK_LATENCY_MS,
     requestTimeoutMs: parsed.REQUEST_TIMEOUT_MS,

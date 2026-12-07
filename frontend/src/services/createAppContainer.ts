@@ -1,8 +1,7 @@
-import type { AppConfig } from '../config/env';
+import { ConfigError, type AppConfig } from '../config/env';
+import type { RegisterMockServices } from './mockServices';
 import { HttpAccountService } from './accounts/AccountService';
-import { InMemoryAccountService } from './accounts/InMemoryAccountService';
 import { HttpAuthService } from './auth/AuthService';
-import { InMemoryAuthService } from './auth/InMemoryAuthService';
 import { InMemoryTokenStore } from './auth/TokenStore';
 import { ServiceContainer } from './container/ServiceContainer';
 import { EventBus, type AppEventMap } from './events/EventBus';
@@ -16,7 +15,6 @@ import {
 } from './http/interceptors';
 import { Tokens } from './tokens';
 import { HttpTransferService } from './transfers/TransferService';
-import { InMemoryTransferService } from './transfers/InMemoryTransferService';
 
 /**
  * Composition root: hangi arayüze hangi gerçekleştirmenin bağlanacağına karar verilen TEK yer.
@@ -26,7 +24,15 @@ import { InMemoryTransferService } from './transfers/InMemoryTransferService';
  * - mock: HTTP yok, InMemory servisler (hızlı birim testleri)
  * - http: gerçek Spring Boot backend'i (Gün 9+), API_MODE=http
  */
-export function createAppContainer(config: AppConfig): ServiceContainer {
+export interface ContainerOptions {
+  /** Sadece `mock` modunda gerekli; geliştirmede dinamik import, testlerde doğrudan verilir. Üretimde yok. */
+  registerMock?: RegisterMockServices | undefined;
+}
+
+export function createAppContainer(
+  config: AppConfig,
+  options: ContainerOptions = {},
+): ServiceContainer {
   const container = new ServiceContainer()
     .registerValue(Tokens.config, config)
     .register(Tokens.events, () => new EventBus<AppEventMap>())
@@ -67,14 +73,10 @@ export function createAppContainer(config: AppConfig): ServiceContainer {
         .register(Tokens.transfers, (r) => new HttpTransferService(r.resolve(Tokens.http)));
 
     case 'mock': {
-      const latencyMs = config.mockLatencyMs;
-      return container
-        .register(
-          Tokens.auth,
-          (r) => new InMemoryAuthService(r.resolve(Tokens.tokenStore), { latencyMs }),
-        )
-        .register(Tokens.accounts, () => new InMemoryAccountService({ latencyMs }))
-        .register(Tokens.transfers, () => new InMemoryTransferService({ latencyMs }));
+      if (!options.registerMock) {
+        throw new ConfigError("'mock' modu için registerMock verilmeli (sadece geliştirme/test)");
+      }
+      return options.registerMock(container, config.mockLatencyMs);
     }
   }
 }

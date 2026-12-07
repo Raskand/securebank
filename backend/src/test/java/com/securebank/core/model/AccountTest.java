@@ -73,6 +73,13 @@ class AccountTest {
     }
 
     @Test
+    void blokeHesapKapatilamaz() {
+        account.freeze();
+        assertThrows(IllegalStateException.class, account::close);
+        assertEquals(AccountStatus.FROZEN, account.getStatus());
+    }
+
+    @Test
     void ibanNormalizeEdilirVeBicimKontrolEdilir() {
         Account spaced = Account.open("tr33 0006 1005 1978 6457 8413 26", owner, TRY);
         assertEquals("TR330006100519786457841326", spaced.getIban());
