@@ -48,4 +48,13 @@ describe('toTransferResult (ProblemDetail → TransferResult adaptörü)', () =>
     const again = await service().create(req('10.00'), 'k4');
     expect(again.id).toBe(first.id);
   });
+
+  it('aynı anahtar, sadece AÇIKLAMA farklı → yine 422 (parmak izi tüm gövdeyi kapsar)', async () => {
+    const base = req('10.00');
+    await service().create({ ...base, description: 'Kira' }, 'k5');
+    const error = await service()
+      .create({ ...base, description: 'Aidat' }, 'k5')
+      .catch((e: unknown) => e);
+    expect(error).toMatchObject({ status: 422, problem: { code: 'IDEMPOTENCY_KEY_REUSED' } });
+  });
 });

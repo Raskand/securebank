@@ -102,6 +102,15 @@ bildirim görünür, ekranda tam IBAN yok). Önceki iki test seçili hesap kart�
 
 ![Hesaplarım](../onyuz/img/gun-03-hesaplarim.png)
 
+### 3.6 Gün 2 denetiminden taşınanlar
+Gün 2 fix PR'ının (#19) denetimi ✅ 9/10 verdi, "Sonraki adım" iki küçük düzeltmeyi Gün 3'e bıraktı:
+- **Idempotency parmak izi tüm gövdeyi kapsıyor** (`mocks/handlers.ts`): önce `description` dışarıdaydı; aynı anahtar farklı
+  açıklamayla gelince ilk yanıt sessizce dönüyordu. Artık sabit anahtar sıralı bir nesne. Yeni test: sadece açıklama
+  farklı → 422 `IDEMPOTENCY_KEY_REUSED`.
+- **`stripMockWorker` mutlak yol kullanıyor** (`vite.config.ts`): `configResolved`'da `root + build.outDir`. Silme sonrası
+  dosya hâlâ duruyorsa build **kırılır**; önlem sessizce boşa düşemez.
+- 401 → refresh uçtan uca testi, denetimin önerisiyle Gün 5'teki çift gönderim testleriyle birlikte yazılacak.
+
 ## 4. Mülakat soruları (kendine sor)
 1. `Optional.get()` neden kokudur? `orElseThrow()` ile farkı ne? `Optional`'ı alan (field) ya da parametre olarak kullanmak neden önerilmez?
 2. `HashMap`, `LinkedHashMap`, `TreeMap` farkı? Hangisi sırayı korur, hangisi sıralar? `ConcurrentHashMap` ne zaman?

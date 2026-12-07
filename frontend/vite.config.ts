@@ -1,6 +1,7 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import { rmSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { defineConfig, type Plugin } from 'vitest/config';
 
 /**
@@ -8,11 +9,19 @@ import { defineConfig, type Plugin } from 'vitest/config';
  * sahte backend'in hiçbir parçası prod'a gitmesin (Gün 2 denetimi).
  */
 function stripMockWorker(): Plugin {
+  let outFile = '';
   return {
     name: 'securebank:strip-mock-worker',
     apply: 'build',
+    // Göreli 'dist/' yerine çözümlenmiş outDir: outDir değişse ya da build başka cwd'den çalışsa da doğru dosya silinir
+    configResolved(config) {
+      outFile = resolve(config.root, config.build.outDir, 'mockServiceWorker.js');
+    },
     closeBundle() {
-      rmSync('dist/mockServiceWorker.js', { force: true });
+      rmSync(outFile, { force: true });
+      // Sessizce boşa düşmesin: silinemediyse build kırılsın
+      if (existsSync(outFile))
+        throw new Error(`mockServiceWorker.js üretim çıktısında kaldı: ${outFile}`);
     },
   };
 }

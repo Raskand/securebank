@@ -81,12 +81,15 @@ const createTransfer: HttpResponseResolver = async ({ request }) => {
     return problem(400, 'Idempotency-Key header zorunlu', { code: 'IDEMPOTENCY_KEY_REQUIRED' });
 
   const body = (await request.json()) as TransferBody;
-  const fingerprint = JSON.stringify([
-    body.fromIban,
-    body.toIban,
-    body.amount?.amount,
-    body.amount?.currency,
-  ]);
+  // Parmak izi gövdenin TÜM alanlarını kapsar (Gün 2 denetimi): description farklıysa da 422.
+  // Sabit anahtar sırası: JSON.stringify sırası nesne oluşturma sırasına bağlı, kanonik olsun.
+  const fingerprint = JSON.stringify({
+    fromIban: body.fromIban,
+    toIban: body.toIban,
+    amount: body.amount?.amount,
+    currency: body.amount?.currency,
+    description: body.description ?? null,
+  });
 
   // Aynı anahtarla tekrar gelen istek: işlem TEKRAR yapılmaz, ilk yanıt aynen döner.
   // Ama aynı anahtar FARKLI gövdeyle geldiyse bu bir istemci hatasıdır (Stripe modeli): 422.
