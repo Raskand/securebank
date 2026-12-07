@@ -81,9 +81,14 @@ MSW (sahte API) ile geliştirilir, 9. günden itibaren her akşam o gün yazıla
 
 ## Kurulum
 
-> Kod 8. günden itibaren Spring Boot projesine dönüşür. O güne kadar saf Java + Maven.
+> Kod 8. günden itibaren Spring Boot projesine dönüşür. O güne kadar saf Java + Maven (`backend/`).
 
 ```bash
+# Backend (Gün 1–7: saf Java)
+cd backend
+mvn verify                                   # derle + testler
+java -jar target/bank-core-0.1.0-SNAPSHOT.jar   # Gün 1 transfer örneği
+
 # Altyapı (8. günden itibaren)
 docker compose up -d
 
@@ -96,7 +101,7 @@ docker compose up -d
 # Önyüz
 cd frontend
 npm install
-npm run dev            # http://localhost:5173 (VITE_USE_MOCKS=true ise sahte API)
+npm run dev            # http://localhost:3000
 npm run test
 ```
 
@@ -171,3 +176,8 @@ push'la, ardından PR'ı **Squash and merge** yap.
 ## Tasarım kararları
 
 _Bu bölüm bootcamp ilerledikçe doldurulacak (neden pessimistic lock, neden bakiye cache'lenmiyor, neden after-commit event vb.)._
+
+### Para: `BigDecimal`, ve her zaman `String` ile oluşturulur (Gün 1)
+`double` ikili kayan noktadır, 0.1'i tam tutamaz; bu yüzden tutarlar `BigDecimal`'dır ve **`new BigDecimal("0.1")`** ile
+oluşturulur, çünkü `new BigDecimal(0.1)` double'ın hatalı ikili yaklaşığını (`0.1000000000000000055511151231257827…`) aynen taşır.
+Karşılaştırmada `equals` değil `compareTo` kullanılır (`2.0` ile `2.00` `equals`'a göre farklıdır). Ayrıntı: [`docs/gunler/gun-01-backend.md`](docs/gunler/gun-01-backend.md).
