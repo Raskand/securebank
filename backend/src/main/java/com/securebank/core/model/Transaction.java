@@ -53,7 +53,7 @@ public final class Transaction {
 
     @Override
     public String toString() {
-        return "Transaction{id=" + id + ", " + fromIban + " -> " + toIban + ", amount=" + amount
+        return "Transaction{id=" + id + ", " + IbanMask.mask(fromIban) + " -> " + IbanMask.mask(toIban) + ", amount=" + amount
                 + ", createdAt=" + createdAt + "}";
     }
 }

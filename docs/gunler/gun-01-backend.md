@@ -111,5 +111,37 @@ new BigDecimal("0.1") = 0.1
 4. `transfer`'de `withdraw` başarılı, `deposit` exception fırlatsaydı sistem hangi durumda kalırdı? Bunu bugün nasıl, Gün 10'da nasıl önlersin?
 5. `toString`'e neden `passwordHash` yazılmaz? Log'larda başka neler maskelenmeli (IBAN, TCKN)?
 
-## 8. Denetim
-PR merge edildikten sonra "SecureBank geçmiş gün denetimi (PR bazlı)" görevi çalıştırılır; sonuç Jira JOB-2'de ve bu belgenin sonuna eklenir.
+## 8. Denetim ve düzeltme
+
+### 8.1 Neden yeni bir denetim görevi?
+Mevcut gece görevi ("SecureBank gece mentor incelemesi") incelenecek günü **tarihten** hesaplıyor: 8 Aralık'ta Gün 07'yi arar,
+Gün 1'i denetlemez. Bu yüzden günü tetikleme mesajından alan ayrı bir görev kuruldu: **"SecureBank geçmiş gün denetimi (PR bazlı)"**.
+Mesajda gün no, PR, `main` üzerindeki squash-merge SHA'sı ve Jira anahtarı veriliyor; görev değerlendirmeyi o commit'teki koda göre yapıyor.
+
+### 8.2 PR #16 denetimi (00:51): ✅ Merge'e hazır · 8/10
+Bütün kriterler ✅. Puanı düşüren ve "Gün 2'ye geçmeden" düzeltilmesi istenenler:
+
+| Bulgu | Düzeltme (fix PR) | Neden |
+|---|---|---|
+| Exception mesajlarında ve `toString`'de tam IBAN | `IbanMask.mask()` (`TR33****1326`); mesajlar ve `toString` maskeli | IBAN kişisel veri (KVKK); Gün 8+'da bu mesajlar log'a ve `ProblemDetail.detail`'e gidecek |
+| `Account` `final` değil | `public final class Account` | Alt sınıf `withdraw`'ı override edip "negatif bakiye olmaz" değişmezini kıramasın |
+| Normalizasyon testi normalizasyonu test etmiyordu (girdi zaten temizdi) | `tr33 0006 …` girişiyle gerçek test | Test adı neyi iddia ediyorsa onu kanıtlamalı |
+| `TransactionTest` yok | 4 test: geçerli kayıt + normalize tutar, sıfır/negatif, 5 `null` alan, `toString`'de tam IBAN yok | Muhasebe kaydında geçersiz nesne oluşmadığı kanıtlanmalı |
+| `SCALE = 2` her para birimi için sabit | **Gün 2'ye bırakıldı**: `Money` record'unda `currency.getDefaultFractionDigits()` | Denetimin önerisi de bu; doğru yeri value object |
+
+Önceki incelemelerden açık kalan iki önyüz maddesi de bu fix'te kapandı:
+
+| Bulgu | Düzeltme |
+|---|---|
+| Eşzamanlı 401'lerde `session:expired` birden fazla kez yayınlanıyordu | `refreshOn401Interceptor` içinde `expiredAnnounced` bayrağı: bir "patlamada" tek olay; başarılı refresh bayrağı sıfırlar |
+| "Refresh de başarısız → `session:expired` tam 1 kez" testi yoktu | 3 eşzamanlı istek → `refresh` 1 kez, olay 1 kez |
+| `reason` sadece `'refresh-failed'` | `'refresh-failed' \| 'retry-unauthorized'` (yeni token ile tekrar da 401) |
+
+Bilerek bırakılanlar: "Hesap detayı" linkinde tam IBAN (route kriteri `:iban`; backend hesabı `id` ile adresleyince birleşecek) ve
+`adminOnly` filtresi (rol Gün 13–15'te).
+
+Öneriler (zorunlu değil) ve nasıl ele alındığı: `Transaction`'a para birimi ve `record`'a geçiş Gün 2'de `Money` ile yapılıyor;
+tutar kuralının `Account`'tan `Money`'ye taşınması da Gün 2'de.
+
+Denetimdeki mentor notu: bu kod Claude tarafından yazıldı. **`Account`'u boş bir dosyaya kendi elinle yazıp testleri yeşile çek**;
+özellikle `stripTrailingZeros().scale()` mantığını anlatabilecek hale gel.

@@ -15,8 +15,11 @@ import java.util.UUID;
  *
  * <p>Kapsülleme: {@code balance} dışarıdan doğrudan değiştirilemez; sadece {@link #deposit} ve
  * {@link #withdraw} üzerinden, kurallar kontrol edilerek değişir. Negatif bakiye mümkün değildir.
+ *
+ * <p>{@code final}: alt sınıf {@code withdraw}'ı override edip bakiye kontrolünü atlayamaz ("negatif bakiye olmaz"
+ * değişmezini kimse kıramaz). Effective Java: ya kalıtım için tasarla ve belgele, ya da yasakla.
  */
-public class Account {
+public final class Account {
 
     /** Bakiye ve tutarlar kuruş hassasiyetinde: en fazla 2 ondalık hane. */
     public static final int SCALE = 2;
@@ -53,7 +56,7 @@ public class Account {
         BigDecimal valid = requireValidAmount(amount);
         // equals değil compareTo: new BigDecimal("2.0").equals(new BigDecimal("2.00")) == false (scale farklı)
         if (balance.compareTo(valid) < 0) {
-            throw new IllegalStateException("Yetersiz bakiye: " + iban);
+            throw new IllegalStateException("Yetersiz bakiye: " + IbanMask.mask(iban));
         }
         balance = balance.subtract(valid);
     }
@@ -82,7 +85,7 @@ public class Account {
         }
         String iban = raw.replaceAll("\\s+", "").toUpperCase(Locale.ROOT);
         if (!iban.matches("TR\\d{24}")) {
-            throw new IllegalArgumentException("Geçersiz TR IBAN biçimi: " + raw);
+            throw new IllegalArgumentException("Geçersiz TR IBAN biçimi");
         }
         return iban;
     }
@@ -110,6 +113,6 @@ public class Account {
 
     @Override
     public String toString() {
-        return "Account{iban=" + iban + ", currency=" + currency + ", balance=" + balance + "}";
+        return "Account{iban=" + IbanMask.mask(iban) + ", currency=" + currency + ", balance=" + balance + "}";
     }
 }
