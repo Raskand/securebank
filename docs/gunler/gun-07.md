@@ -143,3 +143,16 @@ Karar 🔧'in sebebi para akışında bir fail-open. Düzeltme PR'ı: `gun-07/JO
 | Stil: çift boş satırlar | Temizlendi | |
 
 Testler: backend 76 (+2) + 13 Mockito (CI), önyüz 160 (+3), coverage %91.
+
+### 8.2 Fix denetimi (PR #30, `da49078`): ✅ Merge'e hazır · 9/10
+Tüm kriterler ✅. Belirsiz sonuçta anahtarın her koşulda korunması, switch expression'a geçiş ve katman kuralının
+lint ile korunması "doğru düzeltme" olarak işaretlendi. Gün 7 kapandı (🔧 8 → ✅ 9).
+
+Kalan küçük öneriler (Gün 8'e taşındı, merge'i engellemiyor):
+- `registerSessionCleanup(clearUncertainTransfer)` modül yüklenirken yan etki olarak çalışıyor; modül hiç import
+  edilmezse kayıt olmaz. Kayıt, uygulama giriş noktasına (`main.tsx` → `registerCleanups.ts`) taşınmalı.
+- `shared/lib/sessionCleanup.test.ts` ile `shared/system/sessionCleanup.test.tsx` aynı adı taşıyor; birinin adı
+  değişmeli (ör. `sessionCleanupRegistry.test.ts`).
+
+Mülakat soruları (cevapları Gün 8'de): lambda içinde checked exception fırlatılabilir mi; Spring birden fazla
+constructor'da hangisini seçer; aynı idempotency key farklı gövdeyle gelirse backend ne yapmalı.
