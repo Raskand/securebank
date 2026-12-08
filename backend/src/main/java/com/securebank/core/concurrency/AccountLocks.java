@@ -16,6 +16,10 @@ import java.util.function.Supplier;
  *
  * <p><b>Neden {@code computeIfAbsent}?</b> "yoksa oluştur ve koy" iki adımdır; düz {@code HashMap} ile iki thread aynı IBAN
  * için İKİ farklı kilit oluşturabilir ve kilit hiçbir şeyi korumaz. {@link ConcurrentHashMap#computeIfAbsent} bunu atomik yapar.
+ *
+ * <p><b>Bilinen sınır:</b> map hiç küçülmez; görülen her IBAN için kilit süreç boyunca kalır. Deney ve testler için sorun
+ * değil. Kilit Gün 10'da veritabanına ({@code FOR UPDATE}) taşınınca bu sınıf kalkacak; kalsaydı {@code Striped} kilit
+ * (sabit sayıda kilit, IBAN hash'ine göre) ya da zayıf referanslı bir map gerekirdi.
  */
 public final class AccountLocks {
 

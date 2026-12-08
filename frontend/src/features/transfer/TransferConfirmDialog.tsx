@@ -1,3 +1,4 @@
+import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import CircularProgress from '@mui/material/CircularProgress';
 import Dialog from '@mui/material/Dialog';
@@ -11,12 +12,20 @@ import { maskIban } from '../../lib/format';
 type Props = {
   request: CreateTransferRequest | null;
   pending: boolean;
+  /** Sonucu belirsiz bir önceki istek var ve bu istek ondan farklı içerikte. */
+  uncertainWarning?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 };
 
 /** Son kontrol: kullanıcı neyi onayladığını görür. Gönderim sürerken kapatılamaz ve düğmeler kilitli. */
-export function TransferConfirmDialog({ request, pending, onConfirm, onCancel }: Props) {
+export function TransferConfirmDialog({
+  request,
+  pending,
+  uncertainWarning = false,
+  onConfirm,
+  onCancel,
+}: Props) {
   return (
     <Dialog
       open={request !== null}
@@ -28,6 +37,13 @@ export function TransferConfirmDialog({ request, pending, onConfirm, onCancel }:
       <DialogTitle id="transfer-onay-baslik">Transferi onayla</DialogTitle>
       {request && (
         <DialogContent>
+          {uncertainWarning && (
+            <Alert severity="warning" className="mb-4">
+              Önceki transferin sonucu doğrulanamadı ve bu istek farklı bilgiler içeriyor. Aynı
+              işlem anahtarıyla gönderilecek: önceki transfer işlendiyse bu istek reddedilir, çift
+              transfer olmaz.
+            </Alert>
+          )}
           <dl
             className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm"
             aria-label="Transfer özeti"
@@ -60,7 +76,7 @@ export function TransferConfirmDialog({ request, pending, onConfirm, onCancel }:
             pending ? <CircularProgress size={16} color="inherit" aria-hidden /> : undefined
           }
         >
-          {pending ? 'Gönderiliyor…' : 'Onayla'}
+          {pending ? 'Gönderiliyor…' : uncertainWarning ? 'Yine de gönder' : 'Onayla'}
         </Button>
       </DialogActions>
     </Dialog>

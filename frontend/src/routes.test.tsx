@@ -260,8 +260,9 @@ describe('hesap detayı ve ekstre (Gün 4)', () => {
 
     expect(await screen.findByText('Başlangıç tarihi bitişten sonra olamaz')).toBeInTheDocument();
     expect(screen.queryByTestId('total-incoming')).not.toBeInTheDocument();
-    const grid = screen.getByRole('grid', { name: 'Hesap hareketleri' });
-    expect(within(grid).queryByText('Kira payı')).not.toBeInTheDocument();
+    // Grid hiç çizilmez: kırmızı hatanın altında ne eski satırlar ne de "Satır yok" görünür
+    expect(screen.queryByRole('grid', { name: 'Hesap hareketleri' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Kira payı')).not.toBeInTheDocument();
   });
 
   it('takvimde olmayan tarih (31 Şubat) reddedilir', async () => {

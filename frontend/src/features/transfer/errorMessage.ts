@@ -8,7 +8,8 @@ import { userMessage } from '../../services/http/errors';
 export function transferErrorMessage(error: AppError): string {
   if (error.kind === 'api') {
     if (error.problem.code === 'IDEMPOTENCY_KEY_REUSED') {
-      return 'Bu istek daha önce farklı bilgilerle gönderilmiş. Sayfayı yenileyip tekrar dene.';
+      // Aynı anahtar + farklı gövde: sonucu belirsiz kalan ÖNCEKİ istek backend'de işlenmiş demektir
+      return 'Önceki transferin işlendiği anlaşılıyor, bu istek gönderilmedi. Hesap hareketlerini kontrol et.';
     }
     if (error.status === 429) {
       return 'Çok sık deneme yapıldı. Biraz bekleyip tekrar dene.';
@@ -19,3 +20,8 @@ export function transferErrorMessage(error: AppError): string {
   }
   return userMessage(error);
 }
+
+/** Sonucu belirsiz hata (timeout, 5xx) sonrası gösterilecek metin. "Tekrar dene" DEMEZ. */
+export const UNCERTAIN_MESSAGE =
+  'İşlemin sonucu doğrulanamadı. Tekrar göndermeden önce hesap hareketlerini kontrol et. ' +
+  'Aynı bilgilerle tekrar gönderirsen çift transfer olmaz.';
