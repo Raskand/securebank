@@ -24,13 +24,20 @@ import java.util.Objects;
  */
 public class AccountTransferService {
 
-    private final TransferValidator validator = new TransferValidator();
+    private final TransferValidator validator;
 
     private final AccountRepository accounts;
     private final TransactionRepository transactions;
     private final AuditService audit;
 
     public AccountTransferService(AccountRepository accounts, TransactionRepository transactions, AuditService audit) {
+        this(accounts, transactions, audit, new TransferValidator());
+    }
+
+    /** Validator da constructor'dan: Gün 9'da {@code @Component} olarak enjekte edilecek, testte değiştirilebilir. */
+    public AccountTransferService(AccountRepository accounts, TransactionRepository transactions, AuditService audit,
+                                  TransferValidator validator) {
+        this.validator = Objects.requireNonNull(validator, "validator");
         this.accounts = Objects.requireNonNull(accounts, "accounts");
         this.transactions = Objects.requireNonNull(transactions, "transactions");
         this.audit = Objects.requireNonNull(audit, "audit");
@@ -39,7 +46,8 @@ public class AccountTransferService {
     /**
      * @throws IllegalArgumentException tutar sıfır/negatif, aynı hesap ya da para birimi uyuşmazlığı
      * @throws AccountNotFoundException hesaplardan biri yok
-     * @throws AccountFrozenException / {@link AccountClosedException} hesaplardan biri işleme kapalı
+     * @throws com.securebank.core.exception.AccountFrozenException hesaplardan biri bloke
+     * @throws com.securebank.core.exception.AccountClosedException hesaplardan biri kapalı
      * @throws com.securebank.core.exception.InsufficientBalanceException bakiye yetersiz
      */
     public Transaction transfer(String fromIban, String toIban, Money amount) {
@@ -67,7 +75,6 @@ public class AccountTransferService {
         return tx;
     }
 
-
     /**
      * Kural ihlalini bu katmanın diline çevirir: exception. Gün 9'da {@code @RestControllerAdvice}
      * {@code BankingException.code()} değerini ProblemDetail'e yazacak; girdi hataları 400 olacak.
@@ -76,12 +83,11 @@ public class AccountTransferService {
         return switch (v.reason()) {
             case SAME_ACCOUNT, INVALID_AMOUNT, CURRENCY_MISMATCH -> new IllegalArgumentException(v.message());
             case INSUFFICIENT_BALANCE -> new InsufficientBalanceException(from.getIban());
-            case ACCOUNT_NOT_ACTIVE -> {
-                // Hangi hesabın neden kapalı olduğunu Account bilir: doğru tür (bloke/kapalı) ve maskeli IBAN
-                from.requireActive();
-                to.requireActive();
-                yield new IllegalStateException("ACCOUNT_NOT_ACTIVE ama iki hesap da aktif");
-            }
+            // Hangi hesabın neden kapalı olduğunu Account bilir: doğru tür (bloke/kapalı) ve maskeli IBAN.
+            // Önce ALICI: refactor öncesi davranış (requireCanReceive(to) gönderenden önce çalışıyordu) korunur.
+            case ACCOUNT_NOT_ACTIVE -> to.inactivity()
+                    .or(from::inactivity)
+                    .orElseThrow(() -> new IllegalStateException("ACCOUNT_NOT_ACTIVE ama iki hesap da aktif"));
         };
     }
 }

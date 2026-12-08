@@ -53,7 +53,8 @@ bloke → INVALID_AMOUNT; bloke + bakiye aşımı → ACCOUNT_NOT_ACTIVE), doğr
 ### 2.2 `Account.requireActive()`: durum `switch`'i tek yerde
 Aynı "ACTIVE → geç, FROZEN → `AccountFrozenException`, CLOSED → `AccountClosedException`" `switch`'i hem
 `Account.requireValid` hem `AccountTransferService.requireCanReceive` içinde vardı. Artık `Account.requireActive()`
-public ve ikisi de onu kullanıyor. `default` yok: yeni bir `AccountStatus` eklenirse derleyici burayı kırar.
+public ve ikisi de onu kullanıyor. ~~`default` yok: yeni bir `AccountStatus` eklenirse derleyici burayı kırar.~~
+**Yanlış iddia, §8.1'de düzeltildi:** switch *statement* enum'da exhaustive kontrol edilmez.
 "Hangi hesap neden kapalı" bilgisini `Account` biliyor; servis artık bunu tekrar yazmıyor.
 
 ### 2.3 Testler: backend 74 (+8), CI'da +12 Mockito
@@ -115,4 +116,30 @@ edilecekse main ile güncellenip yeni ortak bileşenlere (`PageHeader`, `ErrorSt
 5. (Full stack) Feature-based klasör yapısının backend karşılığı nedir (package-by-feature vs package-by-layer)? Bu projede backend hangisini kullanıyor?
 
 ## 8. Denetim
-PR merge edildikten sonra "SecureBank geçmiş gün denetimi (PR bazlı)" görevi çalıştırılır; sonuç Jira JOB-8'de ve bu belgenin sonunda.
+
+### 8.0 Not: yanlış SHA
+Denetim görevine ilk çalıştırmada SHA'yı merge yanıtını görmeden yazdım (`1b0d0de`, böyle bir commit yok). Hemen doğru
+SHA (`ce17890`) ile ikinci kez çalıştırıldı; iki koşu da squash commit'i buldu ve aynı sonuca vardı (JOB-8'de iki yorum).
+Ders: SHA'yı merge API'sinin yanıtından al, sonra gönder.
+
+### 8.1 Denetim (PR #29, `ce17890`): 🔧 Düzeltme gerekli · 8/10
+Kriterler: backend 1–3 ✅; FE-1, FE-3, FE-5 ✅; FE-2 🟡 (shared → feature import), FE-4 🟡 (MoneyText aria-label).
+Karar 🔧'in sebebi para akışında bir fail-open. Düzeltme PR'ı: `gun-07/JOB-8-fix`.
+
+| Bulgu | Ne yapıldı | Neden |
+|---|---|---|
+| **(Para)** Belirsiz sonuçta özet hesaplanamazsa `settle('uncertain', undefined)` kaydı **kesin sonuç gibi** siliyordu → sonraki gönderim yeni anahtarla, ilk istek işlendiyse çift transfer. Bu PR'daki tuzlama değişikliğiyle geldi | `settle` belirsiz sonuçta anahtarı **her koşulda** korur; özet yoksa `null` yazılır ve onay dialog'u her isteği "farklı" sayıp uyarır (güvenli taraf). Test: 504 + `crypto.subtle.digest` reddediyor → kayıtta anahtar var, özet `null`; ikinci gönderim aynı anahtarla, dialog uyarıyor | Belirsizlikte hata durumu da güvenli tarafta kalmalı (fail-closed), projenin kendi ilkesi |
+| **(Gizli bug)** `requireActive()` switch *statement*: Java 21'de enum üzerindeki pattern'sız switch statement için exhaustiveness zorunlu değil (JLS 14.11.2). `SUSPENDED` eklenseydi sessizce derlenir, hiçbir şey fırlatmazdı. Javadoc'taki "derleyici kırar" iddiası yanlıştı (Gün 4'ten beri) | `Account.inactivity()`: switch **expression** (`Optional<BankingException>`); `requireActive()` onu kullanıyor. Test: aktif → boş, bloke/kapalı → doğru tür. Gün 4 ve Gün 7 belgelerindeki iddia düzeltildi | Expression her sabiti karşılamak zorunda; derleyici gerçekten kırar |
+| **(Mimari)** `shared/lib/clearClientSession` bir feature'ı import ediyordu; README'deki kural bozuktu | Bağımlılık tersine çevrildi: `shared/lib/sessionCleanup.ts` (`registerSessionCleanup` / `runSessionCleanups`); transfer özelliği kendi temizliğini kaydediyor. ESLint `no-restricted-imports`: `src/shared/**` feature, sayfa ya da layout import ederse hata (geçici ihlalle denendi, kural çalışıyor). Testler: biri hata verse de diğer kancalar çalışıyor, kaydı geri alınan çalışmıyor | Haftanın 5. dersi: kural elle değil makineyle korunur |
+| **(A11y)** `MoneyText`'te `aria-label` rolsüz `<span>` üzerindeydi (ARIA 1.2'de geçersiz; NVDA/VoiceOver okumaz) | Yön adı görünmez **metin** (`sr-only` "Gelen "), işaret `aria-hidden`. Testler `aria-label`'a değil, ekran okuyucunun okuyacağı metne bakıyor | jsdom'daki `getByLabelText` yanıltıcı yeşildi |
+| **(Idiom)** `AccountTransferService` validator'ı alanda `new`'liyordu | Dördüncü constructor parametresi (üç parametreli constructor varsayılanla ona devrediyor) | Gün 9'da `@Component` enjeksiyonu, testte değiştirilebilirlik |
+| **(Idiom)** `isPresent()` + `orElseThrow()` = `get()`'in kibar hâli | `validate(...).map(v -> Failed).orElseGet(() -> execute(...))` | Zayıf konular listesinin 8. maddesi |
+| **(Davranış)** Refactor iki uç durumda davranışı değiştirmişti: iki hesap da kapalıyken artık gönderenin exception'ı fırlıyordu | `ACCOUNT_NOT_ACTIVE` → `to.inactivity().or(from::inactivity)`: önce **alıcı**, refactor öncesi gibi. Characterization test: iki hesap bloke → alıcının exception'ı. Diğer fark (aynı hesap + sıfır tutar → mesaj "Aynı hesaba…") bilinçli: tür aynı, sadece mesaj | "Testler değişmeden geçti" kanıtı, testlerin kapsamadığı uç durumları yakalayamaz |
+| `toException` ulaşılamaz `IllegalStateException` yield ediyordu | `inactivity()` exception'ı fırlatmadan döndürüyor; `orElseThrow` sadece "iki hesap da aktif" (imkânsız) durum için | Yan etkiyle fırlatma yerine açık akış |
+| Javadoc'ta import'u kaldırılmış sınıflara `{@link}` | Tam nitelikli `@throws` | `javadoc -Xdoclint` |
+| `BalanceSummary`'de JSX'te `formatMoney` kalmıştı | `MoneyText` | "JSX'te hep MoneyText" kuralı |
+| Öneri: `IbanText` düğmeleri aynı adda | `aria-label="IBAN'ı kopyala: TR33 **** … 1326"` | Birden çok hesap listelenince ayırt edilebilsin |
+| Öneri: gönderen bloke/kapalı validator testi yok | `TransferValidatorTest.gonderenBlokeVeKapali` | Kural tablosu tam |
+| Stil: çift boş satırlar | Temizlendi | |
+
+Testler: backend 76 (+2) + 13 Mockito (CI), önyüz 160 (+3), coverage %91.

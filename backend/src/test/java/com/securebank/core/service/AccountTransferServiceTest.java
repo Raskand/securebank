@@ -196,6 +196,23 @@ class AccountTransferServiceTest {
             verify(accountRepository, never()).save(any());
         }
 
+        /**
+         * Characterization test (Gün 7 fix denetimi): refactor öncesi alıcı, gönderenden ÖNCE kontrol ediliyordu
+         * ({@code requireCanReceive(to)}). İki hesap da kapalıyken hangi exception'ın fırladığı bu davranışa bağlı.
+         */
+        @Test
+        void ikiHesapDaBlokeIseAlicininExceptioniFirlar() {
+            stubBothAccounts();
+            from.freeze();
+            to.freeze();
+
+            AccountFrozenException e =
+                    assertThrows(AccountFrozenException.class, () -> service.transfer(IBAN_A, IBAN_B, tl("10.00")));
+
+            assertTrue(e.getMessage().contains("TR56****3456"), e.getMessage());
+            verify(accountRepository, never()).save(any());
+        }
+
         @Test
         void gonderenHesapYok() {
             when(accountRepository.findById(IBAN_A)).thenReturn(Optional.empty());

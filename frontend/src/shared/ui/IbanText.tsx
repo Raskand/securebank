@@ -22,7 +22,12 @@ export function IbanText({ iban, copyable = false, className = '' }: Props) {
       {maskIban(iban)}
       {copyable && (
         <Tooltip title="Tam IBAN'ı kopyala">
-          <IconButton size="small" aria-label="IBAN'ı kopyala" onClick={() => void copyIban(iban)}>
+          <IconButton
+            size="small"
+            // Sayfada birden çok hesap olabilir: ekran okuyucu düğmeleri ayırt edebilsin (maskeli IBAN ile)
+            aria-label={`IBAN'ı kopyala: ${maskIban(iban)}`}
+            onClick={() => void copyIban(iban)}
+          >
             <Copy size={14} aria-hidden />
           </IconButton>
         </Tooltip>

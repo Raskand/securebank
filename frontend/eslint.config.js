@@ -48,5 +48,25 @@ export default defineConfig([
       '@typescript-eslint/no-non-null-assertion': 'error',
     },
   },
+  {
+    // Katman kuralı (Gün 7 fix denetimi): shared hiçbir feature'ı, sayfayı ya da layout'u bilmez. README'de yazan
+    // kural elle değil makineyle korunur; ihlal lint'te (ve CI'da) hata verir.
+    files: ['src/shared/**/*.{ts,tsx}'],
+    ignores: ['src/shared/**/*.test.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['**/features/**', '**/pages/**', '**/layouts/**'],
+              message:
+                'shared/ katmanı feature, sayfa ya da layout import edemez (bağımlılık yönü: pages → features → shared).',
+            },
+          ],
+        },
+      ],
+    },
+  },
   prettier, // Prettier ile çakışan biçim kurallarını kapatır; her zaman en sonda olmalı
 ]);
