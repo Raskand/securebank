@@ -214,7 +214,6 @@ java -Dstdout.encoding=UTF-8 -cp target/classes com.securebank.core.concurrency.
 **Bu kilitler neden Gün 10'da yetmeyecek?** `ReentrantLock` sadece **bu JVM** içinde çalışır. Uygulama 2 instance'a ölçeklenince
 ya da hesap her istekte veritabanından yeni nesne olarak gelince kilit hiçbir şeyi korumaz. Orada kilidin yeri veritabanı:
 `SELECT ... FOR UPDATE` (pessimistic) veya `@Version` (optimistic). Sıralı kilit kuralı ise aynen geçerli: `FOR UPDATE` da IBAN sırasıyla alınmalı.
-<<<<<<< HEAD
 
 ## Test: mock, stub, spy (Gün 6)
 
@@ -241,5 +240,3 @@ cd frontend && npm run test:coverage   # Vitest + RTL + MSW; coverage/index.html
 **Ne zaman mock, ne zaman gerçek?** Depolar ve dış servisler mock'lanır (test onların durumuna bağlı olmasın). Değer
 nesneleri (`Money`, `Account`) asla mock'lanmaz: gerçek davranışları test edilen kuralın parçası. Önyüzde de ağ katmanı
 MSW ile stub'lanır, ama `FetchHttpClient`, zod şemaları ve interceptor'lar gerçek çalışır: sözleşme uçtan uca sınanır.
-=======
->>>>>>> origin/main

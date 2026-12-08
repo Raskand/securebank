@@ -1,3 +1,4 @@
+import { clearClientSession } from '../../lib/clearClientSession';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
 import { useService } from '../../services/container/useService';
@@ -14,7 +15,7 @@ export function SessionWatcher() {
   const events = useService(Tokens.events);
 
   useAppEvent('session:expired', () => {
-    queryClient.clear();
+    clearClientSession(queryClient);
     events.emit('notify', { severity: 'info', message: 'Oturumun sona erdi, tekrar giriş yap.' });
     void navigate('/login', { replace: true });
   });

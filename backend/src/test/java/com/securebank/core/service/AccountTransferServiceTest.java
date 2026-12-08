@@ -229,22 +229,28 @@ class AccountTransferServiceTest {
         }
 
         @Test
-        void ayniHesap() {
-            when(accountRepository.findById(IBAN_A)).thenReturn(Optional.of(from));
+        void ayniHesapDepoyaGidilmedenReddedilir() {
+            // Boşluklu/küçük harf yazım da aynı hesap sayılır
+            assertThrows(IllegalArgumentException.class,
+                    () -> service.transfer(IBAN_A, "tr33 0006 1005 1978 6457 8413 26", tl("10.00")));
 
-            assertThrows(IllegalArgumentException.class, () -> service.transfer(IBAN_A, IBAN_A, tl("10.00")));
-            verify(accountRepository, never()).save(any());
+            verifyNoInteractions(accountRepository, transactionRepository, audit);
         }
 
         /**
-         * Geçersiz tutarlar. Negatif ve 3 haneli kuruş zaten {@code Money.of}'ta reddedilir (değer nesnesi geçersiz
-         * durumda var olamaz); sıfır ise servisin kuralı. Hepsinde depoya HİÇ gidilmez.
+         * Servisin KENDİ kuralı: tutar sıfırdan büyük olmalı. Sadece servise ulaşabilen değerler burada; negatif ve
+         * 3 haneli kuruş zaten {@code Money.of}'ta reddedilir (değer nesnesi geçersiz durumda var olamaz) ve onların
+         * testi {@code MoneyTest}'te. Önceki sürümde onlar da buradaydı: hata lambda içindeki {@code tl(...)}'den
+         * geliyordu, servis hiç çağrılmıyordu ve {@code verifyNoInteractions} boş bir iddiaydı (Gün 6 denetimi).
          */
         @ParameterizedTest(name = "[{index}] tutar = \"{0}\"")
-        @ValueSource(strings = {"0", "0.00", "-1", "-0.01", "1.234"})
-        void gecersizTutarlarReddedilirDepoyaGidilmez(String amount) {
-            assertThrows(IllegalArgumentException.class, () -> service.transfer(IBAN_A, IBAN_B, tl(amount)));
+        @ValueSource(strings = {"0", "0.00", "0.0"})
+        void sifirTutarServisteReddedilirDepoyaGidilmez(String amount) {
+            Money zero = tl(amount); // geçerli bir Money: hata servisten gelmeli
+            IllegalArgumentException e =
+                    assertThrows(IllegalArgumentException.class, () -> service.transfer(IBAN_A, IBAN_B, zero));
 
+            assertEquals("Tutar sıfırdan büyük olmalı", e.getMessage());
             verifyNoInteractions(accountRepository, transactionRepository, audit);
         }
     }

@@ -109,3 +109,18 @@ ayrıştırması da sınanıyor. Durumlar: yükleniyor (`delay('infinite')` → 
 
 ## 6. Denetim
 PR merge edildikten sonra "SecureBank geçmiş gün denetimi (PR bazlı)" görevi çalıştırılır; sonuç Jira JOB-7'de ve bu belgenin sonunda.
+
+### 6.1 Denetim (PR #24, `c91e996`): ✅ Merge'e hazır · 8/10 · **Gün 6 kapandı**
+Kriterlerin hepsi ✅ (FE-5 README yüzünden 🟡). Para/güvenlik sorunu yok. Bulgular hemen bir düzeltme PR'ıyla
+(`gun-06/JOB-7-fix`) kapatıldı; README main'de bozuk durduğu için Gün 7'ye bırakılmadı.
+
+| Bulgu | Ne yapıldı | Neden |
+|---|---|---|
+| **(Bug)** `README.md`'ye çözülmemiş merge conflict işaretleri girdi ve main'e ulaştı | 3 satır silindi. CI'a ayrı bir `hygiene` işi eklendi: izlenen dosyalarda conflict işareti ya da `coverage/`, `dist/`, `target/` varsa PR kırılır | **Kök neden:** Gün 6 branch'ine main'i merge ederken çıktıyı `tail -3` ile kestim; sadece `TransferPage.test.tsx` çatışmasını görüp çözdüm, README'deki ikinci çatışma `git add -A` ile işaretleriyle commit'lendi. Dün `coverage/`, bugün conflict işareti: iki gün üst üste aynı tür "gözden kaçan dosya" kazası. Elle dikkat yerine makine kontrolü |
+| **(Gizlilik)** Belirsiz transfer kaydında `JSON.stringify(request)` (tam IBAN, tutar, açıklama) düz metin; çıkışta silinmiyor, aynı sekmede sonraki kullanıcı devralıyor | (1) Kayıtta istek yerine isteğin **SHA-256 özeti** (`crypto.subtle.digest`, `pendingTransferStore.ts`); özet onay dialog'u açılırken bir kez hesaplanıyor. (2) `lib/clearClientSession.ts`: çıkış (`AppLayout`) ve oturum düşmesi (`SessionWatcher`) tek noktadan önbelleği ve bu kaydı temizliyor. Testler: depoda IBAN/tutar yok, özet 64 hex; temizlik sonrası kayıt yok; bozuk kayıt yok sayılıyor | Banka verisi tarayıcı deposunda düz metin durmamalı; yeni bir kalıcı istemci verisi eklenince temizlik tek yerden genişletilir |
+| **(Test)** `@ParameterizedTest`'te 5 değerden 3'ü (`-1`, `-0.01`, `1.234`) servise hiç ulaşmıyordu: hata `Money.of`'tan geliyordu, `verifyNoInteractions` boş iddiaydı | Servis testinde sadece servisin kendi kuralı: `0`, `0.00`, `0.0` (geçerli `Money`, hata mesajı da doğrulanıyor). Negatif/kuruş kuralları zaten `MoneyTest`'te | Test adı ne iddia ediyorsa onu sınamalı |
+| Öneri: "aynı hesap" kontrolü iki `findById`'dan sonraydı | Depoya gitmeden, kanonik IBAN ile (`tr33 0006…` = `TR330006…`). Test `verifyNoInteractions(accountRepository, …)` ile güçlendi | "Ucuz kontroller önce" kuralı |
+| Öneri: iki JSDoc bloğu art arda, biri sahipsiz | Hook dosyası yeniden düzenlendi, depolama `pendingTransferStore.ts`'e taşındı | |
+| Öneri: main'de `frontend` check'i takılı görünüyor | Kontrol edildi: `c91e996`'da `build` ve `frontend` ✅ tamamlanmış (denetim anında hâlâ koşuyordu) | |
+
+Testler: backend 66 + 12 Mockito (CI), önyüz 142.
