@@ -4,9 +4,17 @@ import Skeleton from '@mui/material/Skeleton';
 import { CircleCheck } from 'lucide-react';
 import { Link, useParams } from 'react-router';
 import { ResourceNotFound } from '../components/ResourceNotFound';
+import type { TransferStatus } from '../domain/transfer';
 import { TransferSummary } from '../features/transfer/TransferSummary';
 import { useTransfer } from '../features/transfer/queries';
 import { userMessage } from '../services/http/errors';
+
+/** Ham enum yerine Türkçe metin; `satisfies` yeni bir durum eklenince derlemeyi kırar. */
+const STATUS_TEXT = {
+  COMPLETED: 'Transfer tamamlandı',
+  PENDING_OTP: 'Onay bekliyor (OTP)',
+  FAILED: 'Transfer başarısız, hesabından para çıkmadı',
+} as const satisfies Record<TransferStatus, string>;
 
 export function TransferReceiptPage() {
   const { id = '' } = useParams();
@@ -28,11 +36,7 @@ export function TransferReceiptPage() {
             <CircleCheck size={32} className="text-emerald-600" aria-hidden />
             <div>
               <h1 className="text-2xl font-semibold text-fg">Dekont</h1>
-              <p className="text-sm text-fg-muted">
-                {transfer.data.status === 'COMPLETED'
-                  ? 'Transfer tamamlandı'
-                  : 'Transfer durumu: ' + transfer.data.status}
-              </p>
+              <p className="text-sm text-fg-muted">{STATUS_TEXT[transfer.data.status]}</p>
             </div>
           </header>
           <TransferSummary transfer={transfer.data} />

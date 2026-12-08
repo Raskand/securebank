@@ -3,7 +3,11 @@ import { formatMoney } from '../../domain/money';
 import type { Statement } from '../../domain/statement';
 import { maskIban } from '../../lib/format';
 
-/** Gelen/giden toplamları ve en yüksek 5 işlem. Hepsini backend hesaplar; burada sadece gösterim. */
+/**
+ * Gelen/giden toplamları ve en yüksek 5 işlem. Hepsini backend hesaplar; burada sadece gösterim.
+ * Toplamlar sadece COMPLETED işlemlerden (liste ise bekleyen/başarısızları da gösterir): kullanıcı satırları elle
+ * toplarsa fark çıkmasın diye kartta yazıyor (Gün 4 fix denetimi önerisi).
+ */
 export function StatementTotals({ statement }: { statement: Statement }) {
   return (
     <div className="grid gap-4 lg:grid-cols-3">

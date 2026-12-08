@@ -139,10 +139,11 @@ export function AccountDetailPage() {
             <StatementTotals statement={statement.data} />
           </div>
         )}
-        {account.isSuccess && (
+        {/* Aralık geçersizken grid hiç çizilmez: yoksa kırmızı hatanın altında "Satır yok" da yazardı */}
+        {account.isSuccess && rangeError === null && (
           <TransactionsGrid
             iban={account.data.iban}
-            transactions={rangeError === null ? (statement.data?.transactions ?? []) : []}
+            transactions={statement.data?.transactions ?? []}
             loading={statement.isFetching}
           />
         )}

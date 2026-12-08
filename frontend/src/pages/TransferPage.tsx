@@ -13,7 +13,7 @@ import type { Account } from '../domain/account';
 import type { CreateTransferRequest } from '../domain/transfer';
 import { formatMoney } from '../domain/money';
 import { useAccounts } from '../features/accounts/queries';
-import { transferErrorMessage } from '../features/transfer/errorMessage';
+import { transferErrorMessage, UNCERTAIN_MESSAGE } from '../features/transfer/errorMessage';
 import { FAILURE } from '../features/transfer/failureMessages';
 import { TransferConfirmDialog } from '../features/transfer/TransferConfirmDialog';
 import {
@@ -21,7 +21,11 @@ import {
   toTransferRequest,
   type TransferFormValues,
 } from '../features/transfer/transferFormSchema';
-import { useCreateTransfer, useIdempotencyKey } from '../features/transfer/useCreateTransfer';
+import {
+  isUncertain,
+  useCreateTransfer,
+  useIdempotencyKey,
+} from '../features/transfer/useCreateTransfer';
 import { maskIban } from '../lib/format';
 import { isAppError, userMessage } from '../services/http/errors';
 
@@ -59,9 +63,11 @@ function TransferForm({ accounts }: { accounts: readonly Account[] }) {
   });
 
   const [pendingRequest, setPendingRequest] = useState<CreateTransferRequest | null>(null);
-  const [banner, setBanner] = useState<string | null>(null);
+  const [banner, setBanner] = useState<{ severity: 'error' | 'warning'; text: string } | null>(
+    null,
+  );
   const mutation = useCreateTransfer();
-  const keyFor = useIdempotencyKey();
+  const idempotency = useIdempotencyKey();
   // State güncellemesi asenkron: aynı "tick"teki iki tıklama ikisi de isPending=false görebilir. Ref senkron kilit.
   const inFlight = useRef(false);
 
@@ -77,11 +83,11 @@ function TransferForm({ accounts }: { accounts: readonly Account[] }) {
   const confirm = async () => {
     if (!pendingRequest || inFlight.current) return;
     inFlight.current = true;
+    const request = pendingRequest;
     try {
-      const result = await mutation.mutateAsync({
-        request: pendingRequest,
-        idempotencyKey: keyFor(pendingRequest),
-      });
+      const result = await mutation.mutateAsync({ request, idempotencyKey: idempotency.take() });
+      // Buraya geldiysek yanıt KESİN: başarı ya da iş hatası. Sonraki gönderim yeni anahtar alır.
+      idempotency.settle(request, 'definitive');
       switch (result.outcome) {
         case 'SUCCESS': {
           const { transfer } = result;
@@ -93,7 +99,10 @@ function TransferForm({ accounts }: { accounts: readonly Account[] }) {
               void navigate(`/transfer/${transfer.id}/otp`);
               return;
             case 'FAILED':
-              setBanner('Transfer tamamlanamadı. Hesabından para çıkmadı.');
+              setBanner({
+                severity: 'error',
+                text: 'Transfer tamamlanamadı. Hesabından para çıkmadı.',
+              });
               setPendingRequest(null);
               return;
           }
@@ -102,13 +111,23 @@ function TransferForm({ accounts }: { accounts: readonly Account[] }) {
         case 'FAILED': {
           const failure = FAILURE[result.reason];
           form.setError(failure.field, { message: result.message || failure.message });
-          setBanner(failure.message);
+          setBanner({ severity: 'error', text: failure.message });
           setPendingRequest(null);
           return;
         }
       }
     } catch (error) {
-      setBanner(isAppError(error) ? transferErrorMessage(error) : 'Beklenmeyen bir hata oluştu.');
+      if (isUncertain(error)) {
+        // Anahtar korunur: aynı (ya da değiştirilmiş) istek aynı anahtarla gider, backend çift transferi engeller
+        idempotency.settle(request, 'uncertain');
+        setBanner({ severity: 'warning', text: UNCERTAIN_MESSAGE });
+      } else {
+        idempotency.settle(request, 'definitive');
+        setBanner({
+          severity: 'error',
+          text: isAppError(error) ? transferErrorMessage(error) : 'Beklenmeyen bir hata oluştu.',
+        });
+      }
       setPendingRequest(null);
     } finally {
       inFlight.current = false;
@@ -118,8 +137,8 @@ function TransferForm({ accounts }: { accounts: readonly Account[] }) {
   return (
     <>
       {banner && (
-        <Alert severity="error" onClose={() => setBanner(null)}>
-          {banner}
+        <Alert severity={banner.severity} onClose={() => setBanner(null)}>
+          {banner.text}
         </Alert>
       )}
       <form
@@ -235,6 +254,9 @@ function TransferForm({ accounts }: { accounts: readonly Account[] }) {
       <TransferConfirmDialog
         request={pendingRequest}
         pending={mutation.isPending}
+        uncertainWarning={
+          pendingRequest !== null && idempotency.differsFromUncertain(pendingRequest)
+        }
         onConfirm={() => void confirm()}
         onCancel={() => setPendingRequest(null)}
       />

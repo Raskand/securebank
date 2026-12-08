@@ -93,4 +93,14 @@ class ConcurrencyTest {
         assertInstanceOf(TransferResult.Failed.class, service.transfer(a, a, tl(1)));
         assertEquals(tl(10), service.balanceOf(a));
     }
+
+    @Test
+    void gorevdekiExceptionSessizceYutulmazYuzeyeCikar() {
+        IllegalStateException e = assertThrows(IllegalStateException.class,
+                () -> ConcurrencyExperiment.withdrawConcurrently((account, amount) -> {
+                    throw new UnsupportedOperationException("deney hatası");
+                }));
+
+        assertInstanceOf(UnsupportedOperationException.class, e.getCause());
+    }
 }

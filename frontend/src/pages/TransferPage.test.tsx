@@ -170,7 +170,7 @@ describe('Para transferi formu (Gün 5)', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Çok sık deneme yapıldı');
   });
 
-  it('aynı içerik tekrar gönderilirse AYNI anahtar, tutar değişirse YENİ anahtar', async () => {
+  it('belirsiz sonuç (503) sonrası aynı içerikle tekrar: AYNI anahtar, "Tekrar dene" yerine kontrol uyarısı', async () => {
     let calls = 0;
     server.use(
       http.post('*/api/transfers', () => {
@@ -187,38 +187,118 @@ describe('Para transferi formu (Gün 5)', () => {
       user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Onayla' }));
 
     await onayla();
-    await expectAlert('Geçici hata');
+    await expectAlert('İşlemin sonucu doğrulanamadı');
 
-    // Aynı içerikle tekrar: aynı anahtar (backend ikinci kez para göndermez)
     await user.click(screen.getByRole('button', { name: 'Devam et' }));
-    await onayla();
+    await onayla(); // içerik aynı: uyarı yok, düğme "Onayla"
     await screen.findByRole('heading', { name: 'Transfer onayı (OTP)' });
 
     await waitFor(() => expect(posts).toHaveLength(2));
     expect(posts[1]?.key).toBe(posts[0]?.key);
   });
 
-  it('içerik değişince yeni anahtar üretilir (aynı anahtar + farklı gövde = 422 olurdu)', async () => {
+  it('belirsiz sonuç sonrası İÇERİK değişse de AYNI anahtar gider ve dialog uyarır (çift transfer olmaz)', async () => {
+    let calls = 0;
     server.use(
-      http.post('*/api/transfers', () =>
-        HttpResponse.json({ title: 'Geçici hata', status: 503 }, { status: 503 }),
-      ),
+      http.post('*/api/transfers', () => {
+        calls += 1;
+        return calls === 1
+          ? HttpResponse.json({ title: 'Geçici hata', status: 503 }, { status: 503 })
+          : undefined;
+      }),
     );
     renderTransfer();
     const user = await fillForm(IBANS.ELIF, '10');
     await user.click(
       within(await screen.findByRole('dialog')).getByRole('button', { name: 'Onayla' }),
     );
-    await expectAlert('Geçici hata');
+    await expectAlert('İşlemin sonucu doğrulanamadı');
+
+    await user.type(screen.getByLabelText('Açıklama (isteğe bağlı)'), 'not');
+    await user.click(screen.getByRole('button', { name: 'Devam et' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Önceki transferin sonucu doğrulanamadı');
+    await user.click(within(dialog).getByRole('button', { name: 'Yine de gönder' }));
+
+    await screen.findByRole('heading', { name: 'Dekont' });
+    await waitFor(() => expect(posts).toHaveLength(2));
+    expect(posts[1]?.key).toBe(posts[0]?.key);
+  });
+
+  it('belirsiz istek aslında işlendiyse: değişen içerik aynı anahtarla 422 alır, ikinci transfer YAPILMAZ', async () => {
+    // Backend'i taklit: ilk istek işlendi ama yanıt yolda kayboldu (504). Aynı anahtar + farklı gövde → 422.
+    const seen = new Map<string, string>();
+    server.use(
+      http.post('*/api/transfers', async ({ request }) => {
+        const key = request.headers.get('Idempotency-Key') ?? '';
+        const body = JSON.stringify(await request.json());
+        const earlier = seen.get(key);
+        if (earlier === undefined) {
+          seen.set(key, body);
+          return HttpResponse.json({ title: 'Gateway Timeout', status: 504 }, { status: 504 });
+        }
+        return HttpResponse.json(
+          {
+            title: 'Idempotency key tekrar kullanıldı',
+            status: 422,
+            code: 'IDEMPOTENCY_KEY_REUSED',
+          },
+          { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+        );
+      }),
+    );
+    renderTransfer();
+    const user = await fillForm(IBANS.ELIF, '10');
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Onayla' }),
+    );
+    await expectAlert('İşlemin sonucu doğrulanamadı');
 
     await user.clear(screen.getByLabelText('Tutar'));
     await user.type(screen.getByLabelText('Tutar'), '11');
     await user.click(screen.getByRole('button', { name: 'Devam et' }));
     await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Yine de gönder' }),
+    );
+
+    await expectAlert('Önceki transferin işlendiği anlaşılıyor');
+    expect(screen.queryByRole('heading', { name: 'Dekont' })).not.toBeInTheDocument();
+    await waitFor(() => expect(posts).toHaveLength(2));
+    expect(posts[1]?.key).toBe(posts[0]?.key);
+  });
+
+  it('kesin iş hatası (409) sonrası aynı içerikle tekrar: YENİ anahtar (önbellekteki 409 a takılmaz)', async () => {
+    let calls = 0;
+    server.use(
+      http.post('*/api/transfers', () => {
+        calls += 1;
+        return calls === 1
+          ? HttpResponse.json(
+              {
+                title: 'Yetersiz bakiye',
+                status: 409,
+                code: 'INSUFFICIENT_BALANCE',
+                detail: 'Bakiye yetersiz',
+              },
+              { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+            )
+          : undefined;
+      }),
+    );
+    renderTransfer();
+    const user = await fillForm(IBANS.ELIF, '10');
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Onayla' }),
+    );
+    await expectAlert('Bakiye yetersiz');
+
+    await user.click(screen.getByRole('button', { name: 'Devam et' }));
+    await user.click(
       within(await screen.findByRole('dialog')).getByRole('button', { name: 'Onayla' }),
     );
 
-    await waitFor(() => expect(posts.length).toBeGreaterThanOrEqual(2));
-    expect(posts.at(-1)?.key).not.toBe(posts[0]?.key);
+    await screen.findByRole('heading', { name: 'Dekont' });
+    await waitFor(() => expect(posts).toHaveLength(2));
+    expect(posts[1]?.key).not.toBe(posts[0]?.key);
   });
 });
