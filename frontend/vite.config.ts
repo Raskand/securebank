@@ -40,5 +40,14 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
     css: false,
+    // Gün 6: `npm run test:coverage` → coverage/index.html. Eşik altında komut hata verir (JaCoCo check'in karşılığı).
+    coverage: {
+      provider: 'v8',
+      reporter: ['text-summary', 'html'],
+      // Bileşen ve ekran kodu: sayfalar, özellikler, ortak bileşenler, layout'lar
+      include: ['src/{pages,features,components,layouts}/**/*.tsx'],
+      exclude: ['src/**/*.test.tsx'],
+      thresholds: { lines: 60, statements: 60 },
+    },
   },
 });

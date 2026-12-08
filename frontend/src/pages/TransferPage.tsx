@@ -123,6 +123,15 @@ function TransferForm({ accounts }: { accounts: readonly Account[] }) {
         setBanner({ severity: 'warning', text: UNCERTAIN_MESSAGE });
       } else {
         idempotency.settle(request, 'definitive');
+        if (
+          isAppError(error) &&
+          error.kind === 'api' &&
+          error.problem.code === 'IDEMPOTENCY_KEY_REUSED'
+        ) {
+          // Önceki (belirsiz) transfer işlenmiş. Değiştirilmiş isteği formda bırakmak, kullanıcının onu "düzeltme"
+          // sanıp yeni anahtarla bilinçsizce İKİNCİ transferi göndermesine yol açardı: form sıfırlanır.
+          form.reset();
+        }
         setBanner({
           severity: 'error',
           text: isAppError(error) ? transferErrorMessage(error) : 'Beklenmeyen bir hata oluştu.',

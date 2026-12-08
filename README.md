@@ -214,3 +214,32 @@ java -Dstdout.encoding=UTF-8 -cp target/classes com.securebank.core.concurrency.
 **Bu kilitler neden Gün 10'da yetmeyecek?** `ReentrantLock` sadece **bu JVM** içinde çalışır. Uygulama 2 instance'a ölçeklenince
 ya da hesap her istekte veritabanından yeni nesne olarak gelince kilit hiçbir şeyi korumaz. Orada kilidin yeri veritabanı:
 `SELECT ... FOR UPDATE` (pessimistic) veya `@Version` (optimistic). Sıralı kilit kuralı ise aynen geçerli: `FOR UPDATE` da IBAN sırasıyla alınmalı.
+<<<<<<< HEAD
+
+## Test: mock, stub, spy (Gün 6)
+
+```bash
+cd backend && mvn verify          # JUnit + Mockito; JaCoCo raporu target/site/jacoco/index.html, servis paketi %70 altıysa build kırılır
+cd frontend && npm run test:coverage   # Vitest + RTL + MSW; coverage/index.html, bileşenler %60 altıysa komut kırılır
+```
+
+| Kavram | Backend (JUnit 5 + Mockito) | Önyüz (Vitest + RTL + MSW) | Bu projede örnek |
+|---|---|---|---|
+| Test çerçevesi | `@Test`, `@Nested`, `@BeforeEach` | `it`, `describe`, `beforeEach` | |
+| **Mock** (sahte nesne, çağrılar doğrulanır) | `@Mock AccountRepository` + `verify(repo, times(2)).save(any())` | `vi.fn()` + `expect(fn).toHaveBeenCalledTimes(1)` | `AccountTransferServiceTest` · "çift tıklamada create TEK kez çağrılır" |
+| **Stub** (bu çağrıya şu yanıtı ver) | `when(repo.findById(iban)).thenReturn(Optional.of(acc))` | `server.use(http.get('*/api/accounts', () => HttpResponse.json([])))` | `stubBothAccounts()` · `AccountsPage.test.tsx` (yükleniyor/boş/hata) |
+| **Spy** (gerçek nesne, çağrılar kaydedilir) | `@Spy AuditService` + `verify(audit).record(...)` | `vi.spyOn(crypto, 'randomUUID')` | audit kaydı gerçekten yazılıyor · aynı içerikle tekrar denemede yeni anahtar üretilmiyor |
+| Argüman yakalama | `ArgumentCaptor<Transaction>` + `captor.getValue()` | `fn.mock.calls[0]`, `expect.objectContaining(...)` | kaydedilen `Transaction` · `create(request, key)` argümanları |
+| Hiç çağrılmadı | `verifyNoInteractions(repo)` / `verify(repo, never())` | `expect(fn).not.toHaveBeenCalled()` | geçersiz tutarda depoya gidilmiyor |
+| Çağrı sırası | `InOrder` | `fn.mock.invocationCallOrder` | önce hesaplar, sonra işlem, en son audit |
+| Parametreli test | `@ParameterizedTest` + `@ValueSource` | `it.each([...])` | geçersiz tutarlar · form doğrulama senaryoları |
+| Exception / hata | `assertThrows(InsufficientBalanceException.class, ...)` | `await expect(p).rejects.toMatchObject({ status: 401 })` | yetersiz bakiye, bloke, olmayan hesap · refresh başarısız |
+| Temizlik | `MockitoExtension` her testte yeni mock'lar | `server.resetHandlers()`, `vi.restoreAllMocks()` | `test/setup.ts` |
+| Kullanılmayan kurulum | strict stubs: `UnnecessaryStubbingException` | MSW `onUnhandledFrame: 'error'` (handler'sız istek testi kırar) | |
+| Coverage | JaCoCo `check` (%70, servis paketi) | `@vitest/coverage-v8` `thresholds` (%60, bileşenler) | |
+
+**Ne zaman mock, ne zaman gerçek?** Depolar ve dış servisler mock'lanır (test onların durumuna bağlı olmasın). Değer
+nesneleri (`Money`, `Account`) asla mock'lanmaz: gerçek davranışları test edilen kuralın parçası. Önyüzde de ağ katmanı
+MSW ile stub'lanır, ama `FetchHttpClient`, zod şemaları ve interceptor'lar gerçek çalışır: sözleşme uçtan uca sınanır.
+=======
+>>>>>>> origin/main

@@ -208,6 +208,8 @@ describe('hesap detayı ve ekstre (Gün 4)', () => {
     // Toplamları backend (burada MSW) hesaplar; önyüz sadece formatlar
     expect(await screen.findByTestId('total-incoming')).toHaveTextContent('₺171.950,00');
     expect(screen.getByTestId('total-outgoing')).toHaveTextContent('₺21.889,75');
+    // Liste bekleyen/başarısız işlemleri de gösterir, toplamlar göstermez: kartta açıkça yazar
+    expect(screen.getAllByText('Sadece tamamlanan işlemler')).toHaveLength(2);
 
     const grid = screen.getByRole('grid', { name: 'Hesap hareketleri' });
     expect(within(grid).getByText('Kira payı')).toBeInTheDocument();
