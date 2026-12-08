@@ -19,7 +19,7 @@ Mockito ↔ Vitest karşılaştırma tablosu: [README → "Test: mock, stub, spy
 | FE-1 | Hesaplarım: loading/veri/boş/hata (`server.use` stub) | `pages/AccountsPage.test.tsx` (+ sözleşme ihlali) |
 | FE-2 | Transfer validasyon testleri | `pages/TransferPage.test.tsx` (Gün 5'te yazıldı, 5 senaryo + sınır değer) |
 | FE-3 | Çift tıklamada tek istek (`vi.fn()` mock) | "çift tıklamada create TEK kez çağrılır (vi.fn mock)" |
-| FE-4 | `vi.spyOn` ile en az 1 spy testi | "crypto.randomUUID spy: aynı içerikle tekrar denemede yeni anahtar ÜRETİLMEZ" |
+| FE-4 | `vi.spyOn` ile en az 1 spy testi | "crypto.randomUUID spy: belirsiz sonuçtan sonra tekrar denemede yeni anahtar ÜRETİLMEZ" |
 | FE-5 | Bileşen coverage %60+; README'de Mockito ↔ Vitest tablosu | `vite.config.ts` `thresholds` + `npm run test:coverage` (CI'da zorunlu), README tablosu |
 
 ## 2. Backend

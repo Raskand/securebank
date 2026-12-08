@@ -356,7 +356,7 @@ describe('Transfer formu: vi.fn() mock ve vi.spyOn spy', () => {
     expect(service.getById).toHaveBeenCalledWith(completed.id, expect.any(AbortSignal));
   });
 
-  it('crypto.randomUUID spy: aynı içerikle tekrar denemede yeni anahtar ÜRETİLMEZ, gönderilen anahtar onun ürettiği', async () => {
+  it('crypto.randomUUID spy: belirsiz sonuçtan sonra tekrar denemede yeni anahtar ÜRETİLMEZ, gönderilen anahtar onun ürettiği', async () => {
     // spyOn: GERÇEK randomUUID çalışır (Mockito @Spy), ama çağrılar kaydedilir
     const uuid = vi.spyOn(crypto, 'randomUUID');
     let attempt = 0;
@@ -371,7 +371,7 @@ describe('Transfer formu: vi.fn() mock ve vi.spyOn spy', () => {
       user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Onayla' }));
 
     await onayla();
-    await expectAlert('Geçici hata');
+    await expectAlert('İşlemin sonucu doğrulanamadı'); // 503 = belirsiz sonuç: anahtar korunur
     await user.click(screen.getByRole('button', { name: 'Devam et' }));
     await onayla();
     await screen.findByRole('heading', { name: 'Dekont' });
