@@ -124,3 +124,11 @@ Kriterlerin hepsi ✅ (FE-5 README yüzünden 🟡). Para/güvenlik sorunu yok. 
 | Öneri: main'de `frontend` check'i takılı görünüyor | Kontrol edildi: `c91e996`'da `build` ve `frontend` ✅ tamamlanmış (denetim anında hâlâ koşuyordu) | |
 
 Testler: backend 66 + 12 Mockito (CI), önyüz 142.
+
+### 6.2 Düzeltme denetimi (PR #26, `2e9256a`): ✅ Merge'e hazır · 9/10 · **Gün 6 kapandı**
+Üç sorun ve üç öneri kapandı (FE-5 🟡 → ✅). Kalan küçük maddeler, denetimin önerisiyle **Gün 7 değerlendirme PR'ının
+ilk commit'ine** bırakıldı (karar engeli değil, para/güvenlik sorunu değil):
+- `onValid`'de `requestDigest` reddedilirse (güvensiz bağlam) hata sessizce yutuluyor → banner göster.
+- `clearClientSession`'ın çağrıldığı yerler (`AppLayout`, `SessionWatcher`) test edilmemiş → `session:expired` emit edip kaydın silindiğini doğrula.
+- Öneri: özet tuzsuz; IBAN + tutar düşük entropili → aynı kayıttaki rastgele anahtarı tuz olarak kullan (`digest(key + json)`) ya da HMAC.
+- Öneri: CI'daki `^=======` deseni Markdown setext başlığıyla çakışabilir → `<<<<<<<`/`>>>>>>>` yeterli.
