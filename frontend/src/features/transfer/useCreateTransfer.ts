@@ -37,10 +37,40 @@ export function isUncertain(error: unknown): boolean {
  *   içerik normal işlenir. (İlk sürümde anahtar içeriğe bağlıydı: belirsiz sonuçtan sonra açıklamayı değiştirmek
  *   yeni anahtar → ikinci transfer demekti.)
  */
+/**
+ * Belirsiz istek (anahtar + parmak izi) sessionStorage'da: kullanıcı uyarıya uyup hesap hareketlerine gidip
+ * dönerse ya da sekmeyi yenilerse anahtar KAYBOLMAZ (Gün 5 fix denetimi). Anahtar sır değil; sessionStorage
+ * sekmeye özel ve sekme kapanınca silinir. Depolama yoksa/bozuksa (gizli mod, kota) bellekte devam edilir.
+ */
+const STORE = 'securebank.transfer.uncertain';
+type Uncertain = { key: string; fingerprint: string };
+
+function loadUncertain(): Uncertain | null {
+  try {
+    const raw = sessionStorage.getItem(STORE);
+    if (!raw) return null;
+    const value = JSON.parse(raw) as Partial<Uncertain>;
+    return typeof value.key === 'string' && typeof value.fingerprint === 'string'
+      ? { key: value.key, fingerprint: value.fingerprint }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveUncertain(value: Uncertain | null) {
+  try {
+    if (value) sessionStorage.setItem(STORE, JSON.stringify(value));
+    else sessionStorage.removeItem(STORE);
+  } catch {
+    // depolama kullanılamıyor: bellekteki değerle devam
+  }
+}
+
 export function useIdempotencyKey() {
-  const key = useRef<string | null>(null);
-  // Sonucu belirsiz kalan isteğin parmak izi. State: onay dialog'u render sırasında buna bakıp uyarı gösteriyor.
-  const [uncertain, setUncertain] = useState<string | null>(null);
+  // İlk render'da sessionStorage'dan: önceki ziyaretten belirsiz kalan istek varsa anahtarı devralınır
+  const [uncertain, setUncertain] = useState<Uncertain | null>(loadUncertain);
+  const key = useRef<string | null>(uncertain?.key ?? null);
 
   return {
     /** Olay yöneticisinde çağrılır (render'da değil). */
@@ -49,13 +79,20 @@ export function useIdempotencyKey() {
     hasUncertain: uncertain !== null,
     /** Bu istek, sonucu belirsiz kalan istekten FARKLI içerikte mi? (onay dialog'unda uyarı) */
     differsFromUncertain: (request: CreateTransferRequest) =>
-      uncertain !== null && uncertain !== fingerprint(request),
+      uncertain !== null && uncertain.fingerprint !== fingerprint(request),
     settle: (request: CreateTransferRequest, outcome: 'definitive' | 'uncertain') => {
       if (outcome === 'definitive') {
         key.current = null;
         setUncertain(null);
+        saveUncertain(null);
       } else {
-        setUncertain(fingerprint(request));
+        const value = {
+          key: key.current ?? crypto.randomUUID(),
+          fingerprint: fingerprint(request),
+        };
+        key.current = value.key;
+        setUncertain(value);
+        saveUncertain(value);
       }
     },
   };

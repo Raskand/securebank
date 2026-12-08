@@ -268,8 +268,42 @@ describe('Para transferi formu (Gün 5)', () => {
 
     await expectAlert('Önceki transferin işlendiği anlaşılıyor');
     expect(screen.queryByRole('heading', { name: 'Dekont' })).not.toBeInTheDocument();
+    // Değiştirilmiş istek formda kalmaz: kullanıcı onu "düzeltme" sanıp ikinci transferi göndermesin
+    expect(screen.getByLabelText('Tutar')).toHaveValue('');
     await waitFor(() => expect(posts).toHaveLength(2));
     expect(posts[1]?.key).toBe(posts[0]?.key);
+  });
+
+  it('belirsiz sonuç → sayfadan çık → geri dön: anahtar sessionStorage sayesinde AYNI kalır', async () => {
+    let calls = 0;
+    server.use(
+      http.post('*/api/transfers', () => {
+        calls += 1;
+        return calls === 1
+          ? HttpResponse.json({ title: 'Gateway Timeout', status: 504 }, { status: 504 })
+          : undefined;
+      }),
+    );
+    const first = renderTransfer();
+    let user = await fillForm(IBANS.ELIF, '10');
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Onayla' }),
+    );
+    await expectAlert('İşlemin sonucu doğrulanamadı');
+
+    // Kullanıcı uyarıya uyup hesap hareketlerine gidiyor (form unmount), sonra transfer sayfasına dönüyor
+    first.unmount();
+    renderTransfer();
+    user = await fillForm(IBANS.ELIF, '10');
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Onayla' }),
+    );
+
+    await screen.findByRole('heading', { name: 'Dekont' });
+    await waitFor(() => expect(posts).toHaveLength(2));
+    expect(posts[1]?.key).toBe(posts[0]?.key);
+    // Kesin sonuçtan sonra kayıt temizlenir
+    expect(sessionStorage.getItem('securebank.transfer.uncertain')).toBeNull();
   });
 
   it('kesin iş hatası (409) sonrası aynı içerikle tekrar: YENİ anahtar (önbellekteki 409 a takılmaz)', async () => {

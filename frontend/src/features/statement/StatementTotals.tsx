@@ -21,6 +21,7 @@ export function StatementTotals({ statement }: { statement: Statement }) {
         >
           {formatMoney(statement.totalIncoming)}
         </p>
+        <p className="mt-1 text-xs text-fg-muted">Sadece tamamlanan işlemler</p>
       </div>
       <div className="card">
         <p className="flex items-center gap-1.5 text-sm font-medium text-red-700">
@@ -32,6 +33,7 @@ export function StatementTotals({ statement }: { statement: Statement }) {
         >
           {formatMoney(statement.totalOutgoing)}
         </p>
+        <p className="mt-1 text-xs text-fg-muted">Sadece tamamlanan işlemler</p>
       </div>
       <section className="card" aria-labelledby="en-yuksek-islemler">
         <h3

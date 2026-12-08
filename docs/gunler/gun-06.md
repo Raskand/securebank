@@ -89,14 +89,23 @@ ayrıştırması da sınanıyor. Durumlar: yükleniyor (`delay('infinite')` → 
 `@vitest/coverage-v8`, kapsam: `src/{pages,features,components,layouts}/**/*.tsx`. Eşik satır/ifade %60; şu an %88.6.
 `npm run test:coverage` eşik altında hata verir; CI'daki önyüz adımı artık bunu çalıştırıyor (JaCoCo `check`'in karşılığı).
 
-### 3.5 Testler: 137
+### 3.5 Testler: 140
 
-## 4. Mülakat soruları (kendine sor)
+## 4. Gün 5 fix denetiminden taşınanlar (JOB-6, PR #25, ✅ 9/10)
+| Bulgu | Ne yapıldı | Neden |
+|---|---|---|
+| **(Para kenarı)** Belirsiz anahtar sadece `useRef`/`useState`'te: kullanıcı uyarıya uyup hesap hareketlerine gidip dönünce YENİ anahtar → ilk istek işlendiyse ikinci transfer | `{key, fingerprint}` `sessionStorage`'da (`securebank.transfer.uncertain`); form açılırken devralınır, kesin sonuçta silinir. Depolama yoksa bellekte devam (`try/catch`). Uyarı metni "**Bu sekmede** aynı bilgilerle…" (sessionStorage sekmeye özel). Test: belirsiz sonuç → unmount → yeniden aç → aynı anahtar, sonra kayıt temiz | Metindeki söz ("çift transfer olmaz") her durumda doğru olmalı. Anahtar sır değil; localStorage değil çünkü sekmeler arası paylaşmak gereksiz ve kapanınca kalmamalı |
+| **(Repo)** `frontend/coverage/` (44 dosya, ~10.700 satır) main'e girdi | Bu branch'te `.gitignore`'da `coverage` var ve dosyalar silindi; PR merge olunca main'den çıkar | Üretilen dosya repoda olmaz |
+| **(Belge ↔ kod)** "Sadece tamamlanan işlemler" alt yazısı belgede var, kodda yok | `StatementTotals` Gelen/Giden kartlarına eklendi + test (`getAllByText(...)` → 2) | "Yaptım" denen şey kodda ve testte olmalı |
+| Öneri: 422 `IDEMPOTENCY_KEY_REUSED` sonrası değiştirilmiş istek formda kalıyor | `form.reset()` + test (tutar alanı boş) | Kullanıcı "düzeltme" sanıp yeni anahtarla bilinçsizce ikinci transferi göndermesin |
+| Öneri: `future.get()` zaman aşımsız | `get(30, SECONDS)`; aşılırsa `shutdownNow()` + `IllegalStateException` | Takılan görev CI'ı asılı bırakmasın |
+
+## 5. Mülakat soruları (kendine sor)
 1. Mock ile spy farkı? `@Spy` olan bir nesnede `when(spy.method()).thenReturn(x)` neden gerçek metodu bir kez çağırır, `doReturn(x).when(spy).method()` neden çağırmaz?
 2. `@InjectMocks` yerine neden constructor ile elle kurduk? `@InjectMocks` hangi sırayla enjeksiyon dener ve sessizce ne zaman başarısız olur?
 3. Mockito `final` sınıfı / `static` metodu mock'layabilir mi? (inline mock maker, `mockStatic`) Bunu yapmak zorunda kalmak tasarım hakkında ne söyler?
 4. Coverage %100 olsa da test yetersiz olabilir mi? Bu projeden bir örnek ver. (İpucu: Gün 4'teki FAILED işlem bulgusu.)
 5. (Full stack) Önyüzde ağ katmanını MSW ile stub'ladık ama `FetchHttpClient`'ı mock'lamadık. Backend'de karşılığı ne olurdu: `@WebMvcTest` + `MockMvc` mı, `@MockBean` servis mi? Hangisi neyi test eder?
 
-## 5. Denetim
+## 6. Denetim
 PR merge edildikten sonra "SecureBank geçmiş gün denetimi (PR bazlı)" görevi çalıştırılır; sonuç Jira JOB-7'de ve bu belgenin sonunda.

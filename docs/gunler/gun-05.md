@@ -156,3 +156,13 @@ Backend kriterlerinin hepsi ✅. Karar önyüzdeki idempotency key yaşam döng�
 | Öneri: istemcide mod-97 kontrolü | **Ertelendi → Gün 8–9 (`record Iban`).** Seed ve test IBAN'larının çoğu mod-97'yi geçmiyor (sadece `TR33…1326` geçerli); kontrol eklemek önyüz + backend test verisini yeniden üretmeyi gerektiriyor. IBAN value object'i ile birlikte yapılacak | Kapsam |
 
 Testler: backend 66, önyüz 128.
+
+### 5.3 Düzeltme denetimi (PR #25, `7c48881`): ✅ Merge'e hazır · 9/10 · **Gün 5 kapandı**
+Bütün bulgular kapandı. Kalan üç küçük konu, denetimin önerisiyle Gün 6 PR'ının (#24) ilk commit'inde çözüldü
+(ayrıntı: `gun-06.md` §4):
+- Belirsiz anahtar sadece bileşen belleğindeydi; uyarı metni ise kullanıcıyı sayfadan ayrılmaya yönlendiriyordu → `sessionStorage`.
+- `frontend/coverage/` (44 dosya) bu PR'la yanlışlıkla repoya girdi. Sebep: `coverage` `.gitignore`'a Gün 6 branch'inde
+  eklenmişti, fix branch'i main'den açıldığı için orada yoktu ve `git add -A` raporu aldı.
+- "Sadece tamamlanan işlemler" alt yazısı belgede "yapıldı" diye yazıyordu ama kodda yoktu. Sebep: Python ile yaptığım metin
+  değiştirmesi Prettier'ın biçimlendirdiği JSX ile eşleşmedi ve sessizce boşa düştü; bunu yakalayacak bir test de yoktu.
+  Ders: her değişikliğin testi olmalı, belge koddan sonra yazılmalı.

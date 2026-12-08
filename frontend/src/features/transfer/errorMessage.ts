@@ -24,4 +24,4 @@ export function transferErrorMessage(error: AppError): string {
 /** Sonucu belirsiz hata (timeout, 5xx) sonrası gösterilecek metin. "Tekrar dene" DEMEZ. */
 export const UNCERTAIN_MESSAGE =
   'İşlemin sonucu doğrulanamadı. Tekrar göndermeden önce hesap hareketlerini kontrol et. ' +
-  'Aynı bilgilerle tekrar gönderirsen çift transfer olmaz.';
+  'Bu sekmede aynı bilgilerle tekrar gönderirsen çift transfer olmaz.';

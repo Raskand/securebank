@@ -16,6 +16,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 
@@ -33,6 +34,7 @@ public final class ConcurrencyExperiment {
 
     private static final Currency TRY = Currency.getInstance("TRY");
     static final int THREADS = 100;
+    static final long TASK_TIMEOUT_SECONDS = 30;
     static final int WITHDRAWALS_PER_THREAD = 1_000;
     static final String IBAN_A = "TR330006100519786457841326";
     static final String IBAN_B = "TR560001001234567890123456";
@@ -85,9 +87,13 @@ public final class ConcurrencyExperiment {
             // invokeAll kullanılamaz: hepsi bitene kadar bloklar, ama görevler start.countDown()'ı bekliyor.
             for (Future<Void> future : futures) {
                 try {
-                    future.get();
+                    // Zaman aşımlı: takılan bir görev testi/CI'ı sonsuza kadar asılı bırakmasın
+                    future.get(TASK_TIMEOUT_SECONDS, TimeUnit.SECONDS);
                 } catch (ExecutionException e) {
                     throw new IllegalStateException("Çekim görevi başarısız: " + e.getCause(), e.getCause());
+                } catch (TimeoutException e) {
+                    pool.shutdownNow(); // görevleri kes; close() sonsuza kadar beklemesin
+                    throw new IllegalStateException("Çekim görevi " + TASK_TIMEOUT_SECONDS + " sn içinde bitmedi", e);
                 }
             }
         }

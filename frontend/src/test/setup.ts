@@ -16,5 +16,6 @@ afterEach(() => {
   resetDb(); // sahte veritabanı başa döner
   mockAuth.enforced = false;
   mockAuth.validTokens.clear();
+  sessionStorage.clear(); // belirsiz transfer anahtarı (useIdempotencyKey) testler arası sızmasın
 });
 afterAll(() => server.close());
