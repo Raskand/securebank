@@ -1,24 +1,20 @@
-import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
-import IconButton from '@mui/material/IconButton';
 import Skeleton from '@mui/material/Skeleton';
 import TextField from '@mui/material/TextField';
-import Tooltip from '@mui/material/Tooltip';
-import { ArrowLeft, Copy, Send } from 'lucide-react';
+import { ArrowLeft, Send } from 'lucide-react';
 import { Link, useParams } from 'react-router';
-import { ResourceNotFound } from '../components/ResourceNotFound';
+import { ResourceNotFound } from '../shared/ui/ResourceNotFound';
 import { IbanSchema } from '../domain/iban';
-import { formatMoney } from '../domain/money';
 import { CURRENCY_LABEL } from '../features/accounts/currency';
 import { CurrencyIcon } from '../features/accounts/CurrencyIcon';
 import { useAccount, useStatement } from '../features/accounts/queries';
-import { StatusBadge } from '../features/accounts/StatusBadge';
-import { useCopyIban } from '../features/accounts/useCopyIban';
+import { ErrorState } from '../shared/ui/ErrorState';
+import { IbanText } from '../shared/ui/IbanText';
+import { MoneyText } from '../shared/ui/MoneyText';
+import { StatusChip } from '../shared/ui/StatusChip';
 import { StatementTotals } from '../features/statement/StatementTotals';
 import { TransactionsGrid } from '../features/statement/TransactionsGrid';
 import { useDateRange } from '../features/statement/useDateRange';
-import { maskIban } from '../lib/format';
-import { userMessage } from '../services/http/errors';
 
 export function AccountDetailPage() {
   const { iban: raw = '' } = useParams();
@@ -28,7 +24,6 @@ export function AccountDetailPage() {
   const account = useAccount(iban);
   const { range, error: rangeError, setRange } = useDateRange();
   const statement = useStatement(iban, range, rangeError === null && account.isSuccess);
-  const copyIban = useCopyIban();
 
   const notFound =
     !iban || (account.isError && account.error.kind === 'api' && account.error.status === 404);
@@ -50,7 +45,9 @@ export function AccountDetailPage() {
       </Button>
 
       {account.isPending && <Skeleton variant="rounded" height={120} />}
-      {account.isError && <Alert severity="error">{userMessage(account.error)}</Alert>}
+      {account.isError && (
+        <ErrorState error={account.error} onRetry={() => void account.refetch()} />
+      )}
 
       {account.isSuccess && (
         <header className="card flex flex-wrap items-center gap-4 shadow-sm">
@@ -62,29 +59,15 @@ export function AccountDetailPage() {
                 {CURRENCY_LABEL[account.data.currency]}
               </span>
             </h1>
-            <p className="flex items-center gap-1 font-mono text-sm text-fg-muted">
-              {maskIban(account.data.iban)}
-              <Tooltip title="Tam IBAN'ı kopyala">
-                <IconButton
-                  size="small"
-                  aria-label="IBAN'ı kopyala"
-                  onClick={() => void copyIban(account.data.iban)}
-                >
-                  <Copy size={14} aria-hidden />
-                </IconButton>
-              </Tooltip>
-            </p>
+            <IbanText iban={account.data.iban} copyable className="text-sm text-fg-muted" />
           </div>
           <div className="text-right">
             <p className="text-xs font-medium text-fg-muted">Bakiye</p>
-            <p
-              className="text-2xl font-semibold text-fg tabular-nums"
-              data-testid="account-balance"
-            >
-              {formatMoney(account.data.balance)}
+            <p className="text-2xl font-semibold text-fg">
+              <MoneyText money={account.data.balance} data-testid="account-balance" />
             </p>
           </div>
-          <StatusBadge status={account.data.status} />
+          <StatusChip status={account.data.status} />
           <Button
             variant="contained"
             component={Link}
@@ -126,7 +109,9 @@ export function AccountDetailPage() {
           </div>
         </div>
 
-        {statement.isError && <Alert severity="error">{userMessage(statement.error)}</Alert>}
+        {statement.isError && (
+          <ErrorState error={statement.error} onRetry={() => void statement.refetch()} />
+        )}
         {/*
           Geçersiz aralıkta sorgu atılmaz (skipToken), ama keepPreviousData önceki aralığın verisini tutar. Kırmızı tarih
           alanlarının altında BAŞKA bir aralığın rakamları görünmesin: hata varken veri gösterilmez (Gün 4 denetimi).

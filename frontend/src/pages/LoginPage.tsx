@@ -1,4 +1,4 @@
-import { PagePlaceholder } from '../components/PagePlaceholder';
+import { PagePlaceholder } from '../shared/ui/PagePlaceholder';
 
 export function LoginPage() {
   return (

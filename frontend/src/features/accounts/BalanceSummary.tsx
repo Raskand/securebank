@@ -1,10 +1,9 @@
-import Alert from '@mui/material/Alert';
-import Button from '@mui/material/Button';
 import Skeleton from '@mui/material/Skeleton';
 import type { AccountSummary } from '../../domain/account';
 import { formatMoney } from '../../domain/money';
 import { CURRENCY_LABEL } from './currency';
 import { CurrencyIcon } from './CurrencyIcon';
+import { ErrorState } from '../../shared/ui/ErrorState';
 
 type Props = {
   summary: readonly AccountSummary[] | undefined;
@@ -30,18 +29,12 @@ export function BalanceSummary({ summary, loading, error, onRetry }: Props) {
   }
   if (error) {
     return (
-      <Alert
+      <ErrorState
         severity="warning"
-        action={
-          onRetry && (
-            <Button color="inherit" size="small" onClick={onRetry}>
-              Tekrar dene
-            </Button>
-          )
-        }
-      >
-        Toplam bakiyeler alınamadı: {error}
-      </Alert>
+        title="Toplam bakiyeler alınamadı"
+        message={error}
+        {...(onRetry ? { onRetry } : {})}
+      />
     );
   }
   if (!summary || summary.length === 0) return null;

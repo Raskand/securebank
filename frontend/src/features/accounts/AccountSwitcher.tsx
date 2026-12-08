@@ -1,18 +1,15 @@
 import Button from '@mui/material/Button';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
-import { ArrowUpRight, Check, ChevronDown, Copy, Send } from 'lucide-react';
-import IconButton from '@mui/material/IconButton';
-import Tooltip from '@mui/material/Tooltip';
+import { ArrowUpRight, Check, ChevronDown, Send } from 'lucide-react';
 import { useId, useState, type MouseEvent } from 'react';
 import { Link } from 'react-router';
 import type { Account } from '../../domain/account';
-import { formatMoney } from '../../domain/money';
-import { maskIban } from '../../lib/format';
 import { CURRENCY_LABEL } from './currency';
 import { CurrencyIcon } from './CurrencyIcon';
-import { StatusBadge } from './StatusBadge';
-import { useCopyIban } from './useCopyIban';
+import { IbanText } from '../../shared/ui/IbanText';
+import { MoneyText } from '../../shared/ui/MoneyText';
+import { StatusChip } from '../../shared/ui/StatusChip';
 
 type Props = {
   accounts: readonly Account[];
@@ -30,7 +27,6 @@ export function AccountSwitcher({ accounts, selected, onSelect }: Props) {
   const [anchor, setAnchor] = useState<{ el: HTMLElement; width: number } | null>(null);
   const open = anchor !== null;
   const menuId = useId();
-  const copyIban = useCopyIban();
 
   const toggle = (e: MouseEvent<HTMLButtonElement>) => {
     const el = e.currentTarget;
@@ -62,11 +58,9 @@ export function AccountSwitcher({ accounts, selected, onSelect }: Props) {
               {CURRENCY_LABEL[selected.currency]}
             </span>
           </span>
-          <span className="block truncate font-mono text-sm text-fg-muted">
-            {maskIban(selected.iban)}
-          </span>
+          <IbanText iban={selected.iban} className="block truncate text-sm text-fg-muted" />
         </span>
-        <StatusBadge status={selected.status} />
+        <StatusChip status={selected.status} />
         <ChevronDown
           size={20}
           aria-hidden
@@ -77,20 +71,11 @@ export function AccountSwitcher({ accounts, selected, onSelect }: Props) {
       <div className="px-5 py-6">
         <div className="mb-4 flex items-center gap-1 text-sm text-fg-muted">
           <span>IBAN</span>
-          <span className="font-mono">{maskIban(selected.iban)}</span>
-          <Tooltip title="Tam IBAN'ı kopyala">
-            <IconButton
-              size="small"
-              aria-label="IBAN'ı kopyala"
-              onClick={() => void copyIban(selected.iban)}
-            >
-              <Copy size={16} aria-hidden />
-            </IconButton>
-          </Tooltip>
+          <IbanText iban={selected.iban} copyable />
         </div>
         <p className="text-sm font-medium text-fg-muted">Kullanılabilir bakiye</p>
-        <p className="mt-1 text-4xl font-semibold tracking-tight text-fg tabular-nums">
-          {formatMoney(selected.balance)}
+        <p className="mt-1 text-4xl font-semibold tracking-tight text-fg">
+          <MoneyText money={selected.balance} />
         </p>
         <div className="mt-6 flex flex-wrap gap-3">
           <Button
@@ -138,15 +123,11 @@ export function AccountSwitcher({ accounts, selected, onSelect }: Props) {
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-2 font-medium text-fg">
                   {account.currency} hesabı
-                  {account.status !== 'ACTIVE' && <StatusBadge status={account.status} />}
+                  {account.status !== 'ACTIVE' && <StatusChip status={account.status} />}
                 </span>
-                <span className="block truncate font-mono text-xs text-fg-muted">
-                  {maskIban(account.iban)}
-                </span>
+                <IbanText iban={account.iban} className="block truncate text-xs text-fg-muted" />
               </span>
-              <span className="text-sm font-semibold text-fg tabular-nums">
-                {formatMoney(account.balance)}
-              </span>
+              <MoneyText money={account.balance} className="text-sm font-semibold text-fg" />
               <Check
                 size={18}
                 aria-hidden

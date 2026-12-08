@@ -1,13 +1,12 @@
-import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Skeleton from '@mui/material/Skeleton';
 import { CircleCheck } from 'lucide-react';
 import { Link, useParams } from 'react-router';
-import { ResourceNotFound } from '../components/ResourceNotFound';
+import { ResourceNotFound } from '../shared/ui/ResourceNotFound';
 import type { TransferStatus } from '../domain/transfer';
 import { TransferSummary } from '../features/transfer/TransferSummary';
 import { useTransfer } from '../features/transfer/queries';
-import { userMessage } from '../services/http/errors';
+import { ErrorState } from '../shared/ui/ErrorState';
 
 /** Ham enum yerine Türkçe metin; `satisfies` yeni bir durum eklenince derlemeyi kırar. */
 const STATUS_TEXT = {
@@ -29,7 +28,9 @@ export function TransferReceiptPage() {
   return (
     <section className="mx-auto max-w-xl space-y-6">
       {transfer.isPending && <Skeleton variant="rounded" height={280} />}
-      {transfer.isError && <Alert severity="error">{userMessage(transfer.error)}</Alert>}
+      {transfer.isError && (
+        <ErrorState error={transfer.error} onRetry={() => void transfer.refetch()} />
+      )}
       {transfer.isSuccess && (
         <div className="card space-y-6">
           <header className="flex items-center gap-3">

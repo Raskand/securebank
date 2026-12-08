@@ -1,7 +1,7 @@
 import { ArrowDownLeft, ArrowUpRight, Trophy } from 'lucide-react';
-import { formatMoney } from '../../domain/money';
 import type { Statement } from '../../domain/statement';
-import { maskIban } from '../../lib/format';
+import { IbanText } from '../../shared/ui/IbanText';
+import { MoneyText } from '../../shared/ui/MoneyText';
 
 /**
  * Gelen/giden toplamları ve en yüksek 5 işlem. Hepsini backend hesaplar; burada sadece gösterim.
@@ -15,11 +15,8 @@ export function StatementTotals({ statement }: { statement: Statement }) {
         <p className="flex items-center gap-1.5 text-sm font-medium text-emerald-700">
           <ArrowDownLeft size={16} aria-hidden /> Gelen
         </p>
-        <p
-          className="mt-1 text-2xl font-semibold text-fg tabular-nums"
-          data-testid="total-incoming"
-        >
-          {formatMoney(statement.totalIncoming)}
+        <p className="mt-1 text-2xl font-semibold text-fg">
+          <MoneyText money={statement.totalIncoming} data-testid="total-incoming" />
         </p>
         <p className="mt-1 text-xs text-fg-muted">Sadece tamamlanan işlemler</p>
       </div>
@@ -27,11 +24,8 @@ export function StatementTotals({ statement }: { statement: Statement }) {
         <p className="flex items-center gap-1.5 text-sm font-medium text-red-700">
           <ArrowUpRight size={16} aria-hidden /> Giden
         </p>
-        <p
-          className="mt-1 text-2xl font-semibold text-fg tabular-nums"
-          data-testid="total-outgoing"
-        >
-          {formatMoney(statement.totalOutgoing)}
+        <p className="mt-1 text-2xl font-semibold text-fg">
+          <MoneyText money={statement.totalOutgoing} data-testid="total-outgoing" />
         </p>
         <p className="mt-1 text-xs text-fg-muted">Sadece tamamlanan işlemler</p>
       </div>
@@ -51,14 +45,15 @@ export function StatementTotals({ statement }: { statement: Statement }) {
               return (
                 <li key={t.id} className="flex justify-between gap-2">
                   <span className="truncate text-fg-muted">
-                    {t.description ?? maskIban(incoming ? t.fromIban : t.toIban)}
+                    {t.description ?? (
+                      <IbanText iban={incoming ? t.fromIban : t.toIban} className="text-xs" />
+                    )}
                   </span>
-                  <span
-                    className={`font-medium tabular-nums ${incoming ? 'text-emerald-700' : 'text-red-700'}`}
-                  >
-                    {incoming ? '+' : '−'}
-                    {formatMoney(t.amount)}
-                  </span>
+                  <MoneyText
+                    money={t.amount}
+                    direction={incoming ? 'incoming' : 'outgoing'}
+                    className="font-medium"
+                  />
                 </li>
               );
             })}

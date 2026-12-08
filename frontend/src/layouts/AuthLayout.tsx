@@ -1,5 +1,5 @@
 import { Outlet } from 'react-router';
-import { BrandLogo } from '../components/BrandLogo';
+import { BrandLogo } from '../shared/ui/BrandLogo';
 
 /** Giriş / kayıt ekranları: menüsüz, ortalanmış kart. */
 export function AuthLayout() {

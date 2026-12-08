@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   loadUncertainTransfer,
   saveUncertainTransfer,
-} from '../features/transfer/pendingTransferStore';
+} from '../../features/transfer/pendingTransferStore';
 import { clearClientSession } from './clearClientSession';
 
 describe('clearClientSession (çıkış / oturum düştü)', () => {

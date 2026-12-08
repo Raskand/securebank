@@ -1,5 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query';
-import { clearUncertainTransfer } from '../features/transfer/pendingTransferStore';
+import { clearUncertainTransfer } from '../../features/transfer/pendingTransferStore';
 
 /**
  * Oturum kapanınca (çıkış ya da süre dolması) istemcide kalan kullanıcı verisini TEK noktadan temizler.

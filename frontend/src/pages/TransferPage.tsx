@@ -27,8 +27,12 @@ import {
   useIdempotencyKey,
 } from '../features/transfer/useCreateTransfer';
 import { requestDigest } from '../features/transfer/pendingTransferStore';
-import { maskIban } from '../lib/format';
-import { isAppError, userMessage } from '../services/http/errors';
+import { IbanText } from '../shared/ui/IbanText';
+import { MoneyText } from '../shared/ui/MoneyText';
+import { StatusChip } from '../shared/ui/StatusChip';
+import { isAppError } from '../services/http/errors';
+import { ErrorState } from '../shared/ui/ErrorState';
+import { PageHeader } from '../shared/ui/PageHeader';
 
 const CURRENCY_SYMBOL = { TRY: '₺', USD: '$', EUR: '€' } as const;
 
@@ -37,9 +41,11 @@ export function TransferPage() {
 
   return (
     <section className="mx-auto max-w-xl space-y-6">
-      <h1 className="text-2xl font-semibold text-fg">Para Transferi</h1>
+      <PageHeader title="Para Transferi" />
       {accounts.isPending && <Skeleton variant="rounded" height={320} />}
-      {accounts.isError && <Alert severity="error">{userMessage(accounts.error)}</Alert>}
+      {accounts.isError && (
+        <ErrorState error={accounts.error} onRetry={() => void accounts.refetch()} />
+      )}
       {accounts.isSuccess && <TransferForm accounts={accounts.data} />}
     </section>
   );
@@ -64,9 +70,10 @@ function TransferForm({ accounts }: { accounts: readonly Account[] }) {
   });
 
   // Onay bekleyen istek ve SHA-256 özeti (özet: belirsiz kayıtla karşılaştırma için; istek düz metin saklanmaz)
-  const [pending, setPending] = useState<{ request: CreateTransferRequest; digest: string } | null>(
-    null,
-  );
+  const [pending, setPending] = useState<{
+    request: CreateTransferRequest;
+    digest: string | null;
+  } | null>(null);
   const pendingRequest = pending?.request ?? null;
   const [banner, setBanner] = useState<{ severity: 'error' | 'warning'; text: string } | null>(
     null,
@@ -83,17 +90,28 @@ function TransferForm({ accounts }: { accounts: readonly Account[] }) {
   const onValid = async (values: TransferFormValues) => {
     setBanner(null);
     const request = toTransferRequest(values, accounts);
-    setPending({ request, digest: await requestDigest(request) });
+    const salt = idempotency.uncertainSalt;
+    try {
+      // Özet sadece belirsiz bir önceki istek varsa gerekli (karşılaştırma için, aynı tuzla)
+      setPending({ request, digest: salt ? await requestDigest(request, salt) : null });
+    } catch {
+      // crypto.subtle güvensiz bağlamda (HTTPS/localhost dışı) yok: sessizce hiçbir şey olmaması yerine söyle
+      setBanner({
+        severity: 'error',
+        text: 'Transfer hazırlanamadı. Sayfayı yenileyip tekrar dene.',
+      });
+    }
   };
 
   const confirm = async () => {
     if (!pending || inFlight.current) return;
     inFlight.current = true;
-    const { request, digest } = pending;
+    const { request } = pending;
+    const idempotencyKey = idempotency.take();
     try {
-      const result = await mutation.mutateAsync({ request, idempotencyKey: idempotency.take() });
+      const result = await mutation.mutateAsync({ request, idempotencyKey });
       // Buraya geldiysek yanıt KESİN: başarı ya da iş hatası. Sonraki gönderim yeni anahtar alır.
-      idempotency.settle(digest, 'definitive');
+      idempotency.settle('definitive');
       switch (result.outcome) {
         case 'SUCCESS': {
           const { transfer } = result;
@@ -125,10 +143,13 @@ function TransferForm({ accounts }: { accounts: readonly Account[] }) {
     } catch (error) {
       if (isUncertain(error)) {
         // Anahtar korunur: aynı (ya da değiştirilmiş) istek aynı anahtarla gider, backend çift transferi engeller
-        idempotency.settle(digest, 'uncertain');
+        idempotency.settle(
+          'uncertain',
+          await requestDigest(request, idempotencyKey).catch(() => undefined),
+        );
         setBanner({ severity: 'warning', text: UNCERTAIN_MESSAGE });
       } else {
-        idempotency.settle(digest, 'definitive');
+        idempotency.settle('definitive');
         if (
           isAppError(error) &&
           error.kind === 'api' &&
@@ -182,15 +203,13 @@ function TransferForm({ accounts }: { accounts: readonly Account[] }) {
                   <span className="flex w-full items-center justify-between gap-3">
                     <span>
                       {a.currency} hesabı{' '}
-                      <span className="font-mono text-xs text-fg-muted">{maskIban(a.iban)}</span>
+                      <IbanText iban={a.iban} className="text-xs text-fg-muted" />
                     </span>
-                    <span className="text-sm tabular-nums">
-                      {a.status === 'ACTIVE'
-                        ? formatMoney(a.balance)
-                        : a.status === 'FROZEN'
-                          ? 'Bloke'
-                          : 'Kapalı'}
-                    </span>
+                    {a.status === 'ACTIVE' ? (
+                      <MoneyText money={a.balance} className="text-sm" />
+                    ) : (
+                      <StatusChip status={a.status} />
+                    )}
                   </span>
                 </MenuItem>
               ))}

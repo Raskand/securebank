@@ -6,8 +6,8 @@ import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
 import type { CreateTransferRequest } from '../../domain/transfer';
-import { formatMoney } from '../../domain/money';
-import { maskIban } from '../../lib/format';
+import { IbanText } from '../../shared/ui/IbanText';
+import { MoneyText } from '../../shared/ui/MoneyText';
 
 type Props = {
   request: CreateTransferRequest | null;
@@ -49,11 +49,17 @@ export function TransferConfirmDialog({
             aria-label="Transfer özeti"
           >
             <dt className="text-fg-muted">Gönderen</dt>
-            <dd className="font-mono">{maskIban(request.fromIban)}</dd>
+            <dd>
+              <IbanText iban={request.fromIban} />
+            </dd>
             <dt className="text-fg-muted">Alıcı</dt>
-            <dd className="font-mono">{maskIban(request.toIban)}</dd>
+            <dd>
+              <IbanText iban={request.toIban} />
+            </dd>
             <dt className="text-fg-muted">Tutar</dt>
-            <dd className="text-lg font-semibold tabular-nums">{formatMoney(request.amount)}</dd>
+            <dd className="text-lg font-semibold">
+              <MoneyText money={request.amount} />
+            </dd>
             {request.description && (
               <>
                 <dt className="text-fg-muted">Açıklama</dt>

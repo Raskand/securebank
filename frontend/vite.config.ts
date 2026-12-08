@@ -45,7 +45,7 @@ export default defineConfig({
       provider: 'v8',
       reporter: ['text-summary', 'html'],
       // Bileşen ve ekran kodu: sayfalar, özellikler, ortak bileşenler, layout'lar
-      include: ['src/{pages,features,components,layouts}/**/*.tsx'],
+      include: ['src/{pages,features,shared,layouts}/**/*.tsx'],
       exclude: ['src/**/*.test.tsx'],
       thresholds: { lines: 60, statements: 60 },
     },

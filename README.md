@@ -240,3 +240,75 @@ cd frontend && npm run test:coverage   # Vitest + RTL + MSW; coverage/index.html
 **Ne zaman mock, ne zaman gerçek?** Depolar ve dış servisler mock'lanır (test onların durumuna bağlı olmasın). Değer
 nesneleri (`Money`, `Account`) asla mock'lanmaz: gerçek davranışları test edilen kuralın parçası. Önyüzde de ağ katmanı
 MSW ile stub'lanır, ama `FetchHttpClient`, zod şemaları ve interceptor'lar gerçek çalışır: sözleşme uçtan uca sınanır.
+
+## 1. Hafta: Neler yapıldı (Gün 1–7)
+
+| Gün | Backend (Java 21) | Önyüz (React 19 + TS) | PR'lar · son denetim |
+|---|---|---|---|
+| 1 | `Money` (BigDecimal, para birimine göre ölçek), `Account`, `User`, `IbanMask` | İskelet: Vite, MUI + Tailwind, ServiceContainer (DI), TanStack Query | #16, #17 · ✅ 9/10 |
+| 2 | Record, sealed `TransferResult`, switch pattern matching (Java 21) | zod sözleşmeleri, MSW sahte backend, idempotency, fail-closed API modu | #18, #19 · ✅ 9/10 |
+| 3 | `Repository<T, ID>`, generics + PECS, Comparator | Hesaplarım, hesap seçici, IBAN kopyalama | #20 · ✅ 9/10 |
+| 4 | `BankingException` hiyerarşisi, Stream ile ekstre (`partitioningBy`) | Hesap detayı, MUI X DataGrid, URL'de tarih filtresi, 404 | #21, #23 · ✅ 9,5/10 |
+| 5 | 100 thread deneyi, `ReentrantLock`, deadlock + sıralı kilit | Transfer formu (RHF + zod), onay, çift gönderim koruması, idempotency key | #22, #25 · ✅ 9/10 |
+| 6 | Mockito (mock/stub/spy/captor), JaCoCo %70 | Vitest + MSW `server.use`, `vi.fn`, `vi.spyOn`, coverage %60, 401 → refresh uçtan uca | #24, #26 · ✅ 9/10 |
+| 7 | Refactor: `TransferValidator`, `Account.requireActive` | Ortak bileşenler, `shared/` klasör yapısı, klavye ile transfer testi | bu PR |
+
+**Sayılar:** backend 74 test (+ CI'da 12 Mockito testi; servis paketi coverage ≥ %70), önyüz 157 test (bileşen
+coverage ~%91). Her günün ayrıntısı ve denetim sonuçları: [`docs/gunler/`](docs/gunler/), genel özet:
+[`docs/gunler/eksik-gunler-ozet.md`](docs/gunler/eksik-gunler-ozet.md).
+
+**Bu haftanın 5 önemli dersi** (denetimlerde yakalananlar):
+1. Ekstre toplamları sadece `COMPLETED` işlemlerden hesaplanır; FAILED bir transfer "Giden"e girmemeli (Gün 4).
+2. Idempotency key içeriğe değil **sonuca** bağlıdır: belirsiz sonuçta (timeout, 5xx) anahtar korunur (Gün 5).
+3. Alıcı, gönderenden para çekilmeden ÖNCE kontrol edilir; yoksa para "havada kalır" (Gün 6).
+4. String sayılar alfabetik sıralanır: sayısal sıralama için BigInt karşılaştırma (UI refactor).
+5. Elle dikkat yerine makine kontrolü: conflict işareti ve üretilen dosyalar için CI `hygiene` işi (Gün 6).
+
+## Önyüz
+
+```bash
+cd frontend
+npm install          # package.json değiştiyse (git pull sonrası) tekrar
+npm run dev          # http://localhost:3000, MSW sahte backend ile (API_MODE=msw, sadece geliştirmede)
+npm run test         # Vitest (izleme modu); tek sefer: npx vitest run
+npm run test:coverage
+npm run lint && npm run typecheck
+npm run build        # üretim: API_MODE=http; msw/mock modları üretimde reddedilir (fail-closed)
+```
+
+**Klasör yapısı (feature-based, Gün 7):**
+```
+src/
+  domain/          zod şemaları = API sözleşmesi (Money, Account, Transfer, Statement…), saf yardımcılar (decimal)
+  services/        ServiceContainer (DI), HttpClient + interceptor'lar (auth, refresh), servis arayüzleri
+                   ve Http / InMemory uygulamaları
+  mocks/           MSW handler'ları ve seed verisi (sadece geliştirme ve test; prod bundle'ına girmez)
+  features/
+    accounts/      hesap seçici, para birimi ikonu, hesap sorguları
+    statement/     ekstre: DataGrid, toplamlar, URL'de tarih filtresi
+    transfer/      form şeması, onay dialog'u, idempotency key yaşam döngüsü, dekont özeti
+  shared/
+    ui/            MoneyText, IbanText, StatusChip, PageHeader, ErrorState, EmptyState, ResourceNotFound…
+    lib/           format (maskIban), queryClient, clearClientSession, useCopyIban, status etiketleri
+    system/        oturum izleyici, bildirim merkezi, erişilebilirlik banner'ı
+  layouts/         AppLayout (menü, kullanıcı menüsü), navItems
+  pages/           route seviyesindeki ekranlar (ince: veri + düzen, mantık features/'ta)
+```
+Kural: `pages` → `features` → `shared` / `domain` / `services` yönünde import edilir; `shared` hiçbir feature'ı bilmez.
+
+**Ekranlar:**
+
+| Yol | Ekran | Durum |
+|---|---|---|
+| `/login`, `/register` | Giriş / kayıt | İskelet (Gün 13) |
+| `/accounts` | Hesaplarım: hesap seçici, bakiye, para birimi toplamları | ✅ |
+| `/accounts/:iban` | Hesap detayı: ekstre (DataGrid), tarih filtresi, gelen/giden, en yüksek 5 | ✅ |
+| `/transfer` | Para transferi: form, onay, çift gönderim koruması | ✅ |
+| `/transfer/:id/receipt` | Dekont | ✅ |
+| `/transfer/:id/otp` | OTP onayı | Bilgi ekranı (Gün 17) |
+| `/admin` | Yönetim | İskelet |
+| `*` | 404 | ✅ |
+
+**Erişilebilirlik:** her sayfada tek `h1`, form alanlarında görünür label, ikon düğmelerde
+`aria-label`, renk tek başına anlam taşımaz (`StatusChip` etiketi, `MoneyText` yön adı), transfer formu sadece
+klavyeyle tamamlanabilir (testli: `TransferPage.test.tsx` → "sadece klavye").

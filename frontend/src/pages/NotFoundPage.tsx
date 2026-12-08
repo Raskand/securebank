@@ -1,6 +1,6 @@
 import Button from '@mui/material/Button';
 import { Link } from 'react-router';
-import { BrandLogo } from '../components/BrandLogo';
+import { BrandLogo } from '../shared/ui/BrandLogo';
 
 export function NotFoundPage() {
   return (

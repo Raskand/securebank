@@ -1,4 +1,4 @@
-import { clearClientSession } from '../../lib/clearClientSession';
+import { clearClientSession } from '../lib/clearClientSession';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
 import { useService } from '../../services/container/useService';

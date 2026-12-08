@@ -3,20 +3,16 @@ import { useMemo } from 'react';
 import { trTR } from '@mui/x-data-grid/locales';
 import { ArrowDownLeft, ArrowUpRight } from 'lucide-react';
 import type { Transaction, TransactionStatus } from '../../domain/transaction';
-import { formatMoney } from '../../domain/money';
-import { maskIban } from '../../lib/format';
+import { maskIban } from '../../shared/lib/format';
+import { MoneyText } from '../../shared/ui/MoneyText';
+import { statusLabel } from '../../shared/lib/status';
+import { StatusChip } from '../../shared/ui/StatusChip';
 
 const dateTime = new Intl.DateTimeFormat('tr-TR', {
   dateStyle: 'medium',
   timeStyle: 'short',
   timeZone: 'Europe/Istanbul',
 });
-
-const STATUS_LABEL = {
-  PENDING: 'Bekliyor',
-  COMPLETED: 'Tamamlandı',
-  FAILED: 'Başarısız',
-} as const satisfies Record<TransactionStatus, string>;
 
 type Props = { iban: string; transactions: readonly Transaction[]; loading: boolean };
 
@@ -54,13 +50,13 @@ export function TransactionsGrid({ iban, transactions, loading }: Props) {
           const incoming = row.toIban === iban;
           const Icon = incoming ? ArrowDownLeft : ArrowUpRight;
           return (
-            <span
-              className={`inline-flex items-center gap-1 font-semibold tabular-nums ${incoming ? 'text-emerald-700' : 'text-red-700'}`}
-              aria-label={`${incoming ? 'Gelen' : 'Giden'} ${formatMoney(row.amount)}`}
-            >
-              <Icon size={14} aria-hidden />
-              {incoming ? '+' : '−'}
-              {formatMoney(row.amount)}
+            <span className="inline-flex items-center gap-1 font-semibold">
+              <Icon
+                size={14}
+                aria-hidden
+                className={incoming ? 'text-emerald-700' : 'text-red-700'}
+              />
+              <MoneyText money={row.amount} direction={incoming ? 'incoming' : 'outgoing'} />
             </span>
           );
         },
@@ -69,7 +65,8 @@ export function TransactionsGrid({ iban, transactions, loading }: Props) {
         field: 'status',
         headerName: 'Durum',
         width: 120,
-        valueFormatter: (value: TransactionStatus) => STATUS_LABEL[value],
+        valueFormatter: (value: TransactionStatus) => statusLabel(value),
+        renderCell: ({ row }) => <StatusChip status={row.status} />,
       },
     ],
     [iban],

@@ -15,10 +15,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, LogOut, Menu as MenuIcon, UserRound } from 'lucide-react';
 import { useState, type MouseEvent } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router';
-import { BrandLogo } from '../components/BrandLogo';
-import { navItems } from '../components/navItems';
-import { SessionWatcher } from '../components/system/SessionWatcher';
-import { clearClientSession } from '../lib/clearClientSession';
+import { BrandLogo } from '../shared/ui/BrandLogo';
+import { navItems } from './navItems';
+import { SessionWatcher } from '../shared/system/SessionWatcher';
+import { clearClientSession } from '../shared/lib/clearClientSession';
 import { useService } from '../services/container/useService';
 import { Tokens } from '../services/tokens';
 

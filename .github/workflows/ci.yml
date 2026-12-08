@@ -14,7 +14,8 @@ jobs:
       - uses: actions/checkout@v6
       - name: Conflict işareti yok
         run: |
-          if git grep -nE '^(<<<<<<<|=======|>>>>>>>)( |$)' -- . ':!*.lock' ':!**/package-lock.json'; then
+          # Sadece <<<<<<< ve >>>>>>>: tek başına "=======" Markdown setext başlık alt çizgisiyle çakışır (yanlış pozitif)
+          if git grep -nE '^(<<<<<<<|>>>>>>>)( |$)' -- . ':!*.lock' ':!**/package-lock.json'; then
             echo "::error::Çözülmemiş merge conflict işareti bulundu"
             exit 1
           fi

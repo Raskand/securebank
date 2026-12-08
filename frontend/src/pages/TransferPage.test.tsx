@@ -421,3 +421,74 @@ describe('Transfer formu: vi.fn() mock ve vi.spyOn spy', () => {
     expect(service.create.mock.calls.map(([, key]) => key)).toEqual([generated, generated]);
   });
 });
+
+/**
+ * Gün 7 erişilebilirlik kriteri: transfer formu fare kullanmadan tamamlanabilmeli. Tüm adımlar klavye:
+ * hesap seçimi (ok tuşları), alanlar arası Tab, form gönderimi Enter, onay dialog'unda Tab + Enter.
+ */
+describe('Transfer formu: sadece klavye (a11y)', () => {
+  it('hesap seç → IBAN → tutar → Enter → onay → Enter: dekont', async () => {
+    const user = userEvent.setup();
+    renderTransfer();
+    const select = await screen.findByRole('combobox', { name: 'Gönderen hesap' });
+
+    // Kullanıcı Tab ile forma gelmiş: ilk alan odakta
+    select.focus();
+    await user.keyboard('{Enter}'); // listeyi aç
+    await user.keyboard('{ArrowDown}{Enter}'); // TRY → USD (bloke EUR atlanır)
+    expect(select).toHaveTextContent('USD hesabı');
+    expect(screen.getByText(/Kullanılabilir bakiye: \$3\.200,00/)).toBeInTheDocument();
+
+    // Odak seçicide kaldı: tekrar aç, bir yukarı (TRY), seç
+    await user.keyboard('{Enter}{ArrowUp}{Enter}');
+    expect(select).toHaveTextContent('TRY hesabı');
+
+    await user.tab();
+    expect(screen.getByLabelText('Alıcı IBAN')).toHaveFocus();
+    await user.keyboard(IBANS.ELIF);
+    await user.tab();
+    expect(screen.getByLabelText('Tutar')).toHaveFocus();
+    await user.keyboard('10{Enter}'); // Enter formu gönderir (örtük gönderim)
+
+    const dialog = await screen.findByRole('dialog', { name: 'Transferi onayla' });
+    const onayla = within(dialog).getByRole('button', { name: 'Onayla' });
+    for (let i = 0; i < 4 && document.activeElement !== onayla; i++) {
+      await user.tab(); // dialog odak tuzağı: Tab dialog dışına çıkmaz
+      expect(dialog.contains(document.activeElement)).toBe(true);
+    }
+    expect(onayla).toHaveFocus();
+    await user.keyboard('{Enter}');
+
+    expect(await screen.findByRole('heading', { name: 'Dekont' })).toBeInTheDocument();
+    expect(posts).toHaveLength(1);
+  });
+
+  it("Escape onay dialog'unu kapatır, istek gitmez", async () => {
+    const user = userEvent.setup();
+    renderTransfer();
+    await fillForm(IBANS.ELIF, '10');
+    await screen.findByRole('dialog', { name: 'Transferi onayla' });
+
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(posts).toHaveLength(0);
+  });
+});
+
+describe('Transfer formu: özet hesaplanamazsa (güvensiz bağlam)', () => {
+  it('sessizce hiçbir şey olmaz yerine banner gösterilir', async () => {
+    // Belirsiz kayıt var → onay öncesi özet hesaplanır; crypto.subtle yoksa/başarısızsa
+    sessionStorage.setItem(
+      'securebank.transfer.uncertain',
+      JSON.stringify({ key: 'onceki-anahtar', digest: 'a'.repeat(64) }),
+    );
+    vi.spyOn(crypto.subtle, 'digest').mockRejectedValue(new Error('crypto.subtle yok'));
+    renderTransfer();
+    await fillForm(IBANS.ELIF, '10');
+
+    await expectAlert('Transfer hazırlanamadı');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(posts).toHaveLength(0);
+  });
+});

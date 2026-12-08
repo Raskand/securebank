@@ -1,5 +1,3 @@
-import Alert from '@mui/material/Alert';
-import Button from '@mui/material/Button';
 import Skeleton from '@mui/material/Skeleton';
 import { useSearchParams } from 'react-router';
 import type { Account } from '../domain/account';
@@ -7,6 +5,10 @@ import { AccountSwitcher } from '../features/accounts/AccountSwitcher';
 import { BalanceSummary } from '../features/accounts/BalanceSummary';
 import { useAccountSummary, useAccounts } from '../features/accounts/queries';
 import { userMessage } from '../services/http/errors';
+import { WalletMinimal } from 'lucide-react';
+import { EmptyState } from '../shared/ui/EmptyState';
+import { ErrorState } from '../shared/ui/ErrorState';
+import { PageHeader } from '../shared/ui/PageHeader';
 
 /** Varsayılan hesap: URL'de seçili yoksa TRY hesabı, o da yoksa ilk hesap. */
 function pickSelected(
@@ -31,10 +33,7 @@ export function AccountsPage() {
 
   return (
     <section className="space-y-6">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight text-fg">Hesaplarım</h1>
-        <p className="mt-1 text-fg-muted">Hesabını seç; bakiyeni gör, para gönder.</p>
-      </header>
+      <PageHeader title="Hesaplarım" description="Hesabını seç; bakiyeni gör, para gönder." />
 
       <section aria-labelledby="toplam-varliklar" className="space-y-3">
         <h2
@@ -58,16 +57,7 @@ export function AccountsPage() {
       )}
 
       {accounts.isError && (
-        <Alert
-          severity="error"
-          action={
-            <Button color="inherit" size="small" onClick={() => void accounts.refetch()}>
-              Tekrar dene
-            </Button>
-          }
-        >
-          {userMessage(accounts.error)}
-        </Alert>
+        <ErrorState error={accounts.error} onRetry={() => void accounts.refetch()} />
       )}
 
       {accounts.isSuccess &&
@@ -82,7 +72,11 @@ export function AccountsPage() {
             />
           </div>
         ) : (
-          <p className="text-fg-muted">Henüz hesabın yok.</p>
+          <EmptyState
+            icon={WalletMinimal}
+            title="Henüz hesabın yok."
+            description="Hesap açıldığında burada görünecek."
+          />
         ))}
     </section>
   );
