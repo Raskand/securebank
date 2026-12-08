@@ -36,3 +36,24 @@ export function parseUserAmount(input: string): string | null {
   const cleanWhole = whole.replace(/^0+(?=\d)/, '');
   return fraction === undefined ? `${cleanWhole}.00` : `${cleanWhole}.${fraction.padEnd(2, '0')}`;
 }
+
+/**
+ * İki ondalık STRING'i (işaretli, farklı hane sayılı) BigInt ile karşılaştırır: negatif → a<b, 0 → eşit, pozitif → a>b.
+ * Tablo sıralaması için (fiyat, yüzde, hacim). `Number()` ile sıralamak 2^53 üstünde ya da çok haneli kesirlerde yanılır.
+ */
+export function compareDecimal(a: string, b: string): number {
+  const parse = (v: string) => {
+    const negative = v.startsWith('-');
+    const [whole = '0', fraction = ''] = (negative ? v.slice(1) : v).split('.');
+    return { negative, whole, fraction };
+  };
+  const x = parse(a);
+  const y = parse(b);
+  const digits = Math.max(x.fraction.length, y.fraction.length);
+  const toBig = (p: ReturnType<typeof parse>) => {
+    const n = BigInt(p.whole + p.fraction.padEnd(digits, '0'));
+    return p.negative ? -n : n;
+  };
+  const diff = toBig(x) - toBig(y);
+  return diff === 0n ? 0 : diff < 0n ? -1 : 1;
+}

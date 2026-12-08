@@ -6,6 +6,7 @@ import { InMemoryTokenStore } from './auth/TokenStore';
 import { ServiceContainer } from './container/ServiceContainer';
 import { EventBus, type AppEventMap } from './events/EventBus';
 import { FetchHttpClient } from './http/FetchHttpClient';
+import { HttpMarketService } from './market/MarketService';
 import {
   authHeaderInterceptor,
   availabilityInterceptor,
@@ -70,7 +71,8 @@ export function createAppContainer(
           (r) => new HttpAuthService(r.resolve(Tokens.http), r.resolve(Tokens.tokenStore)),
         )
         .register(Tokens.accounts, (r) => new HttpAccountService(r.resolve(Tokens.http)))
-        .register(Tokens.transfers, (r) => new HttpTransferService(r.resolve(Tokens.http)));
+        .register(Tokens.transfers, (r) => new HttpTransferService(r.resolve(Tokens.http)))
+        .register(Tokens.markets, (r) => new HttpMarketService(r.resolve(Tokens.http)));
 
     case 'mock': {
       if (!options.registerMock) {

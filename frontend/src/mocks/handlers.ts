@@ -5,6 +5,7 @@ import { TransactionSchema } from '../domain/transaction';
 import { TransferSchema } from '../domain/transfer';
 import type { ProblemDetail } from '../services/http/errors';
 import { seedUsers } from './data';
+import { seedMarket } from './market';
 import { maskIban } from '../lib/format';
 import { db } from './db';
 import { summarize } from './summary';
@@ -213,6 +214,11 @@ const getTransfer: HttpResponseResolver = ({ params }) => {
 let session: (typeof seedUsers)[number] | null = null;
 
 export const handlers = [
+  // Piyasa özeti: temsili veri (mocks/market.ts). Oturum gerektirir (bankacılık uygulaması içi ekran).
+  http.get(
+    `${API}/markets/overview`,
+    requireAuth(() => HttpResponse.json(seedMarket)),
+  ),
   http.get(
     `${API}/accounts`,
     requireAuth(() => HttpResponse.json(db.accounts)),
