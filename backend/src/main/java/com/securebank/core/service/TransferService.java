@@ -5,7 +5,10 @@ import com.securebank.core.model.Transaction;
 import com.securebank.core.money.Money;
 import com.securebank.core.transfer.FailureReason;
 import com.securebank.core.transfer.TransferResult;
+import com.securebank.core.transfer.TransferValidator;
+import com.securebank.core.transfer.TransferViolation;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * Transfer iş kuralları. Gün 2: beklenen iş hataları (yetersiz bakiye vb.) exception değil {@link TransferResult.Failed}
@@ -14,25 +17,26 @@ import java.util.Objects;
  */
 public class TransferService {
 
+    /** Kurallar tek yerde (Gün 7). Durumsuz olduğu için varsayılan örnek paylaşılır. */
+    private final TransferValidator validator;
+
+    public TransferService() {
+        this(new TransferValidator());
+    }
+
+    public TransferService(TransferValidator validator) {
+        this.validator = Objects.requireNonNull(validator, "validator");
+    }
+
     public TransferResult transfer(Account from, Account to, Money amount) {
         Objects.requireNonNull(from, "from");
         Objects.requireNonNull(to, "to");
         Objects.requireNonNull(amount, "amount");
 
-        if (from.equals(to)) {
-            return failed(FailureReason.SAME_ACCOUNT, "Aynı hesaba transfer yapılamaz");
-        }
-        if (!amount.isPositive()) {
-            return failed(FailureReason.INVALID_AMOUNT, "Tutar sıfırdan büyük olmalı");
-        }
-        if (!from.getCurrency().equals(to.getCurrency()) || !from.getCurrency().equals(amount.currency())) {
-            return failed(FailureReason.CURRENCY_MISMATCH, "Para birimleri uyuşmuyor");
-        }
-        if (!from.getStatus().allowsTransactions() || !to.getStatus().allowsTransactions()) {
-            return failed(FailureReason.ACCOUNT_NOT_ACTIVE, "Hesaplardan biri işleme kapalı");
-        }
-        if (!from.canWithdraw(amount)) {
-            return failed(FailureReason.INSUFFICIENT_BALANCE, "Yetersiz bakiye");
+        Optional<TransferViolation> violation = validator.validate(from, to, amount);
+        if (violation.isPresent()) {
+            TransferViolation v = violation.orElseThrow(); // get() değil: niyet açık, boşsa anlamlı hata
+            return new TransferResult.Failed(v.reason(), v.message());
         }
 
         // Tüm kontroller geçti: iki hesap da değişir ya da hiçbiri (tek thread için; çok thread Gün 5).
@@ -41,9 +45,6 @@ public class TransferService {
         return new TransferResult.Success(Transaction.completed(from.getIban(), to.getIban(), amount));
     }
 
-    private static TransferResult failed(FailureReason reason, String message) {
-        return new TransferResult.Failed(reason, message);
-    }
 
     /**
      * Sonucu kullanıcı mesajına çevirir: switch pattern matching + record pattern (Java 21).

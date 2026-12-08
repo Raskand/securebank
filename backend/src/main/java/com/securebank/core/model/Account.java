@@ -99,7 +99,15 @@ public final class Account {
         if (!amount.hasSameCurrency(balance)) {
             throw new IllegalArgumentException("Para birimi uyuşmuyor: hesap " + getCurrency() + ", tutar " + amount.currency());
         }
-        // Gün 4: durum, alan exception'ına çevrilir (switch expression, default yok: yeni durum eklenirse derlenmez)
+        requireActive();
+    }
+
+    /**
+     * Hesap işleme açık değilse durumuna uygun alan exception'ı fırlatır. Gün 7 refactor: aynı {@code switch} hem
+     * burada hem {@code AccountTransferService}'te kopyalanmıştı; tek yere indi. {@code default} yok: yeni bir
+     * {@link AccountStatus} eklenirse derleyici burayı kırar.
+     */
+    public void requireActive() {
         switch (status) {
             case ACTIVE -> { }
             case FROZEN -> throw new AccountFrozenException(iban);
