@@ -145,3 +145,9 @@ Kriterlerin hepsi ✅. Karar tek bir para/tutarlılık bulgusu yüzünden 🔧. 
 | Öneri: DataGrid `columns` her render'da yeni | `useMemo(…, [iban])` | MUI X önerisi |
 
 Testler: backend 59, önyüz 88.
+
+### 6.2 Düzeltme denetimi (PR #23, `201f485`): ✅ Merge'e hazır · 9.5/10
+Üç bulgu ve üç öneri kapandı. Yeni öneriler Gün 5 fix PR'ında (`gun-05/JOB-6-fix`) uygulandı: toplam kartlarında
+"Sadece tamamlanan işlemler" alt yazısı, geçersiz aralıkta grid'in hiç çizilmemesi ("Satır yok" ile hata yan yana
+görünmesin), `Statement` record Javadoc'unda alanların farklı kümelerden geldiği. Yükleme sırasındaki `aria-busy`
+testi eklenmedi (görsel durum; davranış testleri yeterli görüldü). **Gün 4 kapandı.**

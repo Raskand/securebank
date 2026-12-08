@@ -135,4 +135,24 @@ Bu, Mockito ↔ MSW `server.use` stub karşılaştırmasının konusu olan **Gü
 5. (Full stack) Kullanıcı "Onayla"ya bastı, istek backend'e ulaştı ve para gitti ama yanıt ağda kayboldu. Önyüz ne gösterir, kullanıcı tekrar denediğinde ne olur? Idempotency key olmasaydı?
 
 ## 5. Denetim
-PR merge edildikten sonra "SecureBank geçmiş gün denetimi (PR bazlı)" görevi çalıştırılır; sonuç Jira JOB-6'da ve bu belgenin sonunda.
+
+### 5.1 Not: denetim neden saatler sonra koştu?
+PR #22 08 Aralık 02:15'te merge edildi ve denetim görevi çalıştırıldı, ama koşu hemen **kullanım limiti**
+(`USAGE_LIMIT_REACHED`) yüzünden durdu. Gün 4 fix denetimi de aynı sebeple kaldı. Görev bozuk değildi; limit sıfırlanınca
+(11:45) ikisi de yeniden çalıştırıldı.
+
+### 5.2 İlk denetim (PR #22, `51fd780`): 🔧 Düzeltme gerekli · 8/10
+Backend kriterlerinin hepsi ✅. Karar önyüzdeki idempotency key yaşam döngüsü yüzünden 🔧 (FE-3 🟡). Düzeltme: `gun-05/JOB-6-fix`.
+
+| Bulgu | Ne yapıldı | Neden |
+|---|---|---|
+| **(Para)** Anahtar içeriğe bağlıydı: belirsiz sonuçtan (timeout/5xx) sonra içerik değişince yeni anahtar → backend ilk isteği işlediyse **ikinci transfer** | Anahtar artık **sonuca** bağlı (`useIdempotencyKey`): kesin sonuç (2xx ya da iş hatası 4xx) anahtarı yeniler; belirsiz sonuç (`isUncertain`: ağ/timeout, 5xx, 408, bozuk 2xx) anahtarı **içerik değişse bile** korur. Önceki istek işlendiyse backend aynı anahtar + farklı gövde için 422 döner, çift transfer olmaz | §3.3'teki gerekçem eksikti: 422'yi "kaçınılacak hata" sandım, oysa belirsiz durumda 422 tam istenen güvenlik ağı |
+| (Para, tersi) 409 sonrası aynı içerik → aynı anahtar → backend'de cache'lenmiş 409 sonsuza kadar döner | 409 kesin sonuç: anahtar yenilenir. Test: "409 sonrası aynı içerikle tekrar: YENİ anahtar" | Para gelince kullanıcı tekrar gönderebilmeli |
+| Belirsiz durumda banner "Tekrar dene" havası veriyordu | Uyarı (sarı): "İşlemin sonucu doğrulanamadı. Tekrar göndermeden önce hesap hareketlerini kontrol et. Aynı bilgilerle tekrar gönderirsen çift transfer olmaz." Belirsiz istek varken içerik değiştiyse onay dialog'unda ek uyarı ve düğme "Yine de gönder". 422 metni: "Önceki transferin işlendiği anlaşılıyor, bu istek gönderilmedi." | Kullanıcı önce durumu kontrol etmeli |
+| **(Test)** `withdrawConcurrently` `Future`'ları okumuyordu: görevdeki exception sessizce yutuluyordu | Future'lar toplanıp `get()` ediliyor, `ExecutionException` → `IllegalStateException(cause)`. `invokeAll` kullanılamadı: hepsi bitene kadar bloklar, görevler ise `start.countDown()`'ı bekliyor. Test: `gorevdekiExceptionSessizceYutulmazYuzeyeCikar` | Hatanın nedeni görülmeli |
+| **(Test)** Test adı içerikle uyuşmuyordu | İdempotency testleri yeniden yazıldı (4 test): belirsiz + aynı içerik → aynı anahtar; belirsiz + farklı içerik → aynı anahtar ve uyarı; belirsiz istek aslında işlendiyse → 422, dekont yok; 409 sonrası → yeni anahtar | |
+| Öneri: `AccountLocks` map'i hiç küçülmüyor | Javadoc'a "bilinen sınır" notu (Gün 10'da kalkacak; kalsaydı `Striped` kilit) | |
+| Öneri: dekontta ham enum (`PENDING_OTP`) | `STATUS_TEXT` (`satisfies Record<TransferStatus, string>`) | |
+| Öneri: istemcide mod-97 kontrolü | **Ertelendi → Gün 8–9 (`record Iban`).** Seed ve test IBAN'larının çoğu mod-97'yi geçmiyor (sadece `TR33…1326` geçerli); kontrol eklemek önyüz + backend test verisini yeniden üretmeyi gerektiriyor. IBAN value object'i ile birlikte yapılacak | Kapsam |
+
+Testler: backend 66, önyüz 128.

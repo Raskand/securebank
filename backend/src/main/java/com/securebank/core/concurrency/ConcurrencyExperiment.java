@@ -7,12 +7,15 @@ import com.securebank.core.money.Money;
 import com.securebank.core.service.TransferService;
 import java.time.Duration;
 import java.util.Currency;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.BrokenBarrierException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 
@@ -66,16 +69,27 @@ public final class ConcurrencyExperiment {
 
         // ExecutorService Java 19+ AutoCloseable: close() tüm görevlerin bitmesini bekler
         try (ExecutorService pool = Executors.newFixedThreadPool(THREADS)) {
+            List<Future<Void>> futures = new ArrayList<>(THREADS);
             for (int t = 0; t < THREADS; t++) {
-                pool.submit(() -> {
+                futures.add(pool.submit(() -> {
                     start.await();
                     for (int i = 0; i < WITHDRAWALS_PER_THREAD; i++) {
                         withdraw.withdraw(account, one);
                     }
                     return null;
-                });
+                }));
             }
             start.countDown();
+            // Future'lar okunmazsa görevdeki exception SESSİZCE yutulur; sonuçta sadece "bakiye yanlış" görülür, nedeni
+            // görülmez (Gün 5 denetimi). get() görevin exception'ını ExecutionException olarak yüzeye çıkarır.
+            // invokeAll kullanılamaz: hepsi bitene kadar bloklar, ama görevler start.countDown()'ı bekliyor.
+            for (Future<Void> future : futures) {
+                try {
+                    future.get();
+                } catch (ExecutionException e) {
+                    throw new IllegalStateException("Çekim görevi başarısız: " + e.getCause(), e.getCause());
+                }
+            }
         }
         return account.getBalance();
     }

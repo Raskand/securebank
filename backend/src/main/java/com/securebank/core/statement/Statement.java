@@ -9,6 +9,10 @@ import java.util.Objects;
 /**
  * Hesap ekstresi: tarih aralığındaki işlemler (en yeniden eskiye), gelen/giden toplamları ve en yüksek 5 işlem.
  * Listeler değiştirilemez (compact constructor'da {@code List.copyOf}).
+ *
+ * <p><b>Alanlar farklı kümelerden gelir:</b> {@code transactions} aralıktaki TÜM işlemlerdir (PENDING/FAILED dahil,
+ * durumlarıyla gösterilir); {@code totalIncoming}, {@code totalOutgoing} ve {@code topTransactions} ise SADECE
+ * COMPLETED işlemlerden hesaplanır. Gün 9'da DTO'ya / OpenAPI'ye çevirirken bu kural korunmalı ve belgelenmeli.
  */
 public record Statement(
         String iban,
