@@ -21,7 +21,7 @@ const DIRECTION = {
  * - Tutar string olarak gelir, `formatMoney` (Intl.NumberFormat) biçimler: number aritmetiği yok.
  * - İşaret METİN olarak eklenir; tutar negatife çevrilmez.
  * - `tabular-nums`: rakamlar eşit genişlikte, sütunlarda alt alta hizalı.
- * - Yön varsa ekran okuyucuya "Gelen ₺85.000,00" okunur (renk tek başına anlam taşımaz).
+ * - Yön varsa ekran okuyucuya "Gelen ₺85.000,00" okunur (görünmez metin; renk tek başına anlam taşımaz).
  */
 export function MoneyText({ money, direction, className = '', 'data-testid': testId }: Props) {
   const text = formatMoney(money);
@@ -33,13 +33,12 @@ export function MoneyText({ money, direction, className = '', 'data-testid': tes
     );
   }
   const d = DIRECTION[direction];
+  // aria-label rolü olmayan <span>'de geçersiz (ARIA 1.2: generic rol isim alamaz), ekran okuyucular okumaz
+  // (Gün 7 fix denetimi). Yön adı görünmez METİN olarak eklenir; işaret ekran okuyucudan gizlenir.
   return (
-    <span
-      className={`tabular-nums ${d.color} ${className}`}
-      aria-label={`${d.label} ${text}`}
-      data-testid={testId}
-    >
-      {d.sign}
+    <span className={`tabular-nums ${d.color} ${className}`} data-testid={testId}>
+      <span className="sr-only">{d.label} </span>
+      <span aria-hidden>{d.sign}</span>
       {text}
     </span>
   );

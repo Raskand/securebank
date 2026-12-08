@@ -87,4 +87,14 @@ class TransferValidatorTest {
         assertEquals(tl("100.00"), from.getBalance());
         assertEquals(tl("0.00"), to.getBalance());
     }
+
+    @Test
+    void gonderenBlokeVeKapali() {
+        from.freeze();
+        assertEquals(FailureReason.ACCOUNT_NOT_ACTIVE, reasonOf(validator.validate(from, to, tl("1.00"))));
+
+        Account empty = Account.open("TR990001000000000000000001", User.create("z", "hash", Role.CUSTOMER), TRY);
+        empty.close();
+        assertEquals(FailureReason.ACCOUNT_NOT_ACTIVE, reasonOf(validator.validate(empty, to, tl("1.00"))));
+    }
 }

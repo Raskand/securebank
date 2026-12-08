@@ -143,9 +143,10 @@ function TransferForm({ accounts }: { accounts: readonly Account[] }) {
     } catch (error) {
       if (isUncertain(error)) {
         // Anahtar korunur: aynı (ya da değiştirilmiş) istek aynı anahtarla gider, backend çift transferi engeller
+        // Özet hesaplanamasa da (null) anahtar korunur: belirsizlikte güvenli taraf
         idempotency.settle(
           'uncertain',
-          await requestDigest(request, idempotencyKey).catch(() => undefined),
+          await requestDigest(request, idempotencyKey).catch(() => null),
         );
         setBanner({ severity: 'warning', text: UNCERTAIN_MESSAGE });
       } else {

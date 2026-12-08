@@ -1,9 +1,9 @@
 import Skeleton from '@mui/material/Skeleton';
 import type { AccountSummary } from '../../domain/account';
-import { formatMoney } from '../../domain/money';
 import { CURRENCY_LABEL } from './currency';
 import { CurrencyIcon } from './CurrencyIcon';
 import { ErrorState } from '../../shared/ui/ErrorState';
+import { MoneyText } from '../../shared/ui/MoneyText';
 
 type Props = {
   summary: readonly AccountSummary[] | undefined;
@@ -51,7 +51,9 @@ export function BalanceSummary({ summary, loading, error, onRetry }: Props) {
             <p className="text-xs font-medium text-fg-muted">
               {CURRENCY_LABEL[s.currency]} · {s.accountCount} hesap
             </p>
-            <p className="text-lg font-semibold text-fg tabular-nums">{formatMoney(s.total)}</p>
+            <p className="text-lg font-semibold text-fg">
+              <MoneyText money={s.total} />
+            </p>
           </div>
         </li>
       ))}

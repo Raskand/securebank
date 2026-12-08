@@ -52,22 +52,27 @@ export function useIdempotencyKey() {
     uncertainSalt: uncertain?.key ?? null,
     /** Bu istek (aynı tuzla özeti), sonucu belirsiz kalan istekten FARKLI mı? (onay dialog'unda uyarı) */
     differsFromUncertain: (digest: string | null) =>
-      uncertain !== null && uncertain.digest !== digest,
+      // Özetlerden biri yoksa karşılaştırılamaz: güvenli taraf "farklı" saymak (uyarı göster)
+      uncertain !== null &&
+      (uncertain.digest === null || digest === null || uncertain.digest !== digest),
     /**
      * Kesin sonuç: kayıt silinir, sonraki gönderim yeni anahtar alır.
-     * Belirsiz sonuç: anahtar korunur; kayda isteğin bu anahtarla tuzlanmış özeti yazılır.
+     * Belirsiz sonuç: anahtar HER ZAMAN korunur (Gün 7 fix denetimi). Önceki sürümde özet hesaplanamazsa
+     * (`digest` undefined) kayıt kesin sonuç gibi siliniyordu: sonraki gönderim YENİ anahtarla gider, ilk istek
+     * işlendiyse çift transfer olurdu (fail-open). Özet yoksa `null` yazılır: onay dialog'u her isteği "farklı"
+     * sayıp uyarır, ama aynı anahtar gider ve backend çift transferi engeller (fail-closed).
      */
-    settle: (outcome: 'definitive' | 'uncertain', digest?: string) => {
-      if (outcome === 'definitive' || digest === undefined) {
+    settle: (outcome: 'definitive' | 'uncertain', digest: string | null = null) => {
+      if (outcome === 'definitive') {
         key.current = null;
         setUncertain(null);
         saveUncertainTransfer(null);
-      } else {
-        const value = { key: key.current ?? crypto.randomUUID(), digest };
-        key.current = value.key;
-        setUncertain(value);
-        saveUncertainTransfer(value);
+        return;
       }
+      const value = { key: key.current ?? crypto.randomUUID(), digest };
+      key.current = value.key;
+      setUncertain(value);
+      saveUncertainTransfer(value);
     },
   };
 }

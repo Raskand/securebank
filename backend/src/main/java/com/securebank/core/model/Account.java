@@ -2,11 +2,13 @@ package com.securebank.core.model;
 
 import com.securebank.core.exception.AccountClosedException;
 import com.securebank.core.exception.AccountFrozenException;
+import com.securebank.core.exception.BankingException;
 import com.securebank.core.exception.InsufficientBalanceException;
 import com.securebank.core.money.Money;
 import java.util.Currency;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -103,16 +105,26 @@ public final class Account {
     }
 
     /**
-     * Hesap işleme açık değilse durumuna uygun alan exception'ı fırlatır. Gün 7 refactor: aynı {@code switch} hem
-     * burada hem {@code AccountTransferService}'te kopyalanmıştı; tek yere indi. {@code default} yok: yeni bir
-     * {@link AccountStatus} eklenirse derleyici burayı kırar.
+     * Hesap işleme kapalıysa durumuna uygun alan exception'ı (FIRLATMADAN döner); açıksa boş.
+     *
+     * <p>Switch EXPRESSION: tüm sabitleri karşılamak zorunlu, yeni bir {@link AccountStatus} eklenirse derlenmez.
+     * Gün 7 fix: önceki sürüm switch STATEMENT'tı ({@code switch (status) { case … -> … }}). Java 21'de pattern'sız,
+     * enum üzerindeki switch statement için exhaustiveness zorunlu DEĞİL (JLS 14.11.2): yeni durum sessizce derlenir ve
+     * hiçbir şey fırlatmazdı. Javadoc'taki "derleyici kırar" iddiası yanlıştı.
      */
+    public Optional<BankingException> inactivity() {
+        return switch (status) {
+            case ACTIVE -> Optional.empty();
+            case FROZEN -> Optional.of(new AccountFrozenException(iban));
+            case CLOSED -> Optional.of(new AccountClosedException(iban));
+        };
+    }
+
+    /** Hesap işleme kapalıysa durumuna uygun alan exception'ını fırlatır. */
     public void requireActive() {
-        switch (status) {
-            case ACTIVE -> { }
-            case FROZEN -> throw new AccountFrozenException(iban);
-            case CLOSED -> throw new AccountClosedException(iban);
-        }
+        inactivity().ifPresent(e -> {
+            throw e;
+        });
     }
 
     /**

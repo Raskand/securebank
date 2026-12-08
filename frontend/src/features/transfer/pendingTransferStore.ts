@@ -1,4 +1,5 @@
 import type { CreateTransferRequest } from '../../domain/transfer';
+import { registerSessionCleanup } from '../../shared/lib/sessionCleanup';
 
 /**
  * Sonucu belirsiz kalan transferin kaydı (sessionStorage, sekmeye özel). İçinde SADECE idempotency anahtarı ve isteğin
@@ -7,7 +8,8 @@ import type { CreateTransferRequest } from '../../domain/transfer';
  */
 const STORE = 'securebank.transfer.uncertain';
 
-export type UncertainTransfer = { key: string; digest: string };
+/** `digest` null: belirsiz sonuçtan sonra özet hesaplanamadı; anahtar yine de korunur. */
+export type UncertainTransfer = { key: string; digest: string | null };
 
 /**
  * İsteğin TUZLU SHA-256 özeti (hex). Tuz = aynı kayıttaki rastgele idempotency anahtarı (Gün 6 fix denetimi).
@@ -26,7 +28,8 @@ export function loadUncertainTransfer(): UncertainTransfer | null {
     const raw = sessionStorage.getItem(STORE);
     if (!raw) return null;
     const value = JSON.parse(raw) as Partial<UncertainTransfer>;
-    return typeof value.key === 'string' && typeof value.digest === 'string'
+    return typeof value.key === 'string' &&
+      (typeof value.digest === 'string' || value.digest === null)
       ? { key: value.key, digest: value.digest }
       : null;
   } catch {
@@ -47,3 +50,6 @@ export function saveUncertainTransfer(value: UncertainTransfer | null): void {
 export function clearUncertainTransfer(): void {
   saveUncertainTransfer(null);
 }
+
+// Modül yüklenince kaydolur: transfer özelliği hiç yüklenmediyse silinecek kayıt da yoktur.
+registerSessionCleanup(clearUncertainTransfer);

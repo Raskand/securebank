@@ -492,3 +492,47 @@ describe('Transfer formu: özet hesaplanamazsa (güvensiz bağlam)', () => {
     expect(posts).toHaveLength(0);
   });
 });
+
+describe('Transfer formu: belirsiz sonuç + özet hesaplanamıyor (Gün 7 fix)', () => {
+  it('anahtar YİNE DE korunur: ikinci gönderim aynı anahtarla gider ve dialog uyarır (fail-closed)', async () => {
+    let calls = 0;
+    server.use(
+      http.post('*/api/transfers', () => {
+        calls += 1;
+        return calls === 1
+          ? HttpResponse.json({ title: 'Gateway Timeout', status: 504 }, { status: 504 })
+          : undefined;
+      }),
+    );
+    // Belirsiz sonuçtan sonra özet hesaplanamıyor (ör. crypto.subtle güvensiz bağlamda reddediyor)
+    vi.spyOn(crypto.subtle, 'digest').mockRejectedValue(new Error('crypto.subtle yok'));
+    renderTransfer();
+    const user = await fillForm(IBANS.ELIF, '10');
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Onayla' }),
+    );
+    await expectAlert('İşlemin sonucu doğrulanamadı');
+
+    // Kayıt silinmedi: anahtar var, özet yok
+    const stored = JSON.parse(
+      sessionStorage.getItem('securebank.transfer.uncertain') ?? 'null',
+    ) as {
+      key: string;
+      digest: string | null;
+    } | null;
+    expect(stored).toMatchObject({ digest: null });
+    expect(stored?.key).toMatch(/^[0-9a-f-]{36}$/);
+
+    vi.restoreAllMocks(); // ikinci denemede özet yine hesaplanabilir
+    await user.click(screen.getByRole('button', { name: 'Devam et' }));
+    const dialog = await screen.findByRole('dialog');
+    // Özetler karşılaştırılamaz → güvenli taraf: "farklı istek" uyarısı
+    expect(dialog).toHaveTextContent('Önceki transferin sonucu doğrulanamadı');
+    await user.click(within(dialog).getByRole('button', { name: 'Yine de gönder' }));
+
+    await screen.findByRole('heading', { name: 'Dekont' });
+    await waitFor(() => expect(posts).toHaveLength(2));
+    expect(posts[1]?.key).toBe(posts[0]?.key);
+    expect(posts[0]?.key).toBe(stored?.key);
+  });
+});

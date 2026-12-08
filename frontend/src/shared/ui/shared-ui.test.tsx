@@ -24,7 +24,16 @@ describe('ortak bileşenler (Gün 7)', () => {
     expect(screen.getByText('₺85.000,00')).toBeInTheDocument();
 
     rerender(<MoneyText money={money} direction="outgoing" />);
-    expect(screen.getByLabelText('Giden ₺85.000,00')).toHaveTextContent('−₺85.000,00');
+    const el = screen.getByText(
+      (_, e) =>
+        e?.textContent === 'Giden −₺85.000,00' &&
+        e.tagName === 'SPAN' &&
+        e.querySelector('.sr-only') !== null,
+    );
+    // Yön adı görünmez METİN (ekran okuyucu okur), işaret ekran okuyucudan gizli, aria-label yok
+    expect(el.querySelector('.sr-only')).toHaveTextContent('Giden');
+    expect(el.querySelector('[aria-hidden]')).toHaveTextContent('−');
+    expect(el).not.toHaveAttribute('aria-label');
   });
 
   it('IbanText: ekranda maskeli; kopyalanınca TAM IBAN panoya', async () => {
@@ -40,7 +49,7 @@ describe('ortak bileşenler (Gün 7)', () => {
       expect(screen.getByText('TR33 **** **** **** **** **** 1326')).toBeInTheDocument();
       expect(screen.queryByText(/0006100519786457841326/)).not.toBeInTheDocument();
 
-      await userEvent.click(screen.getByRole('button', { name: "IBAN'ı kopyala" }));
+      await userEvent.click(screen.getByRole('button', { name: /IBAN'ı kopyala/ }));
       expect(writeText).toHaveBeenCalledWith(IBAN);
     } finally {
       if (original) Object.defineProperty(navigator, 'clipboard', original);

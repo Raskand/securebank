@@ -6,9 +6,7 @@ import com.securebank.core.money.Money;
 import com.securebank.core.transfer.FailureReason;
 import com.securebank.core.transfer.TransferResult;
 import com.securebank.core.transfer.TransferValidator;
-import com.securebank.core.transfer.TransferViolation;
 import java.util.Objects;
-import java.util.Optional;
 
 /**
  * Transfer iş kuralları. Gün 2: beklenen iş hataları (yetersiz bakiye vb.) exception değil {@link TransferResult.Failed}
@@ -33,18 +31,18 @@ public class TransferService {
         Objects.requireNonNull(to, "to");
         Objects.requireNonNull(amount, "amount");
 
-        Optional<TransferViolation> violation = validator.validate(from, to, amount);
-        if (violation.isPresent()) {
-            TransferViolation v = violation.orElseThrow(); // get() değil: niyet açık, boşsa anlamlı hata
-            return new TransferResult.Failed(v.reason(), v.message());
-        }
+        // İhlal varsa Failed; yoksa transferi yap. isPresent() + get()/orElseThrow() yerine map/orElseGet (Gün 7 fix)
+        return validator.validate(from, to, amount)
+                .<TransferResult>map(v -> new TransferResult.Failed(v.reason(), v.message()))
+                .orElseGet(() -> execute(from, to, amount));
+    }
 
-        // Tüm kontroller geçti: iki hesap da değişir ya da hiçbiri (tek thread için; çok thread Gün 5).
+    /** Tüm kontroller geçti: iki hesap da değişir ya da hiçbiri (tek thread için; çok thread Gün 5). */
+    private static TransferResult execute(Account from, Account to, Money amount) {
         from.withdraw(amount);
         to.deposit(amount);
         return new TransferResult.Success(Transaction.completed(from.getIban(), to.getIban(), amount));
     }
-
 
     /**
      * Sonucu kullanıcı mesajına çevirir: switch pattern matching + record pattern (Java 21).

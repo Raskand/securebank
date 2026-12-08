@@ -1,6 +1,7 @@
 package com.securebank.core.model;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -122,5 +123,21 @@ class AccountTest {
     void bigDecimalStringIleOlusturulur() {
         assertNotEquals(new BigDecimal("0.1"), new BigDecimal(0.1));
         assertEquals(new BigDecimal("0.1"), BigDecimal.valueOf(0.1));
+    }
+
+    @Test
+    void inactivityDurumaGoreDogruExceptionuDonerFirlatmaz() {
+        Account a = Account.open("TR330006100519786457841326", User.create("aras", "hash", Role.CUSTOMER),
+                Currency.getInstance("TRY"));
+        assertTrue(a.inactivity().isEmpty());
+
+        a.freeze();
+        assertInstanceOf(AccountFrozenException.class, a.inactivity().orElseThrow());
+        assertThrows(AccountFrozenException.class, a::requireActive);
+
+        a.activate();
+        a.close();
+        assertInstanceOf(AccountClosedException.class, a.inactivity().orElseThrow());
+        assertThrows(AccountClosedException.class, a::requireActive);
     }
 }

@@ -6,6 +6,13 @@ import { ApiError } from './services/http/errors';
 import { Tokens } from './services/tokens';
 import { createTestContainer, renderRoute } from './test/renderRoute';
 
+/**
+ * MoneyText'in ekran okuyucuya okunan metni: görünmez yön adı + işaret + tutar ("Gelen +₺85.000,00").
+ * aria-label yerine sr-only metin kullanıldığı için (rolsüz span'de aria-label okunmaz) metin içeriğine bakılır.
+ */
+const spokenMoney = (text: string) => (_: string, el: Element | null) =>
+  el?.textContent === text && el.querySelector(':scope > .sr-only') !== null;
+
 describe('route iskeleti', () => {
   it('/ adresi Hesaplarım ekranına yönlendirir ve sol menüyü gösterir', async () => {
     const { router } = renderRoute('/');
@@ -153,7 +160,7 @@ describe('route iskeleti', () => {
     try {
       renderRoute('/accounts');
 
-      await userEvent.click(await screen.findByRole('button', { name: "IBAN'ı kopyala" }));
+      await userEvent.click(await screen.findByRole('button', { name: /IBAN'ı kopyala/ }));
 
       expect(writeText).toHaveBeenCalledWith('TR330006100519786457841326');
       expect(await screen.findByText('IBAN kopyalandı')).toBeInTheDocument();
@@ -214,7 +221,7 @@ describe('hesap detayı ve ekstre (Gün 4)', () => {
     const grid = screen.getByRole('grid', { name: 'Hesap hareketleri' });
     expect(within(grid).getByText('Kira payı')).toBeInTheDocument();
     // Gelen işlem işaretli ve maskeli karşı taraf
-    expect(within(grid).getAllByLabelText('Gelen ₺85.000,00')).toHaveLength(2);
+    expect(within(grid).getAllByText(spokenMoney('Gelen +₺85.000,00'))).toHaveLength(2);
     expect(within(grid).getAllByText('TR98 **** **** **** **** **** 7890').length).toBeGreaterThan(
       0,
     );

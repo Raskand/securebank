@@ -42,6 +42,9 @@ RuntimeException
 - **`serialVersionUID`:** `Throwable` `Serializable` olduğu için `-Xlint:all` uyarı verir; açıkça yazıldı.
 - `Account` içindeki `IllegalStateException`'lar alan exception'larına çevrildi. Durum kontrolü artık `default`'suz bir
   **switch**: yeni bir `AccountStatus` eklenirse derleyici burayı kırar (sessizce "izin ver" olmaz).
+  > **Düzeltme (Gün 7 fix denetimi):** bu iddia YANLIŞTI. Kod bir switch *statement*'tı; Java 21'de enum üzerindeki
+  > pattern'sız switch statement için exhaustiveness zorunlu değil (JLS 14.11.2). Gün 7 fix'te switch *expression*'a
+  > çevrildi (`Account.inactivity()`), artık iddia doğru.
   Bakiyesi olan hesabı kapatma `IllegalStateException` olarak kaldı: bu bir iş kuralı ihlali değil, programcı hatası (önce bakiye sıfırlanmalı).
 
 ### 2.2 `StatementService`
