@@ -5,7 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { createBrowserRouter, RouterProvider } from 'react-router';
 import { AppProviders } from './AppProviders';
 import { loadConfig } from './config/env';
-import { createQueryClient } from './lib/queryClient';
+import { createQueryClient } from './shared/lib/queryClient';
 import { routes } from './routes';
 import { createAppContainer } from './services/createAppContainer';
 

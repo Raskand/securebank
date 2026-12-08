@@ -48,12 +48,17 @@ export function useIdempotencyKey() {
   return {
     /** Olay yöneticisinde çağrılır (render'da değil). */
     take: (): string => (key.current ??= crypto.randomUUID()),
-    /** Önceki sonucu belirsiz bir istek var mı? */
-    hasUncertain: uncertain !== null,
-    /** Bu istek (özeti), sonucu belirsiz kalan istekten FARKLI mı? (onay dialog'unda uyarı) */
-    differsFromUncertain: (digest: string) => uncertain !== null && uncertain.digest !== digest,
-    settle: (digest: string, outcome: 'definitive' | 'uncertain') => {
-      if (outcome === 'definitive') {
+    /** Belirsiz kayıt varsa onun anahtarı: yeni isteğin özeti AYNI tuzla hesaplanınca karşılaştırılabilir. */
+    uncertainSalt: uncertain?.key ?? null,
+    /** Bu istek (aynı tuzla özeti), sonucu belirsiz kalan istekten FARKLI mı? (onay dialog'unda uyarı) */
+    differsFromUncertain: (digest: string | null) =>
+      uncertain !== null && uncertain.digest !== digest,
+    /**
+     * Kesin sonuç: kayıt silinir, sonraki gönderim yeni anahtar alır.
+     * Belirsiz sonuç: anahtar korunur; kayda isteğin bu anahtarla tuzlanmış özeti yazılır.
+     */
+    settle: (outcome: 'definitive' | 'uncertain', digest?: string) => {
+      if (outcome === 'definitive' || digest === undefined) {
         key.current = null;
         setUncertain(null);
         saveUncertainTransfer(null);

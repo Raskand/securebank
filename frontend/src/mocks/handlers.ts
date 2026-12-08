@@ -5,7 +5,7 @@ import { TransactionSchema } from '../domain/transaction';
 import { TransferSchema } from '../domain/transfer';
 import type { ProblemDetail } from '../services/http/errors';
 import { seedUsers } from './data';
-import { maskIban } from '../lib/format';
+import { maskIban } from '../shared/lib/format';
 import { db } from './db';
 import { summarize } from './summary';
 import { buildStatement } from './statement';

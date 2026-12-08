@@ -9,9 +9,14 @@ const STORE = 'securebank.transfer.uncertain';
 
 export type UncertainTransfer = { key: string; digest: string };
 
-/** İsteğin SHA-256 özeti (hex). Anahtar sırası sabit: CreateTransferRequestSchema.parse çıktısı. */
-export async function requestDigest(request: CreateTransferRequest): Promise<string> {
-  const bytes = new TextEncoder().encode(JSON.stringify(request));
+/**
+ * İsteğin TUZLU SHA-256 özeti (hex). Tuz = aynı kayıttaki rastgele idempotency anahtarı (Gün 6 fix denetimi).
+ * Tuzsuz özette IBAN + tutar düşük entropili: depoya erişen biri aday bir "IBAN + tutar" çiftini tek bir SHA-256 ile
+ * doğrulayabilirdi. Tuz her transfer için farklı ve rastgele olduğu için önceden hesaplanmış tablo işe yaramaz.
+ * Anahtar sırası sabit: CreateTransferRequestSchema.parse çıktısı.
+ */
+export async function requestDigest(request: CreateTransferRequest, salt: string): Promise<string> {
+  const bytes = new TextEncoder().encode(`${salt}:${JSON.stringify(request)}`);
   const hash = await crypto.subtle.digest('SHA-256', bytes);
   return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('');
 }

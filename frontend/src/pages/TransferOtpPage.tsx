@@ -3,10 +3,10 @@ import Button from '@mui/material/Button';
 import Skeleton from '@mui/material/Skeleton';
 import { ShieldCheck } from 'lucide-react';
 import { Link, useParams } from 'react-router';
-import { ResourceNotFound } from '../components/ResourceNotFound';
+import { ResourceNotFound } from '../shared/ui/ResourceNotFound';
 import { TransferSummary } from '../features/transfer/TransferSummary';
 import { useTransfer } from '../features/transfer/queries';
-import { userMessage } from '../services/http/errors';
+import { ErrorState } from '../shared/ui/ErrorState';
 
 /** PENDING_OTP yönlendirmesinin hedefi. Kod doğrulama (Redis OTP) Gün 17'de; bugün özet ve bilgi. */
 export function TransferOtpPage() {
@@ -22,7 +22,9 @@ export function TransferOtpPage() {
   return (
     <section className="mx-auto max-w-xl space-y-6">
       {transfer.isPending && <Skeleton variant="rounded" height={280} />}
-      {transfer.isError && <Alert severity="error">{userMessage(transfer.error)}</Alert>}
+      {transfer.isError && (
+        <ErrorState error={transfer.error} onRetry={() => void transfer.refetch()} />
+      )}
       {transfer.isSuccess && (
         <div className="card space-y-6">
           <header className="flex items-center gap-3">

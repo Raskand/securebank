@@ -1,5 +1,5 @@
 import { QueryClient } from '@tanstack/react-query';
-import { isAppError, type AppError } from '../services/http/errors';
+import { isAppError, type AppError } from '../../services/http/errors';
 
 /**
  * TanStack Query'ye hata tipimizi tanıtıyoruz: useQuery().error artık `unknown` değil `AppError`.

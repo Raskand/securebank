@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { PageHeader } from './PageHeader';
 
 type Props = {
   title: string;
@@ -11,7 +12,7 @@ type Props = {
 export function PagePlaceholder({ title, plannedFor, children }: Props) {
   return (
     <section className="space-y-4">
-      <h1 className="text-2xl font-semibold text-fg">{title}</h1>
+      <PageHeader title={title} />
       <div className="card">
         <p className="text-fg-muted">Bu ekran {plannedFor} doldurulacak.</p>
         {children}

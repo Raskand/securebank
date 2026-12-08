@@ -1,7 +1,7 @@
 import { render } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { AppProviders } from '../AppProviders';
-import { createQueryClient } from '../lib/queryClient';
+import { createQueryClient } from '../shared/lib/queryClient';
 import { routes } from '../routes';
 import type { ServiceContainer } from '../services/container/ServiceContainer';
 import { createAppContainer } from '../services/createAppContainer';
