@@ -251,9 +251,9 @@ MSW ile stub'lanır, ama `FetchHttpClient`, zod şemaları ve interceptor'lar ge
 | 4 | `BankingException` hiyerarşisi, Stream ile ekstre (`partitioningBy`) | Hesap detayı, MUI X DataGrid, URL'de tarih filtresi, 404 | #21, #23 · ✅ 9,5/10 |
 | 5 | 100 thread deneyi, `ReentrantLock`, deadlock + sıralı kilit | Transfer formu (RHF + zod), onay, çift gönderim koruması, idempotency key | #22, #25 · ✅ 9/10 |
 | 6 | Mockito (mock/stub/spy/captor), JaCoCo %70 | Vitest + MSW `server.use`, `vi.fn`, `vi.spyOn`, coverage %60, 401 → refresh uçtan uca | #24, #26 · ✅ 9/10 |
-| 7 | Refactor: `TransferValidator`, `Account.requireActive` | Ortak bileşenler, `shared/` klasör yapısı, klavye ile transfer testi | bu PR |
+| 7 | Refactor: `TransferValidator`, `Account.requireActive` | Ortak bileşenler, `shared/` klasör yapısı, klavye ile transfer testi, belirsiz sonuçta anahtarın korunması | #29, #30 · ✅ 9/10 |
 
-**Sayılar:** backend 74 test (+ CI'da 12 Mockito testi; servis paketi coverage ≥ %70), önyüz 157 test (bileşen
+**Sayılar:** backend 76 test (+ CI'da 13 Mockito testi; servis paketi coverage ≥ %70), önyüz 160 test (bileşen
 coverage ~%91). Her günün ayrıntısı ve denetim sonuçları: [`docs/gunler/`](docs/gunler/), genel özet:
 [`docs/gunler/eksik-gunler-ozet.md`](docs/gunler/eksik-gunler-ozet.md).
 
