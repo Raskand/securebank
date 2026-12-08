@@ -18,6 +18,7 @@ import { NavLink, Outlet, useNavigate } from 'react-router';
 import { BrandLogo } from '../components/BrandLogo';
 import { navItems } from '../components/navItems';
 import { SessionWatcher } from '../components/system/SessionWatcher';
+import { clearClientSession } from '../lib/clearClientSession';
 import { useService } from '../services/container/useService';
 import { Tokens } from '../services/tokens';
 
@@ -40,7 +41,7 @@ export function AppLayout() {
     } catch {
       // Sunucu tarafı çıkış başarısız olsa da istemcide oturum kapandı; kullanıcıyı bekletme.
     }
-    queryClient.clear(); // önceki kullanıcının hesap verisi önbellekte kalmasın
+    clearClientSession(queryClient);
     await navigate('/login', { replace: true });
   };
 

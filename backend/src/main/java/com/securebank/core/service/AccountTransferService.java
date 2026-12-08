@@ -45,11 +45,14 @@ public class AccountTransferService {
         if (!amount.isPositive()) {
             throw new IllegalArgumentException("Tutar sıfırdan büyük olmalı");
         }
-        Account from = accounts.findById(fromIban).orElseThrow(() -> new AccountNotFoundException(fromIban));
-        Account to = accounts.findById(toIban).orElseThrow(() -> new AccountNotFoundException(toIban));
-        if (from.equals(to)) {
+        Objects.requireNonNull(fromIban, "fromIban");
+        Objects.requireNonNull(toIban, "toIban");
+        // Aynı hesap da ucuz bir kontrol: depoya gitmeden (kanonik biçimde: "tr33 0006…" ile "TR330006…" aynı hesap)
+        if (Account.canonicalIban(fromIban).equals(Account.canonicalIban(toIban))) {
             throw new IllegalArgumentException("Aynı hesaba transfer yapılamaz");
         }
+        Account from = accounts.findById(fromIban).orElseThrow(() -> new AccountNotFoundException(fromIban));
+        Account to = accounts.findById(toIban).orElseThrow(() -> new AccountNotFoundException(toIban));
         if (!from.getCurrency().equals(to.getCurrency())) {
             throw new IllegalArgumentException("Para birimleri uyuşmuyor");
         }

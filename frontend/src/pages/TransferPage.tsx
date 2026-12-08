@@ -26,6 +26,7 @@ import {
   useCreateTransfer,
   useIdempotencyKey,
 } from '../features/transfer/useCreateTransfer';
+import { requestDigest } from '../features/transfer/pendingTransferStore';
 import { maskIban } from '../lib/format';
 import { isAppError, userMessage } from '../services/http/errors';
 
@@ -62,7 +63,11 @@ function TransferForm({ accounts }: { accounts: readonly Account[] }) {
     },
   });
 
-  const [pendingRequest, setPendingRequest] = useState<CreateTransferRequest | null>(null);
+  // Onay bekleyen istek ve SHA-256 özeti (özet: belirsiz kayıtla karşılaştırma için; istek düz metin saklanmaz)
+  const [pending, setPending] = useState<{ request: CreateTransferRequest; digest: string } | null>(
+    null,
+  );
+  const pendingRequest = pending?.request ?? null;
   const [banner, setBanner] = useState<{ severity: 'error' | 'warning'; text: string } | null>(
     null,
   );
@@ -75,19 +80,20 @@ function TransferForm({ accounts }: { accounts: readonly Account[] }) {
   const fromIban = useWatch({ control: form.control, name: 'fromIban' });
   const from = accounts.find((a) => a.iban === fromIban);
 
-  const onValid = (values: TransferFormValues) => {
+  const onValid = async (values: TransferFormValues) => {
     setBanner(null);
-    setPendingRequest(toTransferRequest(values, accounts));
+    const request = toTransferRequest(values, accounts);
+    setPending({ request, digest: await requestDigest(request) });
   };
 
   const confirm = async () => {
-    if (!pendingRequest || inFlight.current) return;
+    if (!pending || inFlight.current) return;
     inFlight.current = true;
-    const request = pendingRequest;
+    const { request, digest } = pending;
     try {
       const result = await mutation.mutateAsync({ request, idempotencyKey: idempotency.take() });
       // Buraya geldiysek yanıt KESİN: başarı ya da iş hatası. Sonraki gönderim yeni anahtar alır.
-      idempotency.settle(request, 'definitive');
+      idempotency.settle(digest, 'definitive');
       switch (result.outcome) {
         case 'SUCCESS': {
           const { transfer } = result;
@@ -103,7 +109,7 @@ function TransferForm({ accounts }: { accounts: readonly Account[] }) {
                 severity: 'error',
                 text: 'Transfer tamamlanamadı. Hesabından para çıkmadı.',
               });
-              setPendingRequest(null);
+              setPending(null);
               return;
           }
           return;
@@ -112,17 +118,17 @@ function TransferForm({ accounts }: { accounts: readonly Account[] }) {
           const failure = FAILURE[result.reason];
           form.setError(failure.field, { message: result.message || failure.message });
           setBanner({ severity: 'error', text: failure.message });
-          setPendingRequest(null);
+          setPending(null);
           return;
         }
       }
     } catch (error) {
       if (isUncertain(error)) {
         // Anahtar korunur: aynı (ya da değiştirilmiş) istek aynı anahtarla gider, backend çift transferi engeller
-        idempotency.settle(request, 'uncertain');
+        idempotency.settle(digest, 'uncertain');
         setBanner({ severity: 'warning', text: UNCERTAIN_MESSAGE });
       } else {
-        idempotency.settle(request, 'definitive');
+        idempotency.settle(digest, 'definitive');
         if (
           isAppError(error) &&
           error.kind === 'api' &&
@@ -137,7 +143,7 @@ function TransferForm({ accounts }: { accounts: readonly Account[] }) {
           text: isAppError(error) ? transferErrorMessage(error) : 'Beklenmeyen bir hata oluştu.',
         });
       }
-      setPendingRequest(null);
+      setPending(null);
     } finally {
       inFlight.current = false;
     }
@@ -263,11 +269,9 @@ function TransferForm({ accounts }: { accounts: readonly Account[] }) {
       <TransferConfirmDialog
         request={pendingRequest}
         pending={mutation.isPending}
-        uncertainWarning={
-          pendingRequest !== null && idempotency.differsFromUncertain(pendingRequest)
-        }
+        uncertainWarning={pending !== null && idempotency.differsFromUncertain(pending.digest)}
         onConfirm={() => void confirm()}
-        onCancel={() => setPendingRequest(null)}
+        onCancel={() => setPending(null)}
       />
     </>
   );

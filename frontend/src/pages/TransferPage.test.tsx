@@ -291,6 +291,12 @@ describe('Para transferi formu (Gün 5)', () => {
     );
     await expectAlert('İşlemin sonucu doğrulanamadı');
 
+    // Depoda istek değil özet var: IBAN/tutar düz metin saklanmaz (Gün 6 denetimi)
+    const stored = sessionStorage.getItem('securebank.transfer.uncertain') ?? '';
+    expect(stored).not.toContain(IBANS.ELIF);
+    expect(stored).not.toContain('10.00');
+    expect((JSON.parse(stored) as { digest: string }).digest).toMatch(/^[0-9a-f]{64}$/);
+
     // Kullanıcı uyarıya uyup hesap hareketlerine gidiyor (form unmount), sonra transfer sayfasına dönüyor
     first.unmount();
     renderTransfer();

@@ -6,8 +6,11 @@ import { isAppError } from '../../services/http/errors';
 import { Tokens } from '../../services/tokens';
 import { toTransferResult } from '../../services/transfers/transferResult';
 import { accountKeys } from '../accounts/queries';
-
-const fingerprint = (request: CreateTransferRequest) => JSON.stringify(request);
+import {
+  loadUncertainTransfer,
+  saveUncertainTransfer,
+  type UncertainTransfer,
+} from './pendingTransferStore';
 
 /**
  * Bir hata "belirsiz" mi: istek backend'e ulaşıp İŞLENMİŞ olabilir mi?
@@ -33,43 +36,13 @@ export function isUncertain(error: unknown): boolean {
  * - KESİN sonuç (başarılı ya da iş hatası) → anahtar atılır, sonraki gönderim yeni anahtar alır.
  *   Böylece 409 sonrası para gelince aynı içerikle tekrar gönderim, backend'de cache'lenmiş 409'a takılmaz.
  * - BELİRSİZ sonuç (timeout, 5xx) → anahtar KORUNUR, içerik DEĞİŞSE BİLE. Önceki istek işlendiyse backend
- *   aynı anahtar + farklı gövde için 422 IDEMPOTENCY_KEY_REUSED döner: çift transfer olmaz. İşlenmediyse yeni
- *   içerik normal işlenir. (İlk sürümde anahtar içeriğe bağlıydı: belirsiz sonuçtan sonra açıklamayı değiştirmek
- *   yeni anahtar → ikinci transfer demekti.)
+ *   aynı anahtar + farklı gövde için 422 IDEMPOTENCY_KEY_REUSED döner: çift transfer olmaz.
+ * - Belirsiz kayıt sessionStorage'da (`pendingTransferStore`): sayfadan çıkıp dönünce kaybolmaz (Gün 5 fix denetimi).
+ *   Kayıtta istek değil, isteğin SHA-256 özeti var; çıkışta/oturum düşünce silinir (Gün 6 denetimi).
  */
-/**
- * Belirsiz istek (anahtar + parmak izi) sessionStorage'da: kullanıcı uyarıya uyup hesap hareketlerine gidip
- * dönerse ya da sekmeyi yenilerse anahtar KAYBOLMAZ (Gün 5 fix denetimi). Anahtar sır değil; sessionStorage
- * sekmeye özel ve sekme kapanınca silinir. Depolama yoksa/bozuksa (gizli mod, kota) bellekte devam edilir.
- */
-const STORE = 'securebank.transfer.uncertain';
-type Uncertain = { key: string; fingerprint: string };
-
-function loadUncertain(): Uncertain | null {
-  try {
-    const raw = sessionStorage.getItem(STORE);
-    if (!raw) return null;
-    const value = JSON.parse(raw) as Partial<Uncertain>;
-    return typeof value.key === 'string' && typeof value.fingerprint === 'string'
-      ? { key: value.key, fingerprint: value.fingerprint }
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-function saveUncertain(value: Uncertain | null) {
-  try {
-    if (value) sessionStorage.setItem(STORE, JSON.stringify(value));
-    else sessionStorage.removeItem(STORE);
-  } catch {
-    // depolama kullanılamıyor: bellekteki değerle devam
-  }
-}
-
 export function useIdempotencyKey() {
-  // İlk render'da sessionStorage'dan: önceki ziyaretten belirsiz kalan istek varsa anahtarı devralınır
-  const [uncertain, setUncertain] = useState<Uncertain | null>(loadUncertain);
+  // İlk render'da sessionStorage'dan: önceki ziyaretten belirsiz kalan istek varsa anahtar devralınır
+  const [uncertain, setUncertain] = useState<UncertainTransfer | null>(loadUncertainTransfer);
   const key = useRef<string | null>(uncertain?.key ?? null);
 
   return {
@@ -77,22 +50,18 @@ export function useIdempotencyKey() {
     take: (): string => (key.current ??= crypto.randomUUID()),
     /** Önceki sonucu belirsiz bir istek var mı? */
     hasUncertain: uncertain !== null,
-    /** Bu istek, sonucu belirsiz kalan istekten FARKLI içerikte mi? (onay dialog'unda uyarı) */
-    differsFromUncertain: (request: CreateTransferRequest) =>
-      uncertain !== null && uncertain.fingerprint !== fingerprint(request),
-    settle: (request: CreateTransferRequest, outcome: 'definitive' | 'uncertain') => {
+    /** Bu istek (özeti), sonucu belirsiz kalan istekten FARKLI mı? (onay dialog'unda uyarı) */
+    differsFromUncertain: (digest: string) => uncertain !== null && uncertain.digest !== digest,
+    settle: (digest: string, outcome: 'definitive' | 'uncertain') => {
       if (outcome === 'definitive') {
         key.current = null;
         setUncertain(null);
-        saveUncertain(null);
+        saveUncertainTransfer(null);
       } else {
-        const value = {
-          key: key.current ?? crypto.randomUUID(),
-          fingerprint: fingerprint(request),
-        };
+        const value = { key: key.current ?? crypto.randomUUID(), digest };
         key.current = value.key;
         setUncertain(value);
-        saveUncertain(value);
+        saveUncertainTransfer(value);
       }
     },
   };

@@ -6,6 +6,25 @@ on:
   pull_request:
 
 jobs:
+  # Gün 6 denetimi: çözülmemiş merge conflict işaretleri bir kez README'ye girip main'e kadar ulaştı.
+  # Bu iş, işaret içeren herhangi bir izlenen dosyada PR'ı kırar (diğer işlerden bağımsız, saniyeler sürer).
+  hygiene:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Conflict işareti yok
+        run: |
+          if git grep -nE '^(<<<<<<<|=======|>>>>>>>)( |$)' -- . ':!*.lock' ':!**/package-lock.json'; then
+            echo "::error::Çözülmemiş merge conflict işareti bulundu"
+            exit 1
+          fi
+      - name: Üretilen dosyalar repoda değil
+        run: |
+          if git ls-files | grep -E '^(frontend/(coverage|dist)|backend/target)/'; then
+            echo "::error::coverage/dist/target dosyaları repoya girmiş"
+            exit 1
+          fi
+
   build:
     runs-on: ubuntu-latest
     steps:
