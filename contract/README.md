@@ -9,3 +9,5 @@ Backend ile önyüz arasındaki JSON sözleşmesinin **tek** örnek kaynağı. H
 
 Backend bir alanın adını ya da tipini değiştirirse backend testi, önyüz şemayı değiştirirse önyüz testi kırılır.
 Değişiklik bilinçliyse örnek dosya güncellenir ve diğer taraf da aynı PR'da uyarlanır.
+
+Not: Spring, varsayılan değer olan `"type": "about:blank"`'ı JSON'a yazmaz; önyüz şemasında `type` isteğe bağlı.

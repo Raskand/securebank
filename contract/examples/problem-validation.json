@@ -1,5 +1,4 @@
 {
-  "type": "about:blank",
   "title": "Doğrulama hatası",
   "status": 400,
   "detail": "İstekte geçersiz alanlar var.",

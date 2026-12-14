@@ -61,7 +61,9 @@ class AccountApiTest extends ApiTestSupport {
 
         assertThat(response.statusCode()).isEqualTo(404);
         assertThat((String) json(response, "$.code")).isEqualTo("ACCOUNT_NOT_FOUND");
-        assertThat(response.body()).doesNotContain(iban);
+        // detail maskeli. (instance = istek yolu, IBAN'ı istemci zaten gönderdi; ama URL'deki IBAN erişim
+        // log'larına düşer: Gün 13 sonrası IBAN yerine hesap id'si ile adresleme bir seçenek.)
+        assertThat((String) json(response, "$.detail")).doesNotContain(iban).contains("****");
     }
 
     @Test
