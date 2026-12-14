@@ -5,16 +5,20 @@ import com.securebank.core.model.Account;
 import com.securebank.core.model.Transaction;
 import com.securebank.core.money.Money;
 import com.securebank.core.repository.AccountRepository;
-import com.securebank.core.repository.TransactionRepository;
 import com.securebank.core.statement.Statement;
 import com.securebank.core.statement.StatementService;
+import com.securebank.config.CoreConfig;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.Currency;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Gün 9: hesap uç noktalarının arkasındaki uygulama servisi (controller ile alan modeli arasında).
@@ -22,27 +26,35 @@ import org.springframework.stereotype.Service;
  * <p><b>Sahiplik kontrolü (IDOR):</b> her IBAN'lı okuma {@link #ownedAccount(String)}'tan geçer. Başkasının hesabı
  * 403 değil 404 döner: 403 "böyle bir hesap var ama senin değil" bilgisini sızdırır (IBAN tarama). Gün 13'e kadar tek
  * kullanıcı var, ama kural bugünden yerinde.
+ *
+ * <p><b>{@code readOnly = true} ne kazandırır?</b> Hibernate oturumu FlushMode.MANUAL'a alınır: okunan entity'ler için
+ * kirli kontrolü (dirty checking) ve anlık görüntü (snapshot) maliyeti yok, yanlışlıkla değişen bir alan da DB'ye
+ * yazılmaz; JDBC bağlantısı salt-okunur işaretlenir (replica'ya yönlendirme için ipucu). Yazan metot ({@link #open})
+ * ayrıca {@code @Transactional}.
  */
 @Service
+@Transactional(readOnly = true) // Gün 11: okuma metotları salt-okunur (aşağıdaki not)
 public class AccountApplicationService {
 
     private static final int MAX_IBAN_ATTEMPTS = 5;
+    private static final Instant FAR_FUTURE = Instant.parse("9999-12-31T00:00:00Z");
 
     private final AccountRepository accounts;
-    private final TransactionRepository transactions;
+    private final TransactionQueries transactionQueries;
     private final StatementService statements;
     private final IbanGenerator ibanGenerator;
     private final CurrentUserProvider currentUser;
 
-    public AccountApplicationService(AccountRepository accounts, TransactionRepository transactions,
+    public AccountApplicationService(AccountRepository accounts, TransactionQueries transactionQueries,
             StatementService statements, IbanGenerator ibanGenerator, CurrentUserProvider currentUser) {
         this.accounts = accounts;
-        this.transactions = transactions;
+        this.transactionQueries = transactionQueries;
         this.statements = statements;
         this.ibanGenerator = ibanGenerator;
         this.currentUser = currentUser;
     }
 
+    @Transactional
     public Account open(Currency currency) {
         String iban = ibanGenerator.next();
         // Çakışma olasılığı ~10^-16; yine de denetlenir (Gün 10'da DB'deki UNIQUE kısıt son savunma hattı)
@@ -72,16 +84,16 @@ public class AccountApplicationService {
         return ownedAccount(iban);
     }
 
-    /** Tarih verilmezse tüm işlemler; verilirse [from, to] (iki uç dahil, Türkiye saatine göre gün). */
-    public List<Transaction> transactions(String iban, LocalDate from, LocalDate to) {
+    /**
+     * Gün 11: sayfalı hareketler. Tarih verilmezse tüm zamanlar; verilirse [from, to] günleri (iki uç dahil, Türkiye
+     * saatine göre) → [from 00:00, to+1 00:00) anları.
+     */
+    public Page<Transaction> transactions(String iban, LocalDate from, LocalDate to, Pageable pageable) {
         requireValidRange(from, to);
         Account account = ownedAccount(iban);
-        if (from == null && to == null) {
-            return transactions.findByIban(account.getIban());
-        }
-        LocalDate start = from != null ? from : LocalDate.of(1970, 1, 1);
-        LocalDate end = to != null ? to : LocalDate.of(9999, 12, 31);
-        return statements.getStatement(account.getIban(), start, end).transactions();
+        Instant start = from != null ? from.atStartOfDay(CoreConfig.BANK_ZONE).toInstant() : Instant.EPOCH;
+        Instant end = to != null ? to.plusDays(1).atStartOfDay(CoreConfig.BANK_ZONE).toInstant() : FAR_FUTURE;
+        return transactionQueries.pageByIban(account.getIban(), start, end, pageable);
     }
 
     public Statement statement(String iban, LocalDate from, LocalDate to) {

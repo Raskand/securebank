@@ -12,6 +12,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Currency;
@@ -50,6 +51,20 @@ class AccountEntity {
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
+
+    /**
+     * Gün 11: optimistic locking. Her UPDATE {@code ... WHERE id = ? AND version = ?} olur ve sayacı artırır. Bu satırı
+     * okuduktan sonra başka bir transaction değiştirdiyse 0 satır güncellenir → {@code OptimisticLockException} → 409.
+     * Transferde zaten satır kilidi (PESSIMISTIC_WRITE) var; {@code @Version} kilitsiz yazan diğer yolları (ör. hesap
+     * dondurma) "son yazan kazanır" kaybından korur.
+     *
+     * <p>Neden {@code long} değil {@code Long}? Kimliği uygulama atıyor (UUID). Spring Data {@code save()} entity'nin
+     * yeni olup olmadığına önce sürüm alanına bakar: sarmalayıcı tipte {@code null} → yeni → {@code persist} (tek
+     * INSERT). İlkel {@code long}'da (0) bu ayrım yapılamaz, kimliğe bakılır; kimlik dolu → "var olan" sanılır →
+     * {@code merge} → INSERT'ten önce gereksiz bir SELECT (Gün 10 denetimi).
+     */
+    @Version
+    private Long version; // Long (null = yeni): Spring Data save() yeni entity'de merge değil persist çağırır (aşağıda)
 
     protected AccountEntity() {}
 

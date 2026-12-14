@@ -1,6 +1,7 @@
 package com.securebank.persistence;
 
 import com.securebank.core.exception.AccountNotFoundException;
+import com.securebank.core.model.Account;
 import com.securebank.core.model.Transaction;
 import com.securebank.core.repository.TransactionRepository;
 import java.util.List;
@@ -25,9 +26,8 @@ class JpaTransactionRepository implements TransactionRepository {
     @Override
     @Transactional
     public Transaction save(Transaction tx) {
-        if (transactions.existsById(tx.id())) {
-            return tx; // işlem kaydı değişmez (append-only)
-        }
+        // İşlem kaydı sadece eklenir (append-only); aynı kimlikle ikinci kayıt PK ihlali olur. Gün 11: önceden burada
+        // existsById + merge = 2 gereksiz SELECT vardı; Persistable ile tek INSERT.
         var from = accounts.findByIban(tx.fromIban()).orElseThrow(() -> new AccountNotFoundException(tx.fromIban()));
         var to = accounts.findByIban(tx.toIban()).orElseThrow(() -> new AccountNotFoundException(tx.toIban()));
         transactions.save(TransactionEntity.create(tx, from, to));
@@ -46,7 +46,10 @@ class JpaTransactionRepository implements TransactionRepository {
 
     @Override
     public List<Transaction> findByIban(String iban) {
-        return transactions.findByIban(iban).stream().map(TransactionEntity::toDomain).toList();
+        return accounts.findByIban(Account.canonicalIban(iban))
+                .map(account -> transactions.findByAccountId(account.getId()).stream()
+                        .map(TransactionEntity::toDomain).toList())
+                .orElse(List.of());
     }
 
     @Override

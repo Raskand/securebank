@@ -9,7 +9,13 @@ import { generateTrIban } from '../../mocks/iban';
 import { summarize } from '../../mocks/summary';
 import { buildStatement } from '../../mocks/statement';
 import type { DateRange, Statement } from '../../domain/statement';
-import { TransactionListSchema, type Transaction } from '../../domain/transaction';
+import {
+  TransactionListSchema,
+  type Transaction,
+  type TransactionPage,
+  type TransactionPageQuery,
+} from '../../domain/transaction';
+import { pageTransactions } from '../../mocks/transactionPage';
 import { seedAccounts, seedTransactions } from '../../mocks/data';
 import type { Iban } from '../../domain/iban';
 import { ApiError } from '../http/errors';
@@ -46,11 +52,13 @@ export class InMemoryAccountService implements AccountService {
     return account;
   }
 
-  async listTransactions(iban: Iban, signal?: AbortSignal): Promise<Transaction[]> {
-    await this.getByIban(iban, signal);
-    return SEED_TX.filter((t) => t.fromIban === iban || t.toIban === iban).sort((a, b) =>
-      b.createdAt.localeCompare(a.createdAt),
-    );
+  async listTransactions(
+    iban: Iban,
+    query: TransactionPageQuery,
+    signal?: AbortSignal,
+  ): Promise<TransactionPage> {
+    const account = await this.getByIban(iban, signal);
+    return pageTransactions(account, SEED_TX, query);
   }
 
   async summary(signal?: AbortSignal): Promise<AccountSummary[]> {

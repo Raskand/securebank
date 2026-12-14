@@ -4,9 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.securebank.app.IbanGenerator;
 import com.securebank.core.model.Account;
+import com.securebank.core.money.Money;
+import com.securebank.core.service.AccountTransferService;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 
 class AccountApiTest extends ApiTestSupport {
 
@@ -125,4 +128,41 @@ class AccountApiTest extends ApiTestSupport {
         assertThat(response.statusCode()).isEqualTo(400);
         assertThat((String) json(response, "$.code")).isEqualTo("HTTP_400");
     }
+
+    /** Gün 11: sayfalı hareketler (page/size/sort → Pageable). */
+    @Test
+    void hareketlerSayfaliVeSiralanabilir() throws Exception {
+        Account mine = myAccount(TRY, "100.00");
+        Account other = someoneElsesAccount(TRY, "0.00");
+        for (String amount : List.of("1.00", "3.00", "2.00", "5.00", "4.00")) {
+            transferService.transfer(mine.getIban(), other.getIban(), Money.of(amount, TRY));
+        }
+        String base = "/api/accounts/" + mine.getIban() + "/transactions";
+
+        var firstPage = get(base + "?page=0&size=2&sort=amount,desc");
+        assertThat(firstPage.statusCode()).isEqualTo(200);
+        List<String> amounts = json(firstPage, "$.content[*].amount.amount");
+        assertThat(amounts).containsExactly("5.00", "4.00");
+        assertThat((Integer) json(firstPage, "$.totalElements")).isEqualTo(5);
+        assertThat((Integer) json(firstPage, "$.totalPages")).isEqualTo(3);
+
+        List<String> last = json(get(base + "?page=2&size=2&sort=amount,desc"), "$.content[*].amount.amount");
+        assertThat(last).containsExactly("1.00");
+    }
+
+    @Test
+    void gecersizSayfalamaIstegi400() throws Exception {
+        Account mine = myAccount(TRY, "1.00");
+        String base = "/api/accounts/" + mine.getIban() + "/transactions";
+
+        for (String query : List.of("?size=1000", "?sort=fromAccount.owner.passwordHash,asc", "?sort=amount,yukari",
+                "?page=-1")) {
+            var response = get(base + query);
+            assertThat(response.statusCode()).as(query).isEqualTo(400);
+            assertThat((String) json(response, "$.code")).as(query).isEqualTo("INVALID_PAGE_REQUEST");
+        }
+    }
+
+    @Autowired
+    AccountTransferService transferService;
 }

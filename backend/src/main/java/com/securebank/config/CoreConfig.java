@@ -1,7 +1,5 @@
 package com.securebank.config;
 
-import com.securebank.core.concurrency.AccountLocks;
-import com.securebank.core.concurrency.ConcurrentTransferService;
 import com.securebank.core.repository.AccountRepository;
 import com.securebank.core.repository.TransactionRepository;
 import com.securebank.core.service.AccountTransferService;
@@ -28,11 +26,10 @@ import org.springframework.context.annotation.Configuration;
  * ({@code @Autowired private X x}) yok: bağımlılık final olamaz, test için reflection gerekir, döngüsel bağımlılık
  * gizlenir.
  *
- * <p><b>Eşzamanlılık (Gün 9, Gün 8 denetimi):</b> bean'ler singleton, istekler paralel thread'lerde. Bellek içi
- * depolar okuma/yazma kilidiyle thread-safe; {@link AccountTransferService} ise tek başına DEĞİL (iki istek aynı
- * hesabın bakiyesini aynı anda değiştirebilir). Bu yüzden HTTP'den gelen transferler her zaman
- * {@code TransferApplicationService} üzerinden, iki hesabın {@link AccountLocks} kilidi alınarak yürür; Gün 11'de
- * yerini DB'de {@code PESSIMISTIC_WRITE} alacak.
+ * <p><b>Eşzamanlılık:</b> bean'ler singleton, istekler paralel thread'lerde. {@link AccountTransferService} tek başına
+ * kilit almaz; HTTP'den gelen transferler {@code TransferExecutor} üzerinden tek {@code @Transactional} içinde, iki
+ * hesap satırı ID sırasıyla {@code SELECT ... FOR UPDATE} ile kilitlenerek yürür (Gün 11). Gün 5'in bellek içi
+ * {@code AccountLocks}'u (tek JVM'de geçerli) HTTP yolundan çıktı; deney ve testlerinde duruyor.
  *
  * <p>Gün 10: {@code InMemory*Repository} bean'leri JPA adaptörleriyle değişti; servislere dokunulmadı (arayüze
  * bağımlılar). Bellek içi depolar çekirdeğin birim testlerinde kalıyor.
@@ -41,7 +38,7 @@ import org.springframework.context.annotation.Configuration;
 public class CoreConfig {
 
     /** Bankacılık günü Türkiye saatine göre (ekstre gün sınırları). */
-    static final ZoneId BANK_ZONE = ZoneId.of("Europe/Istanbul");
+    public static final ZoneId BANK_ZONE = ZoneId.of("Europe/Istanbul");
 
     /** Testte sabit saat verilebilsin diye Clock da bean. */
     @Bean
@@ -66,16 +63,6 @@ public class CoreConfig {
     @Bean
     TransferService transferService(TransferValidator validator) {
         return new TransferService(validator);
-    }
-
-    @Bean
-    AccountLocks accountLocks() {
-        return new AccountLocks();
-    }
-
-    @Bean
-    ConcurrentTransferService concurrentTransferService(TransferService transferService, AccountLocks locks) {
-        return new ConcurrentTransferService(transferService, locks);
     }
 
     @Bean

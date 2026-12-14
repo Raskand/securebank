@@ -6,6 +6,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import type { OpenAccountRequest } from '../../domain/account';
+import type { TransactionPageQuery } from '../../domain/transaction';
 import type { DateRange } from '../../domain/statement';
 import type { Iban } from '../../domain/iban';
 import { useService } from '../../services/container/useService';
@@ -22,6 +23,9 @@ export const accountKeys = {
   detail: (iban: Iban) => [...accountKeys.all, 'detail', iban] as const,
   statement: (iban: Iban, range: DateRange) =>
     [...accountKeys.all, 'statement', iban, range.from, range.to] as const,
+  /** Gün 11: sayfa/sıralama da anahtarda; transfer sonrası `accountKeys.all` ile hepsi tazelenir. */
+  transactions: (iban: Iban, query: TransactionPageQuery) =>
+    [...accountKeys.all, 'transactions', iban, query] as const,
 };
 
 /** Bakiye içeren sorgular: her zaman bayat (staleTime 0) → mount'ta yeniden doğrulanır. */
@@ -65,6 +69,24 @@ export function useStatement(iban: Iban | undefined, range: DateRange, enabled: 
     queryFn:
       iban && enabled ? ({ signal }) => accounts.getStatement(iban, range, signal) : skipToken,
     // Tarih değişince eski veri yeni gelene kadar kalsın (tablo "zıplamasın")
+    placeholderData: keepPreviousData,
+  });
+}
+
+/**
+ * Gün 11: sunucu tarafı sayfalı hareketler. `keepPreviousData`: sayfa/sıralama değişirken önceki sayfa ekranda kalır
+ * (tablo boşalıp "zıplamaz"); yeni sayfa gelince yer değiştirir.
+ */
+export function useTransactionsPage(
+  iban: Iban | undefined,
+  query: TransactionPageQuery,
+  enabled: boolean,
+) {
+  const accounts = useService(Tokens.accounts);
+  return useQuery({
+    queryKey: accountKeys.transactions(iban ?? ('' as Iban), query),
+    queryFn:
+      iban && enabled ? ({ signal }) => accounts.listTransactions(iban, query, signal) : skipToken,
     placeholderData: keepPreviousData,
   });
 }

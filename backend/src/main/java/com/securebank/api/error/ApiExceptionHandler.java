@@ -18,6 +18,8 @@ import java.util.Map;
 import java.util.TreeMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.ConcurrencyFailureException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -107,6 +109,36 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         problem.setTitle(titleOf(e.status()));
         problem.setProperty("code", e.code());
         return ResponseEntity.status(e.status()).body(problem);
+    }
+
+    /**
+     * Gün 11: eşzamanlılık çatışması. {@code OptimisticLockingFailureException} (@Version: satır okunduktan sonra başkası
+     * değiştirdi) ve {@code PessimisticLockingFailureException} (kilit alınamadı / DB deadlock'u kırdı) burada. Hiçbir şey
+     * yazılmadı (rollback); istemci güncel veriyle tekrar deneyebilir. İş hatası olmadığı için idempotency deposunda
+     * saklanmaz: aynı anahtarla tekrar deneme de işler.
+     */
+    @ExceptionHandler(ConcurrencyFailureException.class)
+    ResponseEntity<ProblemDetail> concurrency(ConcurrencyFailureException e) {
+        log.warn("Eşzamanlılık çatışması: {}", e.getClass().getSimpleName());
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
+                "Hesap aynı anda başka bir işlemle güncellendi. Güncel bilgilerle tekrar dene.");
+        problem.setTitle(titleOf(HttpStatus.CONFLICT));
+        problem.setProperty("code", "CONCURRENT_MODIFICATION");
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
+    }
+
+    /**
+     * Gün 11 (Gün 10 denetimi): DB kısıtı ihlali. Uygulama kontrollerini atlatan bir yarışta "son savunma" kısıtları
+     * (UNIQUE iban, UNIQUE idempotency_key) tetiklenirse 500 değil 409. Kısıt adı ve SQL gövdeye yazılmaz.
+     */
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    ResponseEntity<ProblemDetail> dataIntegrity(DataIntegrityViolationException e) {
+        log.warn("DB kısıt ihlali", e);
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
+                "İstek mevcut bir kayıtla çakıştı. Güncel bilgilerle tekrar dene.");
+        problem.setTitle(titleOf(HttpStatus.CONFLICT));
+        problem.setProperty("code", "DATA_CONFLICT");
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
     }
 
     /** Son savunma hattı: beklenmeyen hata. İç ayrıntı sadece log'da. */

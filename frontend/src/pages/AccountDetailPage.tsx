@@ -1,13 +1,17 @@
 import Button from '@mui/material/Button';
 import Skeleton from '@mui/material/Skeleton';
 import TextField from '@mui/material/TextField';
+import type { GridPaginationModel, GridSortModel } from '@mui/x-data-grid';
+import { useState } from 'react';
 import { ArrowLeft, Send } from 'lucide-react';
-import { Link, Navigate, useParams } from 'react-router';
+import { Link, Navigate, useLocation, useParams } from 'react-router';
 import { ResourceNotFound } from '../shared/ui/ResourceNotFound';
 import { IbanSchema } from '../domain/iban';
 import { CURRENCY_LABEL } from '../features/accounts/currency';
 import { CurrencyIcon } from '../features/accounts/CurrencyIcon';
-import { useAccount, useStatement } from '../features/accounts/queries';
+import { useAccount, useStatement, useTransactionsPage } from '../features/accounts/queries';
+import type { DateRange } from '../domain/statement';
+import { TransactionSortFieldSchema, type TransactionPageQuery } from '../domain/transaction';
 import { ErrorState } from '../shared/ui/ErrorState';
 import { IbanText } from '../shared/ui/IbanText';
 import { MoneyText } from '../shared/ui/MoneyText';
@@ -16,7 +20,30 @@ import { StatementTotals } from '../features/statement/StatementTotals';
 import { TransactionsGrid } from '../features/statement/TransactionsGrid';
 import { useDateRange } from '../features/statement/useDateRange';
 
+const DEFAULT_SORT: GridSortModel = [{ field: 'createdAt', sort: 'desc' }];
+
+/** Grid durumu → backend `Pageable` (page/size/sort). Sıralama kaldırılırsa varsayılan: en yeni önce. */
+function toPageQuery(
+  range: DateRange,
+  pagination: GridPaginationModel,
+  sortModel: GridSortModel,
+): TransactionPageQuery {
+  const first = sortModel[0];
+  const field = TransactionSortFieldSchema.safeParse(first?.field);
+  return {
+    from: range.from,
+    to: range.to,
+    page: pagination.page,
+    size: pagination.pageSize,
+    sort:
+      field.success && first?.sort
+        ? { field: field.data, direction: first.sort }
+        : { field: 'createdAt', direction: 'desc' },
+  };
+}
+
 export function AccountDetailPage() {
+  const location = useLocation();
   const { iban: raw = '' } = useParams();
   const parsed = IbanSchema.safeParse(raw);
   const iban = parsed.success ? parsed.data : undefined;
@@ -25,6 +52,24 @@ export function AccountDetailPage() {
   const { range, error: rangeError, setRange } = useDateRange();
   const statement = useStatement(iban, range, rangeError === null && account.isSuccess);
 
+  // Gün 11: sunucu tarafı sayfalama ve sıralama
+  const [paginationModel, setPaginationModel] = useState<GridPaginationModel>({
+    page: 0,
+    pageSize: 10,
+  });
+  const [sortModel, setSortModel] = useState<GridSortModel>(DEFAULT_SORT);
+  // Tarih aralığı değişince ilk sayfaya dön (render sırasında: effect + ikinci render yerine)
+  const [pagedRange, setPagedRange] = useState(range);
+  if (pagedRange.from !== range.from || pagedRange.to !== range.to) {
+    setPagedRange(range);
+    setPaginationModel((p) => ({ ...p, page: 0 }));
+  }
+  const transactionsPage = useTransactionsPage(
+    iban,
+    toPageQuery(range, paginationModel, sortModel),
+    rangeError === null && account.isSuccess,
+  );
+
   const notFound =
     !iban || (account.isError && account.error.kind === 'api' && account.error.status === 404);
   if (notFound) {
@@ -32,16 +77,20 @@ export function AccountDetailPage() {
       <ResourceNotFound title="Hesap bulunamadı" backTo="/accounts" backLabel="Hesaplarıma dön" />
     );
   }
-  // Gün 10: sayfanın ana kaynağı yetki ya da servis yüzünden alınamadıysa ilgili durum sayfası
-  if (account.isError && account.error.kind === 'api' && account.error.status === 403) {
-    return <Navigate to="/forbidden" replace />;
-  }
-  if (
-    account.isError &&
-    (account.error.kind === 'network' ||
-      (account.error.kind === 'api' && account.error.status === 503))
-  ) {
-    return <Navigate to="/unavailable" replace />;
+  // Gün 10: sayfanın ana kaynağı yetki ya da servis yüzünden HİÇ alınamadıysa ilgili durum sayfası.
+  // Gün 11 (Gün 10 denetimi): önbellekte veri varken (staleTime 0 ile arka plan yenilemesi düştüyse) ekrandaki geçerli
+  // veri bırakılmaz; ağ bandı (AvailabilityBanner) yeter. Dönüş adresi state'te: "Tekrar dene" buraya geri getirir.
+  if (account.isError && !account.data) {
+    const from = `${location.pathname}${location.search}`;
+    if (account.error.kind === 'api' && account.error.status === 403) {
+      return <Navigate to="/forbidden" replace />;
+    }
+    if (
+      account.error.kind === 'network' ||
+      (account.error.kind === 'api' && account.error.status === 503)
+    ) {
+      return <Navigate to="/unavailable" state={{ from }} replace />;
+    }
   }
 
   return (
@@ -136,11 +185,25 @@ export function AccountDetailPage() {
           </div>
         )}
         {/* Aralık geçersizken grid hiç çizilmez: yoksa kırmızı hatanın altında "Satır yok" da yazardı */}
+        {transactionsPage.isError && (
+          <ErrorState
+            error={transactionsPage.error}
+            title="Hareketler alınamadı"
+            onRetry={() => void transactionsPage.refetch()}
+          />
+        )}
         {account.isSuccess && rangeError === null && (
           <TransactionsGrid
             iban={account.data.iban}
-            transactions={statement.data?.transactions ?? []}
-            loading={statement.isFetching}
+            page={transactionsPage.data}
+            loading={transactionsPage.isFetching}
+            paginationModel={paginationModel}
+            onPaginationModelChange={setPaginationModel}
+            sortModel={sortModel}
+            onSortModelChange={(model) => {
+              setSortModel(model);
+              setPaginationModel((p) => ({ ...p, page: 0 })); // yeni sıralamada ilk sayfa
+            }}
           />
         )}
       </section>

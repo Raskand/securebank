@@ -8,6 +8,7 @@ import com.securebank.core.service.AccountTransferService;
 import java.net.http.HttpResponse;
 import java.util.List;
 import java.util.Map;
+import java.util.ArrayList;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
@@ -58,7 +59,7 @@ class TransferApiTest extends ApiTestSupport {
                 l -> assertThat(l).endsWith("/api/transfers/" + id));
         assertThat(get("/api/transfers/" + id).statusCode()).isEqualTo(200);
         // Liste ve ekstre aynı işlemi görüyor
-        List<String> ids = json(get("/api/accounts/" + from.getIban() + "/transactions"), "$[*].id");
+        List<String> ids = json(get("/api/accounts/" + from.getIban() + "/transactions"), "$.content[*].id");
         assertThat(ids).contains(id);
     }
 
@@ -261,7 +262,34 @@ class TransferApiTest extends ApiTestSupport {
         String id = json(transfer(key(), from.getIban(), to.getIban(), "1.00", "TRY"), "$.id");
 
         List<String> descriptions = json(get("/api/accounts/" + from.getIban() + "/transactions"),
-                "$[?(@.id == '" + id + "')].description");
+                "$.content[?(@.id == '" + id + "')].description");
         assertThat(descriptions).containsExactly("kira");
+    }
+
+    /**
+     * Gün 11: A→B ve B→A aynı anda, defalarca. Kilitler çağıranın from/to sırasıyla alınsaydı biri A'yı, diğeri B'yi
+     * tutup birbirini bekleyebilirdi (deadlock; PostgreSQL birini 40P01 ile öldürürdü → 409). Kimlik sırasıyla kilitlemede
+     * hepsi başarılı ve toplam para korunur.
+     */
+    @Test
+    void karsilikliEszamanliTransferlerdeDeadlockYok() throws Exception {
+        Account a = myAccount(TRY, "1000.00");
+        Account b = myAccount(TRY, "1000.00");
+        List<Callable<HttpResponse<String>>> calls = new ArrayList<>();
+        for (int i = 0; i < 10; i++) {
+            calls.add(() -> transfer(key(), a.getIban(), b.getIban(), "10.00", "TRY"));
+            calls.add(() -> transfer(key(), b.getIban(), a.getIban(), "5.00", "TRY"));
+        }
+
+        List<Integer> statuses = new ArrayList<>();
+        try (var pool = Executors.newFixedThreadPool(8)) {
+            for (Future<HttpResponse<String>> f : pool.invokeAll(calls)) {
+                statuses.add(f.get().statusCode());
+            }
+        }
+
+        assertThat(statuses).containsOnly(201);
+        assertThat(balanceOf(a)).isEqualTo("950.00"); // 1000 − 10×10 + 10×5
+        assertThat(balanceOf(b)).isEqualTo("1050.00");
     }
 }

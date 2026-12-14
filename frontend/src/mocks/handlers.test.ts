@@ -25,11 +25,27 @@ describe('MSW sahte backend', () => {
     expect(list.map((a) => a.currency)).toEqual(['TRY', 'USD', 'EUR']);
   });
 
-  it('işlemleri en yeniden eskiye döner', async () => {
-    const list = await accounts().listTransactions(IbanSchema.parse(IBANS.TRY));
-    expect(list.length).toBeGreaterThan(5);
-    const dates = list.map((t) => t.createdAt);
+  it('işlemleri sayfalı ve en yeniden eskiye döner (Gün 11)', async () => {
+    const page = await accounts().listTransactions(IbanSchema.parse(IBANS.TRY), {
+      page: 0,
+      size: 5,
+      sort: { field: 'createdAt', direction: 'desc' },
+    });
+    expect(page.content).toHaveLength(5);
+    expect(page.totalElements).toBeGreaterThan(5);
+    expect(page.totalPages).toBe(Math.ceil(page.totalElements / 5));
+    const dates = page.content.map((t) => t.createdAt);
     expect(dates).toEqual([...dates].sort().reverse());
+  });
+
+  it('tutara göre sıralama kuruş üzerinden (string değil): 10.00 > 9.00', async () => {
+    const page = await accounts().listTransactions(IbanSchema.parse(IBANS.TRY), {
+      page: 0,
+      size: 100,
+      sort: { field: 'amount', direction: 'asc' },
+    });
+    const cents = page.content.map((t) => Number(t.amount.amount.replace('.', '')));
+    expect(cents).toEqual([...cents].sort((a, b) => a - b));
   });
 
   it('olmayan hesap için 404 ProblemDetail', async () => {

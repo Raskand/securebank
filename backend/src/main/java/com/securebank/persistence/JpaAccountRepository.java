@@ -3,10 +3,12 @@ package com.securebank.persistence;
 import com.securebank.core.exception.DuplicateAccountException;
 import com.securebank.core.model.Account;
 import com.securebank.core.repository.AccountRepository;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -53,6 +55,20 @@ class JpaAccountRepository implements AccountRepository {
     @Override
     public List<Account> findAll() {
         return accounts.findAll().stream().map(AccountEntity::toDomain).toList();
+    }
+
+    /**
+     * Gün 11: kimlik sırasıyla {@code FOR UPDATE}. {@code MANDATORY}: transaction dışında çağrılırsa hata. Kilit
+     * transaction'ın ömrü kadar yaşar; transaction yoksa kilit anında bırakılır ve hiçbir şeyi korumaz (sessiz bir
+     * hata olurdu).
+     */
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void lockForUpdate(Collection<String> ibans) {
+        List<String> canonical = ibans.stream().map(Account::canonicalIban).distinct().toList();
+        accounts.findIdsByIbanIn(canonical).stream()
+                .sorted()
+                .forEach(accounts::findByIdForUpdate);
     }
 
     @Override

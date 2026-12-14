@@ -11,10 +11,14 @@ import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.PostLoad;
+import jakarta.persistence.PostPersist;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
+import org.springframework.data.domain.Persistable;
 
 /**
  * Gün 10: {@code transactions}. İki hesaba LAZY {@code @ManyToOne}. Alan nesnesi IBAN taşıyor, tablo hesap id'si
@@ -22,7 +26,7 @@ import java.util.UUID;
  */
 @Entity
 @Table(name = "transactions")
-class TransactionEntity {
+class TransactionEntity implements Persistable<UUID> {
 
     @Id
     private UUID id;
@@ -57,10 +61,35 @@ class TransactionEntity {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
+    /**
+     * Gün 11 (Gün 10 denetimi): kimliği uygulama atıyor; {@link Persistable#isNew()} olmadan Spring Data
+     * {@code save()} kayıt var sanıp {@code merge} çağırır (INSERT'ten önce SELECT). Yeni oluşturulan nesne
+     * {@code true}, DB'den yüklenen ya da kaydedilen {@code false}.
+     */
+    @Transient
+    private boolean isNew = false;
+
     protected TransactionEntity() {}
+
+    @Override
+    public UUID getId() {
+        return id;
+    }
+
+    @Override
+    public boolean isNew() {
+        return isNew;
+    }
+
+    @PostPersist
+    @PostLoad
+    void markNotNew() {
+        isNew = false;
+    }
 
     static TransactionEntity create(Transaction tx, AccountEntity from, AccountEntity to) {
         var entity = new TransactionEntity();
+        entity.isNew = true;
         entity.id = tx.id();
         entity.fromAccount = from;
         entity.toAccount = to;
