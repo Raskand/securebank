@@ -165,4 +165,23 @@ class AccountApiTest extends ApiTestSupport {
 
     @Autowired
     AccountTransferService transferService;
+
+    /** Gün 12: aylık özet (procedure). Bu ay: 2 giden işlem. */
+    @Test
+    void aylikOzet() throws Exception {
+        Account mine = myAccount(TRY, "100.00");
+        Account other = someoneElsesAccount(TRY, "0.00");
+        transferService.transfer(mine.getIban(), other.getIban(), Money.of("10.00", TRY));
+        transferService.transfer(mine.getIban(), other.getIban(), Money.of("2.50", TRY));
+
+        var response = get("/api/accounts/" + mine.getIban() + "/monthly-summary");
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat((String) json(response, "$.totalOutgoing.amount")).isEqualTo("12.50");
+        assertThat((String) json(response, "$.totalIncoming.amount")).isEqualTo("0.00");
+        assertThat((Integer) json(response, "$.transactionCount")).isEqualTo(2);
+        assertThat((String) json(response, "$.month")).matches("\\d{4}-\\d{2}");
+        assertThat(get("/api/accounts/" + mine.getIban() + "/monthly-summary?month=2026-13").statusCode())
+                .isEqualTo(400);
+    }
 }

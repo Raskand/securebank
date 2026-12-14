@@ -1,5 +1,7 @@
 import Button from '@mui/material/Button';
 import Skeleton from '@mui/material/Skeleton';
+import MuiTab from '@mui/material/Tab';
+import Tabs from '@mui/material/Tabs';
 import TextField from '@mui/material/TextField';
 import type { GridPaginationModel, GridSortModel } from '@mui/x-data-grid';
 import { useState } from 'react';
@@ -17,8 +19,11 @@ import { IbanText } from '../shared/ui/IbanText';
 import { MoneyText } from '../shared/ui/MoneyText';
 import { StatusChip } from '../shared/ui/StatusChip';
 import { StatementTotals } from '../features/statement/StatementTotals';
+import { MonthlySummaryPanel } from '../features/statement/MonthlySummaryPanel';
 import { TransactionsGrid } from '../features/statement/TransactionsGrid';
 import { useDateRange } from '../features/statement/useDateRange';
+
+type Tab = 'hareketler' | 'aylik';
 
 const DEFAULT_SORT: GridSortModel = [{ field: 'createdAt', sort: 'desc' }];
 
@@ -51,6 +56,7 @@ export function AccountDetailPage() {
   const account = useAccount(iban);
   const { range, error: rangeError, setRange } = useDateRange();
   const statement = useStatement(iban, range, rangeError === null && account.isSuccess);
+  const [tab, setTab] = useState<Tab>('hareketler');
 
   // Gün 11: sunucu tarafı sayfalama ve sıralama
   const [paginationModel, setPaginationModel] = useState<GridPaginationModel>({
@@ -141,72 +147,100 @@ export function AccountDetailPage() {
         </header>
       )}
 
-      <section aria-labelledby="ekstre" className="space-y-4">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <h2 id="ekstre" className="text-lg font-semibold text-fg">
-            Hesap hareketleri
-          </h2>
-          <div className="flex flex-wrap gap-3">
-            <TextField
-              type="date"
-              size="small"
-              label="Başlangıç"
-              value={range.from}
-              onChange={(e) => setRange({ from: e.target.value })}
-              slotProps={{ inputLabel: { shrink: true } }}
-              error={rangeError !== null}
-            />
-            <TextField
-              type="date"
-              size="small"
-              label="Bitiş"
-              value={range.to}
-              onChange={(e) => setRange({ to: e.target.value })}
-              slotProps={{ inputLabel: { shrink: true } }}
-              error={rangeError !== null}
-              helperText={rangeError ?? undefined}
-            />
-          </div>
-        </div>
+      {/* Gün 12: sekmeler. Hareketler (sayfalı) ve aylık özet (DB procedure'ü) */}
+      <Tabs
+        value={tab}
+        onChange={(_, value: Tab) => {
+          setTab(value);
+        }}
+        aria-label="Hesap bölümleri"
+      >
+        <MuiTab
+          label="Hareketler"
+          value="hareketler"
+          id="sekme-hareketler"
+          aria-controls="panel-hareketler"
+        />
+        <MuiTab label="Aylık özet" value="aylik" id="sekme-aylik" aria-controls="panel-aylik" />
+      </Tabs>
 
-        {statement.isError && (
-          <ErrorState error={statement.error} onRetry={() => void statement.refetch()} />
-        )}
-        {/*
+      {tab === 'hareketler' && (
+        <div role="tabpanel" id="panel-hareketler" aria-labelledby="sekme-hareketler">
+          <section aria-labelledby="ekstre" className="space-y-4">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <h2 id="ekstre" className="text-lg font-semibold text-fg">
+                Hesap hareketleri
+              </h2>
+              <div className="flex flex-wrap gap-3">
+                <TextField
+                  type="date"
+                  size="small"
+                  label="Başlangıç"
+                  value={range.from}
+                  onChange={(e) => setRange({ from: e.target.value })}
+                  slotProps={{ inputLabel: { shrink: true } }}
+                  error={rangeError !== null}
+                />
+                <TextField
+                  type="date"
+                  size="small"
+                  label="Bitiş"
+                  value={range.to}
+                  onChange={(e) => setRange({ to: e.target.value })}
+                  slotProps={{ inputLabel: { shrink: true } }}
+                  error={rangeError !== null}
+                  helperText={rangeError ?? undefined}
+                />
+              </div>
+            </div>
+
+            {statement.isError && (
+              <ErrorState error={statement.error} onRetry={() => void statement.refetch()} />
+            )}
+            {/*
           Geçersiz aralıkta sorgu atılmaz (skipToken), ama keepPreviousData önceki aralığın verisini tutar. Kırmızı tarih
           alanlarının altında BAŞKA bir aralığın rakamları görünmesin: hata varken veri gösterilmez (Gün 4 denetimi).
         */}
-        {rangeError === null && statement.data && (
-          <div
-            aria-busy={statement.isPlaceholderData}
-            className={statement.isPlaceholderData ? 'opacity-50 transition-opacity' : undefined}
-          >
-            <StatementTotals statement={statement.data} />
-          </div>
-        )}
-        {/* Aralık geçersizken grid hiç çizilmez: yoksa kırmızı hatanın altında "Satır yok" da yazardı */}
-        {transactionsPage.isError && (
-          <ErrorState
-            error={transactionsPage.error}
-            title="Hareketler alınamadı"
-            onRetry={() => void transactionsPage.refetch()}
-          />
-        )}
-        {account.isSuccess && rangeError === null && (
-          <TransactionsGrid
-            iban={account.data.iban}
-            page={transactionsPage.data}
-            loading={transactionsPage.isFetching}
-            paginationModel={paginationModel}
-            onPaginationModelChange={setPaginationModel}
-            sortModel={sortModel}
-            onSortModelChange={(model) => {
-              setSortModel(model);
-              setPaginationModel((p) => ({ ...p, page: 0 })); // yeni sıralamada ilk sayfa
-            }}
-          />
-        )}
-      </section>
+            {rangeError === null && statement.data && (
+              <div
+                aria-busy={statement.isPlaceholderData}
+                className={
+                  statement.isPlaceholderData ? 'opacity-50 transition-opacity' : undefined
+                }
+              >
+                <StatementTotals statement={statement.data} />
+              </div>
+            )}
+            {/* Aralık geçersizken grid hiç çizilmez: yoksa kırmızı hatanın altında "Satır yok" da yazardı */}
+            {transactionsPage.isError && (
+              <ErrorState
+                error={transactionsPage.error}
+                title="Hareketler alınamadı"
+                onRetry={() => void transactionsPage.refetch()}
+              />
+            )}
+            {account.isSuccess && rangeError === null && (
+              <TransactionsGrid
+                iban={account.data.iban}
+                page={transactionsPage.data}
+                loading={transactionsPage.isFetching}
+                paginationModel={paginationModel}
+                onPaginationModelChange={setPaginationModel}
+                sortModel={sortModel}
+                onSortModelChange={(model) => {
+                  setSortModel(model);
+                  setPaginationModel((p) => ({ ...p, page: 0 })); // yeni sıralamada ilk sayfa
+                }}
+              />
+            )}
+          </section>
+        </div>
+      )}
+      {tab === 'aylik' && iban && (
+        <div role="tabpanel" id="panel-aylik" aria-labelledby="sekme-aylik">
+          <MonthlySummaryPanel iban={iban} />
+        </div>
+      )}
     </section>
   );
 }

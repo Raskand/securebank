@@ -65,6 +65,8 @@ public class TransferService {
             case INSUFFICIENT_BALANCE -> "Tutarı azalt ya da hesaba para yatır.";
             case ACCOUNT_NOT_ACTIVE -> "Hesap durumunu kontrol et.";
             case INVALID_AMOUNT -> "Sıfırdan büyük bir tutar gir.";
+            // Gün 12: enum'a sabit eklenince bu switch derlenmedi; tam da istenen buydu (Gün 4/7 dersi)
+            case DAILY_LIMIT_EXCEEDED -> "Daha küçük bir tutar dene ya da yarın tekrar gönder.";
         };
     }
 }

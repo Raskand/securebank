@@ -3,7 +3,13 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { ProblemDetailSchema } from '../services/http/errors';
-import { AccountSchema, AccountStatusSchema, AccountSummaryListSchema } from './account';
+import {
+  AccountLimitsSchema,
+  AccountSchema,
+  AccountStatusSchema,
+  AccountSummaryListSchema,
+  MonthlySummarySchema,
+} from './account';
 import { CurrencySchema } from './money';
 import { StatementSchema } from './statement';
 import { TransactionPageSchema, TransactionStatusSchema } from './transaction';
@@ -67,6 +73,9 @@ describe('contract/examples ↔ zod şemaları', () => {
     ['transfer.json', TransferSchema],
     ['statement.json', StatementSchema],
     ['transactions-page.json', TransactionPageSchema],
+    ['limits.json', AccountLimitsSchema],
+    ['monthly-summary.json', MonthlySummarySchema],
+    ['problem-daily-limit.json', ProblemDetailSchema],
     ['problem-insufficient-balance.json', ProblemDetailSchema],
     ['problem-validation.json', ProblemDetailSchema],
   ] as const)('%s', (file, schema) => {

@@ -17,6 +17,8 @@ export const FailureReasonSchema = z.enum([
   'INSUFFICIENT_BALANCE',
   'ACCOUNT_NOT_ACTIVE',
   'INVALID_AMOUNT',
+  // Gün 12
+  'DAILY_LIMIT_EXCEEDED',
 ]);
 export type FailureReason = z.infer<typeof FailureReasonSchema>;
 

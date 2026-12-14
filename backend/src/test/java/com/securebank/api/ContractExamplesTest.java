@@ -47,6 +47,11 @@ class ContractExamplesTest extends ApiTestSupport {
         var statement = get("/api/accounts/" + from.getIban() + "/statement?from=2000-01-01&to=2999-12-31");
         assertSameShape("statement.json", statement.body(), false);
 
+        // Gün 12: limit ve aylık özet
+        assertSameShape("limits.json", get("/api/accounts/" + from.getIban() + "/limits").body(), false);
+        assertSameShape("monthly-summary.json",
+                get("/api/accounts/" + from.getIban() + "/monthly-summary").body(), false);
+
         // Gün 11: sayfalı hareketler
         assertSameShape("transactions-page.json", get("/api/accounts/" + from.getIban() + "/transactions").body(),
                 false);
@@ -64,6 +69,11 @@ class ContractExamplesTest extends ApiTestSupport {
         // ProblemDetail'e Spring ileride yeni standart alanlar ekleyebilir: fazlası serbest, örnektekiler zorunlu
         assertSameShape("problem-insufficient-balance.json",
                 post("/api/transfers", tooMuch, "Idempotency-Key", UUID.randomUUID().toString()).body(), true);
+        String overLimit = tooMuch.replace("100.00", "50000.01");
+        Account rich = myAccount(TRY, "60000.00");
+        assertSameShape("problem-daily-limit.json", post("/api/transfers",
+                overLimit.replace(from.getIban(), rich.getIban()), "Idempotency-Key", UUID.randomUUID().toString())
+                .body(), true);
         assertSameShape("problem-validation.json",
                 post("/api/transfers", zero, "Idempotency-Key", UUID.randomUUID().toString()).body(), true);
     }

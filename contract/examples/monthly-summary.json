@@ -1,0 +1,7 @@
+{
+  "iban": "TR330006100519786457841326",
+  "month": "2026-12",
+  "totalIncoming": { "amount": "300.50", "currency": "TRY" },
+  "totalOutgoing": { "amount": "1250.00", "currency": "TRY" },
+  "transactionCount": 2
+}

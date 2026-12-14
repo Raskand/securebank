@@ -3,7 +3,7 @@ package com.securebank;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.securebank.core.service.AccountTransferService;
-import com.securebank.core.statement.StatementService;
+import com.securebank.app.TransferExecutor;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -63,6 +63,6 @@ class SecureBankApplicationTest {
     void cekirdekServislerBeanOlarakBagli() {
         // 1. haftanın framework'süz sınıfları CoreConfig ile container'da
         assertThat(context.getBean(AccountTransferService.class)).isNotNull();
-        assertThat(context.getBean(StatementService.class)).isNotNull();
+        assertThat(context.getBean(TransferExecutor.class)).isNotNull();
     }
 }

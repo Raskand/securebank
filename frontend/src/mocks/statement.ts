@@ -49,7 +49,6 @@ export function buildStatement(
     iban: account.iban,
     from: range.from,
     to: range.to,
-    transactions: inRange,
     totalIncoming: { amount: sum(incoming), currency: account.currency },
     totalOutgoing: { amount: sum(outgoing), currency: account.currency },
     topTransactions: top,

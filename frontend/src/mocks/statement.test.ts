@@ -15,7 +15,7 @@ const tx = (id: string, from: string, to: string, amount: string, status: string
 });
 
 describe('sahte ekstre (backend StatementService ile aynı kurallar)', () => {
-  it('FAILED ve PENDING listede görünür ama toplamlara ve en yüksek 5 işleme girmez', () => {
+  it('FAILED ve PENDING toplamlara ve en yüksek 5 işleme girmez', () => {
     if (!tryAccount) throw new Error('seed');
     const all = TransactionListSchema.parse([
       tx(
@@ -46,7 +46,7 @@ describe('sahte ekstre (backend StatementService ile aynı kurallar)', () => {
 
     const s = buildStatement(tryAccount, all, { from: '2026-11-01', to: '2026-11-30' });
 
-    expect(s.transactions).toHaveLength(3);
+    // Gün 12: liste ekstrede değil (sayfalı uç nokta); FAILED/PENDING toplamlara girmiyor
     expect(s.totalOutgoing.amount).toBe('100.00');
     expect(s.totalIncoming.amount).toBe('0.00');
     expect(s.topTransactions.map((t) => t.amount.amount)).toEqual(['100.00']);

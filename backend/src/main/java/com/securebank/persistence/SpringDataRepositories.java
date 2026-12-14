@@ -1,7 +1,9 @@
 package com.securebank.persistence;
 
 import jakarta.persistence.LockModeType;
+import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -84,6 +86,42 @@ interface TransactionJpaRepository extends JpaRepository<TransactionEntity, UUID
             @Param("to") Instant to, Pageable pageable);
 
     Optional<TransactionEntity> findByIdempotencyKey(String idempotencyKey);
+
+    /**
+     * Gün 12: veritabanı fonksiyonu native query ile. JPQL kullanıcı tanımlı fonksiyonu tanımaz (HQL'in
+     * {@code function('…')}'u da olurdu); native SQL'de doğrudan çağrılır. Dönüş NUMERIC → BigDecimal.
+     */
+    /** Gün 12: ekstre toplamları; gelen ve giden tek taramada (PostgreSQL {@code FILTER}). */
+    interface TotalsView {
+        BigDecimal getTotalIncoming();
+
+        BigDecimal getTotalOutgoing();
+    }
+
+    // Takma adlar tırnaklı: PostgreSQL tırnaksız adları küçük harfe çevirir, projeksiyon getter'ı eşleşmezdi
+    @Query(value = """
+            select coalesce(sum(t.amount) filter (where t.to_account_id = :accountId), 0)   as "totalIncoming",
+                   coalesce(sum(t.amount) filter (where t.from_account_id = :accountId), 0) as "totalOutgoing"
+            from transactions t
+            where (t.from_account_id = :accountId or t.to_account_id = :accountId)
+              and t.status = 'COMPLETED'
+              and t.created_at >= :from and t.created_at < :to""", nativeQuery = true)
+    TotalsView statementTotals(@Param("accountId") UUID accountId, @Param("from") Instant from,
+            @Param("to") Instant to);
+
+    /** Gün 12: en yüksek N gerçekleşmiş işlem. {@code List} + {@code Pageable}: LIMIT uygulanır, count sorgusu YOK. */
+    @EntityGraph(attributePaths = {"fromAccount", "toAccount"})
+    @Query("""
+            select t from TransactionEntity t
+            where (t.fromAccount.id = :accountId or t.toAccount.id = :accountId)
+              and t.status = com.securebank.core.model.TransactionStatus.COMPLETED
+              and t.createdAt >= :from and t.createdAt < :to
+            order by t.amount desc, t.createdAt desc, t.id""")
+    List<TransactionEntity> findTopCompleted(@Param("accountId") UUID accountId, @Param("from") Instant from,
+            @Param("to") Instant to, Pageable pageable);
+
+    @Query(value = "select fn_daily_transfer_total(:accountId, :day)", nativeQuery = true)
+    BigDecimal dailyTransferTotal(@Param("accountId") UUID accountId, @Param("day") LocalDate day);
 }
 
 interface AuditLogJpaRepository extends JpaRepository<AuditLogEntity, Long> {}

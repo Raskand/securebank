@@ -10,6 +10,7 @@ import com.securebank.core.repository.AccountRepository;
 import com.securebank.core.repository.TransactionRepository;
 import com.securebank.core.transfer.TransferValidator;
 import com.securebank.core.transfer.TransferViolation;
+import java.time.Clock;
 import java.util.Objects;
 
 /**
@@ -26,6 +27,7 @@ import java.util.Objects;
 public class AccountTransferService {
 
     private final TransferValidator validator;
+    private final Clock clock;
 
     private final AccountRepository accounts;
     private final TransactionRepository transactions;
@@ -38,6 +40,16 @@ public class AccountTransferService {
     /** Validator da constructor'dan: Gün 9'da {@code @Component} olarak enjekte edilecek, testte değiştirilebilir. */
     public AccountTransferService(AccountRepository accounts, TransactionRepository transactions, AuditService audit,
                                   TransferValidator validator) {
+        this(accounts, transactions, audit, validator, Clock.systemUTC());
+    }
+
+    /**
+     * Gün 12 (Gün 10–11 denetimi): işlem zamanı {@link Clock}'tan. {@code Instant.now()} testte sabitlenemez; işlemler
+     * {@code createdAt}'e göre sıralandığı için (sayfalama, ekstre) sabit saatli testte sıra deterministik olmalı.
+     */
+    public AccountTransferService(AccountRepository accounts, TransactionRepository transactions, AuditService audit,
+                                  TransferValidator validator, Clock clock) {
+        this.clock = Objects.requireNonNull(clock, "clock");
         this.validator = Objects.requireNonNull(validator, "validator");
         this.accounts = Objects.requireNonNull(accounts, "accounts");
         this.transactions = Objects.requireNonNull(transactions, "transactions");
@@ -76,7 +88,7 @@ public class AccountTransferService {
 
         accounts.save(from);
         accounts.save(to);
-        Transaction tx = Transaction.completed(from.getIban(), to.getIban(), amount, description);
+        Transaction tx = Transaction.completed(from.getIban(), to.getIban(), amount, description, clock.instant());
         transactions.save(tx);
         audit.record("TRANSFER", tx);
         return tx;
@@ -92,6 +104,8 @@ public class AccountTransferService {
             case INSUFFICIENT_BALANCE -> new InsufficientBalanceException(from.getIban());
             // Hangi hesabın neden kapalı olduğunu Account bilir: doğru tür (bloke/kapalı) ve maskeli IBAN.
             // Önce ALICI: refactor öncesi davranış (requireCanReceive(to) gönderenden önce çalışıyordu) korunur.
+            // Doğrulayıcı bu nedeni üretmez: günlük limit uygulama katmanında, DB fonksiyonu ile (DailyLimitPolicy)
+            case DAILY_LIMIT_EXCEEDED -> new IllegalStateException("Validator DAILY_LIMIT_EXCEEDED üretmez");
             case ACCOUNT_NOT_ACTIVE -> to.inactivity()
                     .or(from::inactivity)
                     .orElseThrow(() -> new IllegalStateException("ACCOUNT_NOT_ACTIVE ama iki hesap da aktif"));

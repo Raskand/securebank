@@ -45,3 +45,22 @@ export const OpenAccountRequestSchema = z.object({
   currency: CurrencySchema,
 });
 export type OpenAccountRequest = z.infer<typeof OpenAccountRequestSchema>;
+
+/** Gün 12: günlük transfer limiti (backend `LimitsResponse`). `day`: Türkiye saatine göre bugün. */
+export const AccountLimitsSchema = z.object({
+  day: z.iso.date(),
+  dailyLimit: MoneySchema,
+  usedToday: MoneySchema,
+  remainingToday: MoneySchema,
+});
+export type AccountLimits = z.infer<typeof AccountLimitsSchema>;
+
+/** Gün 12: aylık özet (backend procedure'ü `sp_monthly_statement`). `month`: YYYY-MM. */
+export const MonthlySummarySchema = z.object({
+  iban: IbanSchema,
+  month: z.string().regex(/^\d{4}-\d{2}$/),
+  totalIncoming: MoneySchema,
+  totalOutgoing: MoneySchema,
+  transactionCount: z.number().int().nonnegative(),
+});
+export type MonthlySummary = z.infer<typeof MonthlySummarySchema>;

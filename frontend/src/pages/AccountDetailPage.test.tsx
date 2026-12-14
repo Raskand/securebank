@@ -76,8 +76,36 @@ describe('Hesap hareketleri: sunucu tarafı sayfalama (Gün 11)', () => {
     await user.click(within(grid).getByRole('columnheader', { name: /Tutar/ }));
 
     await waitFor(() => {
-      expect(requests.at(-1)?.get('sort')).toBe('amount,asc');
+      // Gün 12: ilk tıklama azalan (sortingOrder desc → asc; "sıralamasız" durum yok)
+      expect(requests.at(-1)?.get('sort')).toBe('amount,desc');
     });
     expect(requests.at(-1)?.get('page')).toBe('0');
+  });
+});
+
+describe('Aylık özet sekmesi (Gün 12)', () => {
+  it('seçilen ayın toplamları backend procedure çıktısından; ay değişince yeniden istenir', async () => {
+    const months: (string | null)[] = [];
+    server.use(
+      http.get('*/api/accounts/:iban/monthly-summary', ({ request }) => {
+        months.push(new URL(request.url).searchParams.get('month'));
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    renderRoute(DETAIL, { container: createHttpTestContainer() });
+
+    await user.click(await screen.findByRole('tab', { name: 'Aylık özet' }));
+    const month = screen.getByLabelText('Ay');
+    await user.clear(month);
+    await user.type(month, '2026-06');
+
+    await waitFor(() => {
+      expect(months.at(-1)).toBe('2026-06');
+    });
+    const list = await screen.findByLabelText('2026-06 aylık özet');
+    // beforeEach'te Haziran'da 1+2+…+15 = 120,00 TL giden
+    expect(within(list).getByText(/120,00/)).toBeInTheDocument();
+    expect(within(list).getByText('15')).toBeInTheDocument();
   });
 });

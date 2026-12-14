@@ -5,11 +5,11 @@ import com.securebank.core.repository.TransactionRepository;
 import com.securebank.core.service.AccountTransferService;
 import com.securebank.core.service.AuditService;
 import com.securebank.core.service.TransferService;
-import com.securebank.core.statement.StatementService;
 import com.securebank.core.transfer.TransferValidator;
 import com.securebank.persistence.AuditLogWriter;
 import java.time.Clock;
 import java.time.ZoneId;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -35,6 +35,7 @@ import org.springframework.context.annotation.Configuration;
  * bağımlılar). Bellek içi depolar çekirdeğin birim testlerinde kalıyor.
  */
 @Configuration(proxyBeanMethods = false)
+@EnableConfigurationProperties(TransferLimitsProperties.class)
 public class CoreConfig {
 
     /** Bankacılık günü Türkiye saatine göre (ekstre gün sınırları). */
@@ -67,12 +68,8 @@ public class CoreConfig {
 
     @Bean
     AccountTransferService accountTransferService(AccountRepository accounts, TransactionRepository transactions,
-            AuditService audit, TransferValidator validator) {
-        return new AccountTransferService(accounts, transactions, audit, validator);
+            AuditService audit, TransferValidator validator, Clock clock) {
+        return new AccountTransferService(accounts, transactions, audit, validator, clock);
     }
 
-    @Bean
-    StatementService statementService(AccountRepository accounts, TransactionRepository transactions) {
-        return new StatementService(accounts, transactions, BANK_ZONE);
-    }
 }

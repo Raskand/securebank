@@ -5,11 +5,10 @@ import com.securebank.core.model.Account;
 import com.securebank.core.model.Transaction;
 import com.securebank.core.money.Money;
 import com.securebank.core.repository.AccountRepository;
-import com.securebank.core.statement.Statement;
-import com.securebank.core.statement.StatementService;
 import com.securebank.config.CoreConfig;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.Comparator;
 import java.util.Currency;
 import java.util.List;
@@ -37,19 +36,21 @@ import org.springframework.transaction.annotation.Transactional;
 public class AccountApplicationService {
 
     private static final int MAX_IBAN_ATTEMPTS = 5;
+    private static final int TOP_LIMIT = 5;
     private static final Instant FAR_FUTURE = Instant.parse("9999-12-31T00:00:00Z");
 
     private final AccountRepository accounts;
     private final TransactionQueries transactionQueries;
-    private final StatementService statements;
     private final IbanGenerator ibanGenerator;
     private final CurrentUserProvider currentUser;
+    private final DailyLimitPolicy dailyLimitPolicy;
 
     public AccountApplicationService(AccountRepository accounts, TransactionQueries transactionQueries,
-            StatementService statements, IbanGenerator ibanGenerator, CurrentUserProvider currentUser) {
+            IbanGenerator ibanGenerator, CurrentUserProvider currentUser,
+            DailyLimitPolicy dailyLimitPolicy) {
+        this.dailyLimitPolicy = dailyLimitPolicy;
         this.accounts = accounts;
         this.transactionQueries = transactionQueries;
-        this.statements = statements;
         this.ibanGenerator = ibanGenerator;
         this.currentUser = currentUser;
     }
@@ -96,11 +97,43 @@ public class AccountApplicationService {
         return transactionQueries.pageByIban(account.getIban(), start, end, pageable);
     }
 
-    public Statement statement(String iban, LocalDate from, LocalDate to) {
+    /** Gün 12: hesabın bugünkü limit durumu. */
+    public DailyLimitPolicy.DailyLimit dailyLimit(String iban) {
+        return dailyLimitPolicy.limitFor(ownedAccount(iban));
+    }
+
+    /** Gün 12: aylık özet (DB procedure'ü). Tutarlar hesabın para biriminde. */
+    public MonthlySummary monthlySummary(String iban, YearMonth month) {
+        Account account = ownedAccount(iban);
+        TransactionQueries.MonthlySummary raw = transactionQueries.monthlySummary(account.getIban(), month);
+        Currency currency = account.getCurrency();
+        return new MonthlySummary(account.getIban(), month,
+                Money.of(raw.totalIncoming().setScale(2).toPlainString(), currency),
+                Money.of(raw.totalOutgoing().setScale(2).toPlainString(), currency), raw.transactionCount());
+    }
+
+    public record MonthlySummary(String iban, YearMonth month, Money totalIncoming, Money totalOutgoing,
+            int transactionCount) {}
+
+    /**
+     * Ekstre: [from, to] günleri (Türkiye saati). Gün 12: toplamlar ve en yüksek 5 işlem VERİTABANINDA hesaplanır;
+     * işlem listesi yanıtta yok (sayfalı {@link #transactions}). Kural aynı: sadece COMPLETED (Gün 4).
+     */
+    public StatementSummary statement(String iban, LocalDate from, LocalDate to) {
         requireValidRange(from, to);
         Account account = ownedAccount(iban);
-        return statements.getStatement(account.getIban(), from, to);
+        Instant start = from.atStartOfDay(CoreConfig.BANK_ZONE).toInstant();
+        Instant end = to.plusDays(1).atStartOfDay(CoreConfig.BANK_ZONE).toInstant();
+        TransactionQueries.StatementTotals totals = transactionQueries.statementTotals(account.getIban(), start, end);
+        Currency currency = account.getCurrency();
+        return new StatementSummary(account.getIban(), from, to,
+                Money.of(totals.totalIncoming().setScale(2).toPlainString(), currency),
+                Money.of(totals.totalOutgoing().setScale(2).toPlainString(), currency),
+                transactionQueries.topTransactions(account.getIban(), start, end, TOP_LIMIT));
     }
+
+    public record StatementSummary(String iban, LocalDate from, LocalDate to, Money totalIncoming,
+            Money totalOutgoing, List<Transaction> topTransactions) {}
 
     private static void requireValidRange(LocalDate from, LocalDate to) {
         if (from != null && to != null && from.isAfter(to)) {

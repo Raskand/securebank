@@ -147,6 +147,25 @@ Swagger UI: http://localhost:8080/swagger-ui.html · OpenAPI: `/v3/api-docs`
 
 **Önyüzde bakiye için optimistic update YOK.** Bakiye, sunucunun kilit altında hesapladığı bir sonuç; önyüz aynı anda gelen diğer işlemleri (maaş, otomatik ödeme, başka sekmedeki transfer), komisyonu ya da reddi bilemez. "Önce göster, sonra düzelt" para ekranında yanlış bir rakamı bir an da olsa doğru gibi gösterir ve kullanıcı ona göre karar verebilir (ikinci transfer). Bunun yerine: transfer bitince `invalidateQueries` ile sunucudan yeniden okunur; bakiye sorguları `staleTime: 0`.
 
+## SQL: function, procedure, index (Gün 12)
+
+- **`fn_daily_transfer_total(account_id, date)`** (Flyway V2, `LANGUAGE sql STABLE`): hesaptan o gün (Türkiye saati) giden `COMPLETED` toplam. Java'dan Spring Data **native query** ile. Transferde **günlük limit** buna göre, satır kilidi altında (`DailyLimitPolicy`; limitler `application.yml`: TRY 50.000, USD/EUR 5.000) → aşımda `422 DAILY_LIMIT_EXCEEDED`.
+- **`sp_monthly_statement(account_id, month, INOUT …)`** (Flyway V3, PL/pgSQL): aylık gelen/giden/adet. Java'dan `CALL` ile (INOUT değerleri tek satır döner). `GET /api/accounts/{iban}/monthly-summary?month=YYYY-MM`.
+- **Bileşik index `(from_account_id, created_at)`**: önce eşitlik sütunu, sonra aralık sütunu. Gün sınırı `created_at >= … AND created_at < …` (sütun üzerinde fonksiyon yok → index kullanılabilir).
+- Ekstre toplamları da DB'de (`SUM … FILTER`), en yüksek 5 işlem `LIMIT`'li sorgu; ekstre yanıtı artık tüm işlem listesini taşımıyor.
+
+`EXPLAIN` (CI'da `SqlRoutinesTest`, gerçek PostgreSQL 16; test tablosu küçük olduğu için `SET LOCAL enable_seqscan = off`: küçük tabloda sıralı tarama daha ucuzdur ve planlayıcı onu seçer, bu doğru bir karardır):
+
+```
+Aggregate  (cost=8.17..8.18 rows=1 width=32)
+  ->  Index Scan using ix_transactions_from_account_created_at on transactions t  (cost=0.14..8.17 rows=1 width=20)
+        Index Cond: ((from_account_id = '…'::uuid) AND (created_at >= '2026-12-09 21:00:00+00'::timestamp with time zone)
+                     AND (created_at < '2026-12-10 21:00:00+00'::timestamp with time zone))
+        Filter: ((status)::text = 'COMPLETED'::text)
+```
+
+Okuma: hesap eşitliği ve gün aralığı **index koşulu** (Index Cond), yani sadece o hesabın o günkü satırları okunur. `status` ise index'te yok, okunan az sayıda satırda **filtre**. İstanbul günü 10 Aralık = UTC 9 Aralık 21:00 → 10 Aralık 21:00. Index olmasaydı tüm tablo taranırdı (Seq Scan + Filter); milyonlarca işlemde her transferin limit kontrolü tüm tabloyu okurdu.
+
 ## 🌿 Branch akışı
 
 Detaylar için: [CONTRIBUTING.md](CONTRIBUTING.md)

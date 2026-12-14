@@ -75,11 +75,61 @@ describe('Para transferi formu (Gün 5)', () => {
     expect(posts).toHaveLength(0);
   });
 
-  it('bakiyenin tamamı gönderilebilir (sınır değer)', async () => {
+  it('bakiyenin tamamı gönderilebilir (sınır değer; limit yükseltilmiş hesap)', async () => {
+    // Gün 12'den beri TRY günlük limiti 50.000: bu testin konusu bakiye sınırı, limit kalanı bakiyeden büyük olsun
+    server.use(
+      http.get('*/api/accounts/:iban/limits', () =>
+        HttpResponse.json({
+          day: '2026-12-13',
+          dailyLimit: { amount: '500000.00', currency: 'TRY' },
+          usedToday: { amount: '0.00', currency: 'TRY' },
+          remainingToday: { amount: '500000.00', currency: 'TRY' },
+        }),
+      ),
+    );
     renderTransfer();
+    await screen.findByTestId('daily-limit');
     await fillForm(IBANS.ELIF, '125.430,75');
 
     expect(await screen.findByRole('dialog', { name: 'Transferi onayla' })).toBeInTheDocument();
+  });
+
+  it('Gün 12: günlük limiti aşan tutar onaya gitmeden alanda reddedilir; kalan limit gösterilir', async () => {
+    renderTransfer();
+    expect(await screen.findByTestId('daily-limit')).toHaveTextContent('Kalan:');
+    await fillForm(IBANS.ELIF, '50.000,01');
+
+    expect(
+      await screen.findByText(/Günlük limitini aşıyor\. Bugün kalan: ₺50\.000,00/),
+    ).toBeVisible();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(posts).toHaveLength(0);
+  });
+
+  it('Gün 12: backend DAILY_LIMIT_EXCEEDED → mesaj tutar alanında, bantta açıklama', async () => {
+    server.use(
+      http.post('*/api/transfers', () =>
+        HttpResponse.json(
+          {
+            title: 'İşlenemeyen istek',
+            status: 422,
+            code: 'DAILY_LIMIT_EXCEEDED',
+            detail: 'Günlük transfer limiti aşılıyor: bugün kalan 10.00 TRY',
+          },
+          { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+        ),
+      ),
+    );
+    renderTransfer();
+    const user = await fillForm(IBANS.ELIF, '100');
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Onayla' }),
+    );
+
+    expect(
+      await screen.findByText('Günlük transfer limiti aşılıyor: bugün kalan 10.00 TRY'),
+    ).toBeVisible();
+    await expectAlert('Günlük transfer limitin bu tutara yetmiyor');
   });
 
   it('onay özetinden sonra COMPLETED → dekont; istek UUID idempotency key taşır', async () => {

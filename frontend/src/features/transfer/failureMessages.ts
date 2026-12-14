@@ -14,4 +14,10 @@ export const FAILURE = {
   },
   ACCOUNT_NOT_ACTIVE: { field: 'fromIban', message: 'Hesaplardan biri bloke ya da kapalı.' },
   INVALID_AMOUNT: { field: 'amount', message: 'Tutar geçersiz.' },
+  // Gün 12: backend mesajı (kalan limit dahil) alanın altında, bu metin bantta
+  DAILY_LIMIT_EXCEEDED: {
+    field: 'amount',
+    message:
+      'Günlük transfer limitin bu tutara yetmiyor. Daha küçük bir tutar dene ya da yarın tekrar gönder.',
+  },
 } as const satisfies Record<FailureReason, { field: keyof TransferFormValues; message: string }>;

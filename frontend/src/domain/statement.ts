@@ -6,12 +6,14 @@ import { TransactionListSchema } from './transaction';
 /** YYYY-MM-DD (gün bazında, iki uç dahil; gün Türkiye saatine göre hesaplanır: backend StatementService). */
 export const IsoDateSchema = z.iso.date();
 
-/** Backend `record Statement` karşılığı. Toplamları ve en yüksek 5 işlemi BACKEND hesaplar. */
+/**
+ * Backend `StatementResponse` karşılığı. Toplamları ve en yüksek 5 işlemi BACKEND (veritabanı) hesaplar.
+ * Gün 12: işlem listesi yok; hareketler sayfalı uç noktada (`TransactionPageSchema`).
+ */
 export const StatementSchema = z.object({
   iban: IbanSchema,
   from: IsoDateSchema,
   to: IsoDateSchema,
-  transactions: TransactionListSchema,
   totalIncoming: MoneySchema,
   totalOutgoing: MoneySchema,
   topTransactions: TransactionListSchema,

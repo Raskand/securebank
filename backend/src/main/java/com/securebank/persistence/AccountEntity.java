@@ -49,7 +49,11 @@ class AccountEntity {
     @Column(nullable = false, length = 10)
     private AccountStatus status;
 
-    @Column(name = "created_at", nullable = false, updatable = false)
+    /**
+     * Gün 12 (Gün 10–11 denetimi): kayıt zamanını veritabanı yazar ({@code DEFAULT now()}), uygulama değil
+     * ({@code insertable = false}): tek saat kaynağı, uygulama sunucularının saat farkı sıralamayı bozmaz.
+     */
+    @Column(name = "created_at", insertable = false, updatable = false)
     private Instant createdAt;
 
     /**
@@ -74,7 +78,6 @@ class AccountEntity {
         entity.iban = account.getIban();
         entity.owner = owner;
         entity.currency = account.getCurrency().getCurrencyCode();
-        entity.createdAt = Instant.now();
         entity.copyStateFrom(account);
         return entity;
     }

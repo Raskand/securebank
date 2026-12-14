@@ -8,7 +8,9 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.net.URI;
+import com.securebank.config.CoreConfig;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.List;
 import java.util.Set;
 import org.springframework.data.domain.Pageable;
@@ -84,6 +86,24 @@ public class AccountController {
             @RequestParam(defaultValue = "createdAt,desc") String sort) {
         Pageable pageable = PageRequests.of(page, size, sort, SORTABLE);
         return PageResponse.from(accounts.transactions(iban, from, to, pageable), TransactionResponse::from);
+    }
+
+    @GetMapping("/{iban}/limits")
+    @Operation(summary = "Günlük transfer limiti", description = "Limit, bugün kullanılan ve kalan (Türkiye saatine göre gün).")
+    public LimitsResponse limits(@PathVariable String iban) {
+        return LimitsResponse.from(accounts.dailyLimit(iban));
+    }
+
+    @GetMapping("/{iban}/monthly-summary")
+    @Operation(summary = "Aylık özet", description = "month=YYYY-MM (varsayılan: bu ay). Veritabanı procedure'ü "
+            + "sp_monthly_statement; sadece COMPLETED işlemler.")
+    public MonthlySummaryResponse monthlySummary(
+            @PathVariable String iban,
+            @RequestParam(required = false) @DateTimeFormat(pattern = "yyyy-MM") YearMonth month) {
+        var summary = accounts.monthlySummary(iban, month != null ? month : YearMonth.now(CoreConfig.BANK_ZONE));
+        return new MonthlySummaryResponse(summary.iban(), summary.month().toString(),
+                MoneyResponse.from(summary.totalIncoming()), MoneyResponse.from(summary.totalOutgoing()),
+                summary.transactionCount());
     }
 
     @GetMapping("/{iban}/statement")

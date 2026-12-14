@@ -55,7 +55,13 @@ public record Transaction(
     }
 
     public static Transaction completed(String fromIban, String toIban, Money amount, String description) {
-        return new Transaction(UUID.randomUUID(), fromIban, toIban, amount, TransactionStatus.COMPLETED, Instant.now(),
+        return completed(fromIban, toIban, amount, description, Instant.now());
+    }
+
+    /** Gün 12: zaman dışarıdan (Clock). */
+    public static Transaction completed(String fromIban, String toIban, Money amount, String description,
+                                        Instant at) {
+        return new Transaction(UUID.randomUUID(), fromIban, toIban, amount, TransactionStatus.COMPLETED, at,
                 description);
     }
 }

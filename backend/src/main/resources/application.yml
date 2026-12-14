@@ -28,6 +28,14 @@ spring:
       # Java 21 sanal thread'leri: Tomcat her isteği ucuz bir sanal thread'de işler
       enabled: true
 
+# Gün 12: günlük transfer limitleri (para birimi bazında; ortam değişkeniyle ezilebilir)
+securebank:
+  limits:
+    daily-transfer:
+      TRY: 50000.00
+      USD: 5000.00
+      EUR: 5000.00
+
 server:
   # Hata yanıtlarında stack trace ve exception mesajı dışarı sızmasın
   error:
