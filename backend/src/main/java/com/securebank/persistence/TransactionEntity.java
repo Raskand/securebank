@@ -67,6 +67,7 @@ class TransactionEntity {
         entity.amount = tx.amount().amount();
         entity.currency = tx.amount().currency().getCurrencyCode();
         entity.status = tx.status();
+        entity.description = tx.description();
         entity.createdAt = tx.createdAt();
         return entity;
     }
@@ -74,13 +75,12 @@ class TransactionEntity {
     /** Lazy hesaplara erişir: transaction (persistence context) içinde çağrılmalı. */
     Transaction toDomain() {
         return new Transaction(id, fromAccount.getIban(), toAccount.getIban(), Money.of(amount.toPlainString(), currency),
-                status, createdAt);
+                status, createdAt, description);
     }
 
-    void markIdempotent(String key, String hash, String description) {
+    void markIdempotent(String key, String hash) {
         this.idempotencyKey = key;
         this.requestHash = hash;
-        this.description = description;
     }
 
     String getRequestHash() {

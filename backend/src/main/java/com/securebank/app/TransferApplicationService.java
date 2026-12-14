@@ -1,6 +1,5 @@
 package com.securebank.app;
 
-import com.securebank.api.common.ApiException;
 import com.securebank.core.concurrency.AccountLocks;
 import com.securebank.core.exception.AccountNotFoundException;
 import com.securebank.core.model.Account;
@@ -10,7 +9,6 @@ import com.securebank.core.repository.TransactionRepository;
 import com.securebank.core.service.AccountTransferService;
 import java.util.Optional;
 import java.util.UUID;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -61,8 +59,7 @@ public class TransferApplicationService {
             Optional<IdempotencyRecords.Stored> stored = records.find(idempotencyKey);
             if (stored.isPresent()) {
                 if (!stored.get().requestHash().equals(requestHash)) {
-                    throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "IDEMPOTENCY_KEY_REUSED",
-                            "Bu Idempotency-Key farklı bir istekle kullanılmış.");
+                    throw new IdempotencyKeyReusedException();
                 }
                 return stored.get().transaction();
             }
@@ -70,11 +67,12 @@ public class TransferApplicationService {
             Account from = accountService.ownedAccount(command.fromIban());
             Optional<Account> to = accounts.findById(Account.canonicalIban(command.toIban()));
             if (to.isEmpty()) {
-                return transfers.transfer(from.getIban(), command.toIban(), command.amount()); // 404 fırlatır
+                return transfers.transfer(from.getIban(), command.toIban(), command.amount(), command.description());
             }
             return locks.withBothLocks(from, to.get(), () -> tx.execute(status -> {
-                Transaction done = transfers.transfer(from.getIban(), to.get().getIban(), command.amount());
-                records.attach(done.id(), idempotencyKey, requestHash, command.description());
+                Transaction done = transfers.transfer(from.getIban(), to.get().getIban(), command.amount(),
+                        command.description());
+                records.attach(done.id(), idempotencyKey, requestHash);
                 return done;
             }));
         });

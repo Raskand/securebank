@@ -1,6 +1,8 @@
 package com.securebank.api.error;
 
 import com.securebank.api.common.ApiException;
+import com.securebank.app.IdempotencyKeyReusedException;
+import com.securebank.app.InvalidDateRangeException;
 import com.securebank.app.TransferNotFoundException;
 import com.securebank.core.exception.AccountClosedException;
 import com.securebank.core.exception.AccountFrozenException;
@@ -72,6 +74,20 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return ResponseEntity.badRequest().headers(headers).body(problem);
     }
 
+    /**
+     * Spring MVC'nin kendi ürettiği ProblemDetail'lerde (405, 415, 406, tip uyuşmazlığı...) {@code code} yok. Önyüz
+     * {@code code}'a göre dallandığı için sözleşme tutarlı olsun: {@code HTTP_<durum>} (Gün 9 denetimi önerisi).
+     */
+    @Override
+    protected ResponseEntity<Object> createResponseEntity(Object body, HttpHeaders headers, HttpStatusCode statusCode,
+            WebRequest request) {
+        if (body instanceof ProblemDetail problem
+                && (problem.getProperties() == null || !problem.getProperties().containsKey("code"))) {
+            problem.setProperty("code", "HTTP_" + statusCode.value());
+        }
+        return super.createResponseEntity(body, headers, statusCode, request);
+    }
+
     @ExceptionHandler(BankingException.class)
     ResponseEntity<ProblemDetail> banking(BankingException e) {
         HttpStatus status = statusOf(e);
@@ -108,6 +124,8 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return switch (e) {
             case AccountNotFoundException x -> HttpStatus.NOT_FOUND;
             case TransferNotFoundException x -> HttpStatus.NOT_FOUND;
+            case InvalidDateRangeException x -> HttpStatus.BAD_REQUEST;
+            case IdempotencyKeyReusedException x -> HttpStatus.UNPROCESSABLE_CONTENT;
             case InsufficientBalanceException x -> HttpStatus.CONFLICT;
             case DuplicateAccountException x -> HttpStatus.CONFLICT;
             case AccountFrozenException x -> HttpStatus.LOCKED;

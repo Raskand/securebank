@@ -11,8 +11,22 @@ import java.util.UUID;
  * Accessor'lar {@code getAmount()} değil {@code amount()}.
  */
 public record Transaction(
-        UUID id, String fromIban, String toIban, Money amount, TransactionStatus status, Instant createdAt) {
+        UUID id, String fromIban, String toIban, Money amount, TransactionStatus status, Instant createdAt,
+        String description) {
 
+    /** Açıklamanın en fazla uzunluğu (DB: {@code VARCHAR(140)}, API: {@code @Size(max = 140)}). */
+    public static final int MAX_DESCRIPTION = 140;
+
+    /** Açıklamasız işlem (Gün 1–9 çağrıları). */
+    public Transaction(UUID id, String fromIban, String toIban, Money amount, TransactionStatus status,
+                       Instant createdAt) {
+        this(id, fromIban, toIban, amount, status, createdAt, null);
+    }
+
+    /**
+     * Gün 10 (Gün 9 denetimi): {@code description} artık işlemin parçası. Önceden API'de kabul ediliyor ama hiçbir yerde
+     * saklanmıyordu; kullanıcının yazdığı açıklama sessizce kayboluyordu. Boş açıklama {@code null}'a indirgenir.
+     */
     public Transaction {
         Objects.requireNonNull(id, "id");
         Objects.requireNonNull(fromIban, "fromIban");
@@ -22,6 +36,10 @@ public record Transaction(
         Objects.requireNonNull(createdAt, "createdAt");
         if (!amount.isPositive()) {
             throw new IllegalArgumentException("İşlem tutarı pozitif olmalı: " + amount);
+        }
+        description = description == null || description.isBlank() ? null : description.strip();
+        if (description != null && description.length() > MAX_DESCRIPTION) {
+            throw new IllegalArgumentException("Açıklama en fazla " + MAX_DESCRIPTION + " karakter");
         }
     }
 
@@ -33,6 +51,11 @@ public record Transaction(
     }
 
     public static Transaction completed(String fromIban, String toIban, Money amount) {
-        return new Transaction(UUID.randomUUID(), fromIban, toIban, amount, TransactionStatus.COMPLETED, Instant.now());
+        return completed(fromIban, toIban, amount, null);
+    }
+
+    public static Transaction completed(String fromIban, String toIban, Money amount, String description) {
+        return new Transaction(UUID.randomUUID(), fromIban, toIban, amount, TransactionStatus.COMPLETED, Instant.now(),
+                description);
     }
 }

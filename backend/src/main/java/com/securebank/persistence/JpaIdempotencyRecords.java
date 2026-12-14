@@ -29,7 +29,7 @@ class JpaIdempotencyRecords implements IdempotencyRecords {
 
     @Override
     @Transactional
-    public void attach(UUID transactionId, String key, String requestHash, String description) {
-        transactions.findById(transactionId).orElseThrow().markIdempotent(key, requestHash, description);
+    public void attach(UUID transactionId, String key, String requestHash) {
+        transactions.findById(transactionId).orElseThrow().markIdempotent(key, requestHash);
     }
 }

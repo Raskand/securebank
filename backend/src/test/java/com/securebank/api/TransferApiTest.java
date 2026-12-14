@@ -231,4 +231,37 @@ class TransferApiTest extends ApiTestSupport {
 
         assertThat(get("/api/transfers/" + tx.id()).statusCode()).isEqualTo(404);
     }
+
+    /**
+     * Gün 10 (Gün 9 denetimi): kilit gerçekten HTTP yolunda mı? Bakiye 100, FARKLI anahtarlarla aynı anda 60 + 60:
+     * biri 201, diğeri 409; bakiye 40. Kilitsiz olsaydı ikisi de 100'ü okuyup 201 alabilirdi (lost update).
+     */
+    @Test
+    void farkliAnahtarlarlaEszamanliCekimBakiyeyiAsmaz() throws Exception {
+        Account from = myAccount(TRY, "100.00");
+        Account to = someoneElsesAccount(TRY, "0.00");
+        Callable<HttpResponse<String>> sixty = () -> transfer(key(), from.getIban(), to.getIban(), "60.00", "TRY");
+
+        List<Integer> statuses;
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var results = pool.invokeAll(List.of(sixty, sixty));
+            statuses = List.of(results.get(0).get().statusCode(), results.get(1).get().statusCode());
+        }
+
+        assertThat(statuses).containsExactlyInAnyOrder(201, 409);
+        assertThat(balanceOf(from)).isEqualTo("40.00");
+        assertThat(balanceOf(to)).isEqualTo("60.00");
+    }
+
+    @Test
+    void aciklamaKaydedilirVeHareketlerdeGorunur() throws Exception {
+        Account from = myAccount(TRY, "100.00");
+        Account to = someoneElsesAccount(TRY, "0.00");
+
+        String id = json(transfer(key(), from.getIban(), to.getIban(), "1.00", "TRY"), "$.id");
+
+        List<String> descriptions = json(get("/api/accounts/" + from.getIban() + "/transactions"),
+                "$[?(@.id == '" + id + "')].description");
+        assertThat(descriptions).containsExactly("kira");
+    }
 }

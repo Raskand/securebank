@@ -12,5 +12,5 @@ public interface IdempotencyRecords {
     Optional<Stored> find(String key);
 
     /** Transfer kaydına anahtarı ve istek özetini yazar; çağıranın transaction'ına katılır. */
-    void attach(UUID transactionId, String key, String requestHash, String description);
+    void attach(UUID transactionId, String key, String requestHash);
 }

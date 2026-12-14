@@ -97,7 +97,7 @@ class PersistenceTest {
         Transaction t1 = transfers.transfer(a.getIban(), b.getIban(), Money.of("1.00", TRY));
         Transaction t2 = transfers.transfer(a.getIban(), b.getIban(), Money.of("1.00", TRY));
         String key = UUID.randomUUID().toString();
-        tx.executeWithoutResult(s -> transactionJpa.findById(t1.id()).orElseThrow().markIdempotent(key, "h", null));
+        tx.executeWithoutResult(s -> transactionJpa.findById(t1.id()).orElseThrow().markIdempotent(key, "h"));
 
         // Uygulama kontrolünü atlatan bir yarış olsa bile DB ikinci kaydı reddeder
         assertThatThrownBy(() -> tx.executeWithoutResult(
@@ -106,7 +106,7 @@ class PersistenceTest {
     }
 
     private static TransactionEntity withKey(TransactionEntity entity, String key) {
-        entity.markIdempotent(key, "h", null);
+        entity.markIdempotent(key, "h");
         return entity;
     }
 
