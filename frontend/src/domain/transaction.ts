@@ -19,3 +19,31 @@ export const TransactionSchema = z.object({
 export type Transaction = z.infer<typeof TransactionSchema>;
 
 export const TransactionListSchema = z.array(TransactionSchema);
+
+/**
+ * Gün 11: sayfalı hareketler. Backend `PageResponse<TransactionResponse>` (Spring Data `Page`'in kendi JSON'u değil:
+ * o kararlı bir sözleşme değil).
+ */
+export const TransactionPageSchema = z.object({
+  content: TransactionListSchema,
+  page: z.number().int().nonnegative(),
+  size: z.number().int().positive(),
+  totalElements: z.number().int().nonnegative(),
+  totalPages: z.number().int().nonnegative(),
+});
+export type TransactionPage = z.infer<typeof TransactionPageSchema>;
+
+/** Backend'in beyaz listesindeki sıralanabilir alanlar (`AccountController.SORTABLE`). */
+export const TransactionSortFieldSchema = z.enum(['createdAt', 'amount', 'status', 'description']);
+export type TransactionSortField = z.infer<typeof TransactionSortFieldSchema>;
+
+export interface TransactionPageQuery {
+  /** YYYY-MM-DD, iki uç dahil (isteğe bağlı) */
+  from?: string | undefined;
+  to?: string | undefined;
+  /** 0'dan başlar */
+  page: number;
+  /** En fazla 100 */
+  size: number;
+  sort: { field: TransactionSortField; direction: 'asc' | 'desc' };
+}

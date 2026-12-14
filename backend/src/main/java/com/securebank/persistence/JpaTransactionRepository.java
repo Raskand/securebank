@@ -1,6 +1,7 @@
 package com.securebank.persistence;
 
 import com.securebank.core.exception.AccountNotFoundException;
+import com.securebank.core.model.Account;
 import com.securebank.core.model.Transaction;
 import com.securebank.core.repository.TransactionRepository;
 import java.util.List;
@@ -46,7 +47,10 @@ class JpaTransactionRepository implements TransactionRepository {
 
     @Override
     public List<Transaction> findByIban(String iban) {
-        return transactions.findByIban(iban).stream().map(TransactionEntity::toDomain).toList();
+        return accounts.findByIban(Account.canonicalIban(iban))
+                .map(account -> transactions.findByAccountId(account.getId()).stream()
+                        .map(TransactionEntity::toDomain).toList())
+                .orElse(List.of());
     }
 
     @Override

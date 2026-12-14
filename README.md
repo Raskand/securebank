@@ -131,6 +131,22 @@ Swagger UI: http://localhost:8080/swagger-ui.html · OpenAPI: `/v3/api-docs`
 - **Hexagonal:** `core` paketi JPA'yı bilmiyor. Entity'ler ve Spring Data arayüzleri `persistence` paketinde; çekirdeğin `AccountRepository` / `TransactionRepository` / `UserRepository` portlarını adaptörler gerçekleştiriyor. Tüm `@ManyToOne`'lar `LAZY`.
 - **Transfer tek transaction'da** (iki bakiye + işlem + idempotency anahtarı + audit). Kilit transaction'ı kapsar (commit kilit bırakılmadan önce).
 
+## Transaction ve kilitleme (Gün 11)
+
+- **Transfer tek `@Transactional`** (`TransferExecutor`): iki hesap satırı **hesap ID sırasıyla** `SELECT … FOR UPDATE` (PESSIMISTIC_WRITE) ile kilitlenir, kurallar kontrol edilir, bakiyeler + işlem + idempotency anahtarı + audit yazılır, commit'te kilitler bırakılır. ID sırası: A→B ve B→A aynı anda geldiğinde deadlock olmaz (`karsilikliEszamanliTransferlerdeDeadlockYok`).
+- **`@Version`** (`accounts.version`): kilitsiz yazan yollarda "son yazan kazanır" kaybı yerine `409 CONCURRENT_MODIFICATION`.
+- Okuma servisleri `@Transactional(readOnly = true)`.
+- **Sayfalama:** `GET /api/accounts/{iban}/transactions?page=&size=&sort=` → `PageResponse` (size ≤ 100, sıralama alanları beyaz listede, ikincil sıralama `id`).
+
+**N+1 (ölçüm: `NPlusOneTest`, Hibernate istatistikleri, 5 farklı karşı hesap):**
+
+| | Sorgu sayısı | Neden |
+|---|---|---|
+| Önce (Gün 10, fetch'siz) | **7** = 1 işlemler + 1 hesabın kendisi + 5 karşı hesap | Her işlem alan nesnesine çevrilirken `fromAccount.getIban()` / `toAccount.getIban()` lazy proxy'yi ayrı SELECT ile yüklüyor; karşı hesap sayısıyla doğrusal artar |
+| Sonra (`join fetch` / `@EntityGraph`) | **1** (+1 hesabın kimliği) | İşlemler ve iki hesabı tek sorguda; karşı hesap sayısından bağımsız |
+
+**Önyüzde bakiye için optimistic update YOK.** Bakiye, sunucunun kilit altında hesapladığı bir sonuç; önyüz aynı anda gelen diğer işlemleri (maaş, otomatik ödeme, başka sekmedeki transfer), komisyonu ya da reddi bilemez. "Önce göster, sonra düzelt" para ekranında yanlış bir rakamı bir an da olsa doğru gibi gösterir ve kullanıcı ona göre karar verebilir (ikinci transfer). Bunun yerine: transfer bitince `invalidateQueries` ile sunucudan yeniden okunur; bakiye sorguları `staleTime: 0`.
+
 ## 🌿 Branch akışı
 
 Detaylar için: [CONTRIBUTING.md](CONTRIBUTING.md)

@@ -6,7 +6,7 @@ import { ProblemDetailSchema } from '../services/http/errors';
 import { AccountSchema, AccountStatusSchema, AccountSummaryListSchema } from './account';
 import { CurrencySchema } from './money';
 import { StatementSchema } from './statement';
-import { TransactionStatusSchema } from './transaction';
+import { TransactionPageSchema, TransactionStatusSchema } from './transaction';
 import { FailureReasonSchema, TransferSchema } from './transfer';
 
 /**
@@ -66,6 +66,7 @@ describe('contract/examples ↔ zod şemaları', () => {
     ['account-summary.json', AccountSummaryListSchema],
     ['transfer.json', TransferSchema],
     ['statement.json', StatementSchema],
+    ['transactions-page.json', TransactionPageSchema],
     ['problem-insufficient-balance.json', ProblemDetailSchema],
     ['problem-validation.json', ProblemDetailSchema],
   ] as const)('%s', (file, schema) => {

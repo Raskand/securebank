@@ -1,6 +1,8 @@
 package com.securebank.api.account;
 
 import com.securebank.api.common.MoneyResponse;
+import com.securebank.api.common.PageRequests;
+import com.securebank.api.common.PageResponse;
 import com.securebank.app.AccountApplicationService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -8,6 +10,8 @@ import jakarta.validation.Valid;
 import java.net.URI;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
+import org.springframework.data.domain.Pageable;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -27,6 +31,9 @@ import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 @RequestMapping("/api/accounts")
 @Tag(name = "Hesaplar")
 public class AccountController {
+
+    /** Sıralanabilir alanlar: entity'nin kendi sütunları (ilişki yolu yok). */
+    private static final Set<String> SORTABLE = Set.of("createdAt", "amount", "status", "description");
 
     private final AccountApplicationService accounts;
 
@@ -65,12 +72,18 @@ public class AccountController {
     }
 
     @GetMapping("/{iban}/transactions")
-    @Operation(summary = "Hesap hareketleri", description = "En yeniden eskiye. from/to (YYYY-MM-DD, iki uç dahil) isteğe bağlı.")
-    public List<TransactionResponse> transactions(
+    @Operation(summary = "Hesap hareketleri (sayfalı)",
+            description = "from/to (YYYY-MM-DD, iki uç dahil) isteğe bağlı. page (0'dan), size (≤100), "
+                    + "sort=alan,yön (createdAt, amount, status, description). Varsayılan: en yeni önce.")
+    public PageResponse<TransactionResponse> transactions(
             @PathVariable String iban,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
-        return accounts.transactions(iban, from, to).stream().map(TransactionResponse::from).toList();
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(defaultValue = "createdAt,desc") String sort) {
+        Pageable pageable = PageRequests.of(page, size, sort, SORTABLE);
+        return PageResponse.from(accounts.transactions(iban, from, to, pageable), TransactionResponse::from);
     }
 
     @GetMapping("/{iban}/statement")

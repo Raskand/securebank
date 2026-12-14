@@ -1,7 +1,7 @@
 import { http, HttpResponse, type HttpResponseResolver } from 'msw';
 import { AccountSchema, OpenAccountRequestSchema, type Account } from '../domain/account';
 import { IbanSchema } from '../domain/iban';
-import { TransactionSchema } from '../domain/transaction';
+import { TransactionSchema, TransactionSortFieldSchema } from '../domain/transaction';
 import { TransferSchema } from '../domain/transfer';
 import type { ProblemDetail } from '../services/http/errors';
 import { seedUsers } from './data';
@@ -11,6 +11,7 @@ import { summarize } from './summary';
 import { buildStatement } from './statement';
 import { fromCents, toCents } from './decimal';
 import { generateTrIban } from './iban';
+import { pageTransactions } from './transactionPage';
 
 /**
  * Sahte backend (MSW). Gerçek Spring Boot API'sinin sözleşmesini taklit eder: aynı yollar, aynı JSON,
@@ -86,13 +87,37 @@ const getStatement: HttpResponseResolver = ({ params, request }) => {
   return HttpResponse.json(buildStatement(account, db.transactions, { from, to }));
 };
 
-const listTransactions: HttpResponseResolver = ({ params }) => {
+/** Gün 11: sayfalı hareketler (page/size/sort, backend'deki beyaz liste ve 100 sınırıyla). */
+const listTransactions: HttpResponseResolver = ({ params, request }) => {
   const account = findAccount(params.iban);
   if (!account) return notFound(params.iban);
-  const list = db.transactions
-    .filter((t) => t.fromIban === account.iban || t.toIban === account.iban)
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt)); // en yeni önce
-  return HttpResponse.json(list);
+  const url = new URL(request.url);
+  const page = Number(url.searchParams.get('page') ?? '0');
+  const size = Number(url.searchParams.get('size') ?? '20');
+  const [field = 'createdAt', direction = 'asc'] = (
+    url.searchParams.get('sort') ?? 'createdAt,desc'
+  ).split(',');
+  const sortField = TransactionSortFieldSchema.safeParse(field);
+  if (
+    !Number.isInteger(page) ||
+    page < 0 ||
+    !Number.isInteger(size) ||
+    size < 1 ||
+    size > 100 ||
+    !sortField.success ||
+    (direction !== 'asc' && direction !== 'desc')
+  ) {
+    return problem(400, 'Geçersiz istek', { code: 'INVALID_PAGE_REQUEST' });
+  }
+  return HttpResponse.json(
+    pageTransactions(account, db.transactions, {
+      from: url.searchParams.get('from') ?? undefined,
+      to: url.searchParams.get('to') ?? undefined,
+      page,
+      size,
+      sort: { field: sortField.data, direction },
+    }),
+  );
 };
 
 interface TransferBody {

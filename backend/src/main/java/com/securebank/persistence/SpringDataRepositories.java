@@ -1,9 +1,16 @@
 package com.securebank.persistence;
 
+import jakarta.persistence.LockModeType;
+import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -19,22 +26,62 @@ interface UserJpaRepository extends JpaRepository<UserEntity, UUID> {
 
 interface AccountJpaRepository extends JpaRepository<AccountEntity, UUID> {
 
+    /** Gün 11: sahibi de aynı sorguda (alan nesnesine çevirirken {@code owner}'a dokunuluyor; ayrı SELECT olmasın). */
+    @EntityGraph(attributePaths = "owner")
     Optional<AccountEntity> findByIban(String iban);
 
-    /** {@code owner.id} üzerinden: Spring Data {@code ownerId}'yi {@code owner_id} sütununa çevirir (join YOK). */
+    /** {@code owner.id} üzerinden: Spring Data {@code ownerId}'yi {@code owner_id} sütununa çevirir. */
+    @EntityGraph(attributePaths = "owner")
     List<AccountEntity> findByOwnerIdOrderByCreatedAtAscIdAsc(UUID ownerId);
+
+    /**
+     * Gün 11: {@code SELECT ... FOR UPDATE}. Satır kilidi transaction bitene (commit/rollback) kadar tutulur; aynı satırı
+     * kilitlemek ya da güncellemek isteyen başka transaction bekler. Okuma (düz SELECT) beklemez: PostgreSQL MVCC.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from AccountEntity a where a.id = :id")
+    Optional<AccountEntity> findByIdForUpdate(@Param("id") UUID id);
+
+    @Query("select a.id from AccountEntity a where a.iban in :ibans")
+    List<UUID> findIdsByIbanIn(@Param("ibans") Collection<String> ibans);
 
     boolean existsByIbanAndIdNot(String iban, UUID id);
 }
 
 interface TransactionJpaRepository extends JpaRepository<TransactionEntity, UUID> {
 
-    /** Bir IBAN'ın gönderen ya da alıcı olduğu işlemler, en yeniden eskiye (eşitlikte id: deterministik). */
+    /**
+     * Bir hesabın gönderen ya da alıcı olduğu işlemler, en yeniden eskiye (eşitlikte id: deterministik).
+     *
+     * <p><b>Gün 11, N+1 düzeltmesi:</b> {@code join fetch} ile iki hesap AYNI sorguda gelir. Önceden (Gün 10) her işlem
+     * alan nesnesine çevrilirken {@code fromAccount.getIban()} / {@code toAccount.getIban()} lazy proxy'leri ayrı ayrı
+     * yüklüyordu: 1 (işlemler) + 1 (hesabın kendisi) + N (her farklı karşı hesap) sorgu. Ölçüm: {@code NPlusOneTest}.
+     * Filtre IBAN'a göre değil hesap kimliğine göre: FK sütunları doğrudan, join'siz, index'li.
+     */
     @Query("""
             select t from TransactionEntity t
-            where t.fromAccount.iban = :iban or t.toAccount.iban = :iban
+            join fetch t.fromAccount
+            join fetch t.toAccount
+            where t.fromAccount.id = :accountId or t.toAccount.id = :accountId
             order by t.createdAt desc, t.id""")
-    List<TransactionEntity> findByIban(@Param("iban") String iban);
+    List<TransactionEntity> findByAccountId(@Param("accountId") UUID accountId);
+
+    /**
+     * Gün 11: sayfalı hareketler. {@code @EntityGraph}: iki hesap fetch-join (N+1 yok). {@code @ManyToOne} fetch join'i
+     * sayfalamayı bozmaz (satır çoğalmaz); koleksiyon fetch'i ({@code @OneToMany}) olsaydı Hibernate sayfalamayı
+     * BELLEKTE yapardı (HHH90003004 uyarısı). Ayrı count sorgusu: join'siz, sadece sayar.
+     */
+    @EntityGraph(attributePaths = {"fromAccount", "toAccount"})
+    @Query(value = """
+            select t from TransactionEntity t
+            where (t.fromAccount.id = :accountId or t.toAccount.id = :accountId)
+              and t.createdAt >= :from and t.createdAt < :to""",
+            countQuery = """
+            select count(t) from TransactionEntity t
+            where (t.fromAccount.id = :accountId or t.toAccount.id = :accountId)
+              and t.createdAt >= :from and t.createdAt < :to""")
+    Page<TransactionEntity> findPage(@Param("accountId") UUID accountId, @Param("from") Instant from,
+            @Param("to") Instant to, Pageable pageable);
 
     Optional<TransactionEntity> findByIdempotencyKey(String idempotencyKey);
 }

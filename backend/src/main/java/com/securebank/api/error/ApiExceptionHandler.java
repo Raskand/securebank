@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -107,6 +108,22 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         problem.setTitle(titleOf(e.status()));
         problem.setProperty("code", e.code());
         return ResponseEntity.status(e.status()).body(problem);
+    }
+
+    /**
+     * Gün 11: eşzamanlılık çatışması. {@code OptimisticLockingFailureException} (@Version: satır okunduktan sonra başkası
+     * değiştirdi) ve {@code PessimisticLockingFailureException} (kilit alınamadı / DB deadlock'u kırdı) burada. Hiçbir şey
+     * yazılmadı (rollback); istemci güncel veriyle tekrar deneyebilir. İş hatası olmadığı için idempotency deposunda
+     * saklanmaz: aynı anahtarla tekrar deneme de işler.
+     */
+    @ExceptionHandler(ConcurrencyFailureException.class)
+    ResponseEntity<ProblemDetail> concurrency(ConcurrencyFailureException e) {
+        log.warn("Eşzamanlılık çatışması: {}", e.getClass().getSimpleName());
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
+                "Hesap aynı anda başka bir işlemle güncellendi. Güncel bilgilerle tekrar dene.");
+        problem.setTitle(titleOf(HttpStatus.CONFLICT));
+        problem.setProperty("code", "CONCURRENT_MODIFICATION");
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
     }
 
     /** Son savunma hattı: beklenmeyen hata. İç ayrıntı sadece log'da. */

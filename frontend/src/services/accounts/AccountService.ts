@@ -8,7 +8,11 @@ import {
 } from '../../domain/account';
 import type { Iban } from '../../domain/iban';
 import { StatementSchema, type DateRange, type Statement } from '../../domain/statement';
-import { TransactionListSchema, type Transaction } from '../../domain/transaction';
+import {
+  TransactionPageSchema,
+  type TransactionPage,
+  type TransactionPageQuery,
+} from '../../domain/transaction';
 import { Endpoints } from '../http/endpoints';
 import type { HttpClient } from '../http/HttpClient';
 
@@ -18,8 +22,12 @@ export interface AccountService {
   /** Para birimi bazında toplamlar (toplamı backend hesaplar). */
   summary(signal?: AbortSignal): Promise<AccountSummary[]>;
   getByIban(iban: Iban, signal?: AbortSignal): Promise<Account>;
-  /** Hesabın işlemleri, en yeniden eskiye. */
-  listTransactions(iban: Iban, signal?: AbortSignal): Promise<Transaction[]>;
+  /** Gün 11: hesabın işlemleri, sunucu tarafında sayfalı ve sıralı. */
+  listTransactions(
+    iban: Iban,
+    query: TransactionPageQuery,
+    signal?: AbortSignal,
+  ): Promise<TransactionPage>;
   /** Tarih aralığına göre ekstre (toplamlar ve en yüksek 5 işlem backend'de hesaplanır). */
   getStatement(iban: Iban, range: DateRange, signal?: AbortSignal): Promise<Statement>;
   /** Gün 8: yeni hesap (201). */
@@ -47,9 +55,21 @@ export class HttpAccountService implements AccountService {
     });
   }
 
-  listTransactions(iban: Iban, signal?: AbortSignal): Promise<Transaction[]> {
+  listTransactions(
+    iban: Iban,
+    query: TransactionPageQuery,
+    signal?: AbortSignal,
+  ): Promise<TransactionPage> {
     return this.#http.request('GET', Endpoints.accounts.transactions(iban), {
-      schema: TransactionListSchema,
+      schema: TransactionPageSchema,
+      // Spring Data Pageable sözleşmesi: page (0'dan), size, sort=alan,yön
+      query: {
+        page: String(query.page),
+        size: String(query.size),
+        sort: `${query.sort.field},${query.sort.direction}`,
+        ...(query.from ? { from: query.from } : {}),
+        ...(query.to ? { to: query.to } : {}),
+      },
       signal,
     });
   }

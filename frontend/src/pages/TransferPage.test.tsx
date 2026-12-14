@@ -185,6 +185,45 @@ describe('Para transferi formu (Gün 5)', () => {
     await expectAlert('Formdaki işaretli alanları düzelt.');
   });
 
+  it('Gün 11: 409 CONCURRENT_MODIFICATION → çakışma mesajı; "Tekrar dene" aynı isteği yeniden onaya getirir', async () => {
+    let calls = 0;
+    server.use(
+      http.post('*/api/transfers', () => {
+        calls++;
+        if (calls > 1) return undefined; // ikinci deneme asıl handler'a: başarılı
+        return HttpResponse.json(
+          {
+            title: 'Çakışma',
+            status: 409,
+            code: 'CONCURRENT_MODIFICATION',
+            detail: 'Hesap aynı anda başka bir işlemle güncellendi.',
+          },
+          { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+        );
+      }),
+    );
+    const { router } = renderTransfer();
+    const user = await fillForm(IBANS.ELIF, '100');
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Onayla' }),
+    );
+
+    await expectAlert('transfer yapılmadı');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    // Otomatik tekrar yok: kullanıcı karar verir
+    expect(calls).toBe(1);
+
+    await user.click(screen.getByRole('button', { name: 'Tekrar dene' }));
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Onayla' }),
+    );
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toMatch(/\/receipt$/);
+    });
+    expect(calls).toBe(2);
+  });
+
   it('429 için anlaşılır mesaj gösterilir', async () => {
     server.use(
       http.post('*/api/transfers', () =>

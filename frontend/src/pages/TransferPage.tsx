@@ -6,13 +6,14 @@ import MenuItem from '@mui/material/MenuItem';
 import Skeleton from '@mui/material/Skeleton';
 import TextField from '@mui/material/TextField';
 import { Send } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useMemo, useRef, useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { useNavigate, useSearchParams } from 'react-router';
 import type { Account } from '../domain/account';
 import type { CreateTransferRequest } from '../domain/transfer';
 import { formatMoney } from '../domain/money';
-import { useAccounts } from '../features/accounts/queries';
+import { accountKeys, useAccounts } from '../features/accounts/queries';
 import { transferErrorMessage, UNCERTAIN_MESSAGE } from '../features/transfer/errorMessage';
 import { FAILURE } from '../features/transfer/failureMessages';
 import { TransferConfirmDialog } from '../features/transfer/TransferConfirmDialog';
@@ -76,9 +77,13 @@ function TransferForm({ accounts }: { accounts: readonly Account[] }) {
     digest: string | null;
   } | null>(null);
   const pendingRequest = pending?.request ?? null;
-  const [banner, setBanner] = useState<{ severity: 'error' | 'warning'; text: string } | null>(
-    null,
-  );
+  const [banner, setBanner] = useState<{
+    severity: 'error' | 'warning';
+    text: string;
+    /** Gün 11: 409 çakışmasında "Tekrar dene" aynı isteği yeniden onaya getirir. */
+    retry?: CreateTransferRequest;
+  } | null>(null);
+  const queryClient = useQueryClient();
   const mutation = useCreateTransfer();
   const idempotency = useIdempotencyKey();
   // State güncellemesi asenkron: aynı "tick"teki iki tıklama ikisi de isPending=false görebilir. Ref senkron kilit.
@@ -166,6 +171,22 @@ function TransferForm({ accounts }: { accounts: readonly Account[] }) {
         if (
           isAppError(error) &&
           error.kind === 'api' &&
+          error.problem.code === 'CONCURRENT_MODIFICATION'
+        ) {
+          // Gün 11: 409 eşzamanlılık çatışması. Backend hiçbir şey yazmadı (rollback). Bakiyeler tazelenir, aynı istek
+          // kullanıcının onayıyla yeniden gönderilebilir. Otomatik tekrar YOK: para işleminde her deneme bilinçli olmalı.
+          void queryClient.invalidateQueries({ queryKey: accountKeys.all });
+          setBanner({
+            severity: 'warning',
+            text: 'Hesabın aynı anda başka bir işlemle güncellendi; transfer yapılmadı. Güncel bakiyeyle tekrar deneyebilirsin.',
+            retry: request,
+          });
+          setPending(null);
+          return;
+        }
+        if (
+          isAppError(error) &&
+          error.kind === 'api' &&
           error.problem.code === 'IDEMPOTENCY_KEY_REUSED'
         ) {
           // Önceki (belirsiz) transfer işlenmiş. Değiştirilmiş isteği formda bırakmak, kullanıcının onu "düzeltme"
@@ -186,7 +207,25 @@ function TransferForm({ accounts }: { accounts: readonly Account[] }) {
   return (
     <>
       {banner && (
-        <Alert severity={banner.severity} onClose={() => setBanner(null)}>
+        <Alert
+          severity={banner.severity}
+          onClose={() => setBanner(null)}
+          action={
+            banner.retry && (
+              <Button
+                color="inherit"
+                size="small"
+                onClick={() => {
+                  const retry = banner.retry;
+                  setBanner(null);
+                  if (retry) setPending({ request: retry, digest: null });
+                }}
+              >
+                Tekrar dene
+              </Button>
+            )
+          }
+        >
           {banner.text}
         </Alert>
       )}

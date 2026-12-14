@@ -1,12 +1,19 @@
-import { DataGrid, type GridColDef } from '@mui/x-data-grid';
+import {
+  DataGrid,
+  type GridColDef,
+  type GridPaginationModel,
+  type GridSortModel,
+} from '@mui/x-data-grid';
 import { useMemo } from 'react';
 import { trTR } from '@mui/x-data-grid/locales';
 import { ArrowDownLeft, ArrowUpRight } from 'lucide-react';
-import type { Transaction, TransactionStatus } from '../../domain/transaction';
+import type { Transaction, TransactionPage, TransactionStatus } from '../../domain/transaction';
 import { maskIban } from '../../shared/lib/format';
 import { MoneyText } from '../../shared/ui/MoneyText';
 import { statusLabel } from '../../shared/lib/status';
 import { StatusChip } from '../../shared/ui/StatusChip';
+
+const PAGE_SIZE_OPTIONS = [10, 25, 50];
 
 const dateTime = new Intl.DateTimeFormat('tr-TR', {
   dateStyle: 'medium',
@@ -14,13 +21,33 @@ const dateTime = new Intl.DateTimeFormat('tr-TR', {
   timeZone: 'Europe/Istanbul',
 });
 
-type Props = { iban: string; transactions: readonly Transaction[]; loading: boolean };
+type Props = {
+  iban: string;
+  page: TransactionPage | undefined;
+  loading: boolean;
+  paginationModel: GridPaginationModel;
+  onPaginationModelChange: (model: GridPaginationModel) => void;
+  sortModel: GridSortModel;
+  onSortModelChange: (model: GridSortModel) => void;
+};
 
 /**
  * İşlem listesi (MUI X DataGrid). Yön, hesabın alıcı mı gönderen mi olduğuna göre: gelen yeşil "+", giden kırmızı "−".
  * İşaret METİN olarak eklenir; tutarla aritmetik yapılmaz. Karşı taraf IBAN'ı maskeli.
+ *
+ * Gün 11: sayfalama ve sıralama SUNUCUDA (`paginationMode="server"`, `sortingMode="server"`). Grid sadece elindeki
+ * sayfayı bilir; 10.000 işlemlik bir hesapta hepsini indirip tarayıcıda sıralamak yerine backend `Pageable` ile tek
+ * sayfayı döner. Toplam satır sayısı (`rowCount`) yanıttaki `totalElements`.
  */
-export function TransactionsGrid({ iban, transactions, loading }: Props) {
+export function TransactionsGrid({
+  iban,
+  page,
+  loading,
+  paginationModel,
+  onPaginationModelChange,
+  sortModel,
+  onSortModelChange,
+}: Props) {
   // Sütun tanımları sabit referans: MUI X her render'da yeni dizi görünce iç durumunu yeniden kurar
   const columns = useMemo<GridColDef<Transaction>[]>(
     () => [
@@ -45,7 +72,7 @@ export function TransactionsGrid({ iban, transactions, loading }: Props) {
         width: 170,
         align: 'right',
         headerAlign: 'right',
-        sortable: false,
+        // Gün 11: sunucu tutarı NUMERIC olarak sıralar (tarayıcıda string sıralamada "10.00" < "9.00" olurdu)
         renderCell: ({ row }) => {
           const incoming = row.toIban === iban;
           const Icon = incoming ? ArrowDownLeft : ArrowUpRight;
@@ -75,12 +102,18 @@ export function TransactionsGrid({ iban, transactions, loading }: Props) {
   return (
     <div className="card p-0">
       <DataGrid
-        rows={transactions}
+        rows={page?.content ?? []}
         columns={columns}
         loading={loading}
         localeText={trTR.components.MuiDataGrid.defaultProps.localeText}
-        initialState={{ pagination: { paginationModel: { pageSize: 10 } } }}
-        pageSizeOptions={[10, 25, 50]}
+        paginationMode="server"
+        sortingMode="server"
+        rowCount={page?.totalElements ?? 0}
+        paginationModel={paginationModel}
+        onPaginationModelChange={onPaginationModelChange}
+        sortModel={sortModel}
+        onSortModelChange={onSortModelChange}
+        pageSizeOptions={PAGE_SIZE_OPTIONS}
         disableRowSelectionOnClick
         disableColumnMenu
         // Küçük sayfalar: sanallaştırma gereksiz; jsdom testlerinde de tüm satırlar render olur

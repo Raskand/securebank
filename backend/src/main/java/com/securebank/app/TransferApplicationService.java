@@ -1,55 +1,35 @@
 package com.securebank.app;
 
-import com.securebank.core.concurrency.AccountLocks;
 import com.securebank.core.exception.AccountNotFoundException;
 import com.securebank.core.model.Account;
 import com.securebank.core.model.Transaction;
-import com.securebank.core.repository.AccountRepository;
 import com.securebank.core.repository.TransactionRepository;
-import com.securebank.core.service.AccountTransferService;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Transfer uç noktasının uygulama servisi: sahiplik → idempotency → kilit → transaction → alan servisi.
- *
- * <p><b>Gün 10: transaction.</b> Para hareketi artık DB'de: iki bakiye güncellemesi, işlem kaydı, idempotency anahtarı
- * ve audit kaydı TEK transaction'da. Biri başarısız olursa hepsi geri alınır (gönderenden düşüp alıcıya eklenmeyen
- * para olmaz).
- *
- * <p><b>Kilidin kapsamı commit'i içermeli.</b> Sıra: kilit al → transaction başlat → oku/yaz → COMMIT → kilidi bırak.
- * Tersi ({@code @Transactional} metodun içinde kilit) yanlış olurdu: kilit metot dönmeden bırakılır, commit ise metot
- * döndükten sonra olur; aradaki boşlukta ikinci istek kilidi alıp henüz commit edilmemiş (eski) bakiyeyi okur → lost
- * update. Bu yüzden burada {@code @Transactional} yerine kilidin İÇİNDE {@link TransactionTemplate}.
- *
- * <p>Sınır: {@link AccountLocks} tek JVM'de geçerli. İki sunucu örneği aynı hesabı aynı anda değiştirebilir; Gün 11'de
- * kilit veritabanına taşınıyor ({@code SELECT ... FOR UPDATE}).
+ * Transfer uç noktasının uygulama servisi: sahiplik → idempotency → {@link TransferExecutor} (tek transaction,
+ * satır kilitleri). Bu sınıfın kendisi transaction açmaz: idempotency beklemesi (aynı anahtarla gelen ikinci istek)
+ * bir DB bağlantısını ve kilidi boşuna tutmasın.
  */
 @Service
 public class TransferApplicationService {
 
-    private final AccountTransferService transfers;
-    private final AccountRepository accounts;
+    private final TransferExecutor executor;
     private final TransactionRepository transactions;
     private final AccountApplicationService accountService;
     private final IdempotencyStore idempotency;
     private final IdempotencyRecords records;
-    private final AccountLocks locks;
-    private final TransactionTemplate tx;
 
-    public TransferApplicationService(AccountTransferService transfers, AccountRepository accounts,
-            TransactionRepository transactions, AccountApplicationService accountService,
-            IdempotencyStore idempotency, IdempotencyRecords records, AccountLocks locks, TransactionTemplate tx) {
-        this.transfers = transfers;
-        this.accounts = accounts;
+    public TransferApplicationService(TransferExecutor executor, TransactionRepository transactions,
+            AccountApplicationService accountService, IdempotencyStore idempotency, IdempotencyRecords records) {
+        this.executor = executor;
         this.transactions = transactions;
         this.accountService = accountService;
         this.idempotency = idempotency;
         this.records = records;
-        this.locks = locks;
-        this.tx = tx;
     }
 
     public Transaction transfer(String idempotencyKey, TransferCommand command) {
@@ -65,20 +45,14 @@ public class TransferApplicationService {
             }
             // Gönderen hesap OTURUMDAKİ kullanıcının olmalı; değilse 404 (IDOR). Alıcı bankadaki herhangi bir hesap.
             Account from = accountService.ownedAccount(command.fromIban());
-            Optional<Account> to = accounts.findById(Account.canonicalIban(command.toIban()));
-            if (to.isEmpty()) {
-                return transfers.transfer(from.getIban(), command.toIban(), command.amount(), command.description());
-            }
-            return locks.withBothLocks(from, to.get(), () -> tx.execute(status -> {
-                Transaction done = transfers.transfer(from.getIban(), to.get().getIban(), command.amount(),
-                        command.description());
-                records.attach(done.id(), idempotencyKey, requestHash);
-                return done;
-            }));
+            return executor.transfer(
+                    new TransferCommand(from.getIban(), command.toIban(), command.amount(), command.description()),
+                    idempotencyKey, requestHash);
         });
     }
 
     /** Transfer detayı: sadece taraflardan biri kullanıcının hesabıysa. */
+    @Transactional(readOnly = true)
     public Transaction get(UUID id) {
         return transactions.findById(id)
                 .filter(t -> isMine(t.fromIban()) || isMine(t.toIban()))

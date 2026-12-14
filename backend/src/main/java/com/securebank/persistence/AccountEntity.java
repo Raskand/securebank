@@ -12,6 +12,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Currency;
@@ -50,6 +51,15 @@ class AccountEntity {
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
+
+    /**
+     * Gün 11: optimistic locking. Her UPDATE {@code ... WHERE id = ? AND version = ?} olur ve sayacı artırır. Bu satırı
+     * okuduktan sonra başka bir transaction değiştirdiyse 0 satır güncellenir → {@code OptimisticLockException} → 409.
+     * Transferde zaten satır kilidi (PESSIMISTIC_WRITE) var; {@code @Version} kilitsiz yazan diğer yolları (ör. hesap
+     * dondurma) "son yazan kazanır" kaybından korur.
+     */
+    @Version
+    private long version;
 
     protected AccountEntity() {}
 

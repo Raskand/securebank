@@ -46,6 +46,10 @@ class ContractExamplesTest extends ApiTestSupport {
 
         var statement = get("/api/accounts/" + from.getIban() + "/statement?from=2000-01-01&to=2999-12-31");
         assertSameShape("statement.json", statement.body(), false);
+
+        // Gün 11: sayfalı hareketler
+        assertSameShape("transactions-page.json", get("/api/accounts/" + from.getIban() + "/transactions").body(),
+                false);
     }
 
     @Test
