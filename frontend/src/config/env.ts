@@ -18,6 +18,11 @@ const ConfigSchema = z.object({
    * - http : gerçek Spring Boot backend'i (Gün 9+)
    */
   API_MODE: z.enum(['msw', 'mock', 'http']).optional(),
+  /**
+   * Gün 8: kısa yol. `true` → msw (sahte backend), `false` → http (gerçek Spring Boot).
+   * API_MODE verilmişse o kazanır; ikisi çelişirse (USE_MOCKS=false + API_MODE=msw) açılışta hata.
+   */
+  USE_MOCKS: z.enum(['true', 'false']).optional(),
   API_BASE_URL: z.string().min(1).default('/api'),
   MOCK_LATENCY_MS: z.coerce.number().int().min(0).default(300),
   REQUEST_TIMEOUT_MS: z.coerce.number().int().positive().default(15_000),
@@ -72,7 +77,18 @@ export function loadConfig(
   isDev: boolean = import.meta.env.DEV,
 ): AppConfig {
   const parsed = ConfigSchema.parse({ ...fromViteEnv(buildEnv), ...withoutEmpty(runtime) });
-  const apiMode = parsed.API_MODE ?? (isDev ? 'msw' : 'http');
+  const fromUseMocks =
+    parsed.USE_MOCKS === undefined ? undefined : parsed.USE_MOCKS === 'true' ? 'msw' : 'http';
+  if (
+    parsed.API_MODE &&
+    fromUseMocks &&
+    (parsed.API_MODE === 'http') !== (fromUseMocks === 'http')
+  ) {
+    throw new ConfigError(
+      `VITE_USE_MOCKS=${parsed.USE_MOCKS ?? ''} ile VITE_API_MODE=${parsed.API_MODE} çelişiyor; birini kaldır`,
+    );
+  }
+  const apiMode = parsed.API_MODE ?? fromUseMocks ?? (isDev ? 'msw' : 'http');
   if (!isDev && apiMode !== 'http') {
     throw new ConfigError(`Üretim build'i yalnız 'http' modunda çalışır (istenen: '${apiMode}')`);
   }

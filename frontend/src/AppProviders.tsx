@@ -5,6 +5,7 @@ import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import type { Resolver } from './services/container/ServiceContainer';
 import { AvailabilityBanner } from './shared/system/AvailabilityBanner';
+import { MutationErrorNotifier } from './shared/system/MutationErrorNotifier';
 import { NotificationCenter } from './shared/system/NotificationCenter';
 import { ServiceContainerProvider } from './services/container/ServiceContainerProvider';
 import { theme } from './theme';
@@ -39,6 +40,7 @@ export function AppProviders({ container, queryClient, children }: Props) {
             <AvailabilityBanner />
             {children}
             <NotificationCenter />
+            <MutationErrorNotifier />
           </ThemeProvider>
         </StyledEngineProvider>
       </QueryClientProvider>

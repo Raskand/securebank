@@ -32,4 +32,21 @@ describe('loadConfig', () => {
   it('geçersiz değer açılışta anlaşılır hatayla patlar', () => {
     expect(() => loadConfig({ VITE_API_MODE: 'prod' }, undefined, true)).toThrow();
   });
+
+  it.each([
+    ['true', 'msw'],
+    ['false', 'http'],
+  ])('VITE_USE_MOCKS=%s → %s (Gün 8)', (value, mode) => {
+    expect(loadConfig({ VITE_USE_MOCKS: value }, undefined, true).apiMode).toBe(mode);
+  });
+
+  it('API_MODE ile USE_MOCKS çelişirse açılışta hata', () => {
+    expect(() =>
+      loadConfig({ VITE_USE_MOCKS: 'false', VITE_API_MODE: 'msw' }, undefined, true),
+    ).toThrow(ConfigError);
+  });
+
+  it('üretimde VITE_USE_MOCKS=true da reddedilir (fail-closed)', () => {
+    expect(() => loadConfig({ VITE_USE_MOCKS: 'true' }, undefined, false)).toThrow(ConfigError);
+  });
 });

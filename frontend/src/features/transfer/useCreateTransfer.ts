@@ -81,6 +81,8 @@ export function useCreateTransfer() {
   const transfers = useService(Tokens.transfers);
   const queryClient = useQueryClient();
   return useMutation({
+    // Gün 8: sonucu (başarısız/belirsiz) transfer ekranı kendisi gösteriyor; merkezi bildirim tekrar etmesin
+    meta: { errorHandling: 'local' },
     mutationFn: ({
       request,
       idempotencyKey,

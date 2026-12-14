@@ -5,45 +5,86 @@
   <modelVersion>4.0.0</modelVersion>
 
   <!-- groupId: şirket/proje alanı (paket adının başı), artifactId: bu modülün adı -->
+  <!--
+    Gün 8: Spring Boot. Parent POM; Spring, Hibernate, Jackson, JUnit, Mockito, PostgreSQL sürücüsü... hepsinin
+    birbiriyle uyumlu sürümlerini tek yerden yönetir (dependencyManagement). Bu yüzden aşağıda starter'larda sürüm yok.
+    4.0.x: 3.5'in açık kaynak desteği Haziran 2026'da bitti (EOL); 4.0 = Spring Framework 7, Jakarta EE 11, Hibernate 7.
+  -->
+  <parent>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-parent</artifactId>
+    <version>4.0.9</version>
+    <relativePath/>
+  </parent>
+
   <groupId>com.securebank</groupId>
   <artifactId>bank-core</artifactId>
   <version>0.1.0-SNAPSHOT</version>
   <packaging>jar</packaging>
   <name>SecureBank Core</name>
-  <description>SecureBank çekirdek alan modeli (Gün 1–7: düz Java, framework yok)</description>
+  <description>SecureBank backend: alan modeli (Gün 1–7, framework'süz) + Spring Boot (Gün 8+)</description>
 
   <properties>
     <!-- Gün 2: 17 → 21 (LTS). Switch pattern matching ve record pattern 21'de kalıcı (JEP 440/441); 17'de sadece preview -->
     <maven.compiler.release>21</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-    <junit.version>5.13.4</junit.version>
-    <!-- Gün 6 -->
-    <mockito.version>5.18.0</mockito.version>
+    <!-- Gün 8: JUnit ve Mockito sürümlerini artık Spring Boot parent'ı yönetiyor (kendi BOM'larımız kaldırıldı) -->
     <jacoco.version>0.8.13</jacoco.version>
   </properties>
 
-  <dependencyManagement>
-    <dependencies>
-      <!-- BOM: JUnit modüllerinin sürümleri tek yerden, birbiriyle uyumlu -->
-      <dependency>
-        <groupId>org.junit</groupId>
-        <artifactId>junit-bom</artifactId>
-        <version>${junit.version}</version>
-        <type>pom</type>
-        <scope>import</scope>
-      </dependency>
-      <!-- Mockito BOM: mockito-core ve mockito-junit-jupiter aynı sürümde -->
-      <dependency>
-        <groupId>org.mockito</groupId>
-        <artifactId>mockito-bom</artifactId>
-        <version>${mockito.version}</version>
-        <type>pom</type>
-        <scope>import</scope>
-      </dependency>
-    </dependencies>
-  </dependencyManagement>
-
   <dependencies>
+    <!-- ===== Gün 8: Spring Boot starter'ları. "Starter" = bağımlılık paketi + auto-configuration ===== -->
+    <!-- Web: Spring MVC + gömülü Tomcat + Jackson 3 (Boot 4: eski adı spring-boot-starter-web) -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-webmvc</artifactId>
+    </dependency>
+    <!-- Bean Validation (Hibernate Validator): @NotNull, @Pattern, @Positive (Gün 9) -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-validation</artifactId>
+    </dependency>
+    <!-- JPA + Hibernate (entity'ler Gün 10) -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-data-jpa</artifactId>
+    </dependency>
+    <!-- Flyway: şema migration'ları. Boot 4'te auto-configuration ayrı starter'da (flyway-core tek başına yetmez) -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-flyway</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.flywaydb</groupId>
+      <artifactId>flyway-database-postgresql</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.postgresql</groupId>
+      <artifactId>postgresql</artifactId>
+      <scope>runtime</scope>
+    </dependency>
+    <!-- Redis (Lettuce istemcisi): brute-force sayacı Gün 13, OTP Gün 17 -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-data-redis</artifactId>
+    </dependency>
+    <!-- Security: Gün 8'de geçici permitAll, Gün 13'te login -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-security</artifactId>
+    </dependency>
+    <!-- Actuator: /actuator/health (DB + Redis bağlantısını da kontrol eder) -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-actuator</artifactId>
+    </dependency>
+
+    <!-- Spring test: @SpringBootTest, AssertJ, JUnit 5, Mockito (sürümler parent'tan) -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-test</artifactId>
+      <scope>test</scope>
+    </dependency>
     <!-- test scope: sadece testlerde derlenir/çalışır, üretim jar'ına girmez -->
     <dependency>
       <groupId>org.junit.jupiter</groupId>
@@ -144,16 +185,12 @@
         </executions>
       </plugin>
       <plugin>
-        <!-- jar'a Main-Class yazar: java -jar target/bank-core-0.1.0-SNAPSHOT.jar -->
-        <groupId>org.apache.maven.plugins</groupId>
-        <artifactId>maven-jar-plugin</artifactId>
-        <version>3.4.2</version>
+        <!-- Gün 8: çalıştırılabilir "fat jar" (bağımlılıklar içinde): java -jar target/bank-core-0.1.0-SNAPSHOT.jar.
+             İki main var (Gün 1 demosu Main ve SecureBankApplication): hangisinin açılacağı açıkça veriliyor. -->
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-maven-plugin</artifactId>
         <configuration>
-          <archive>
-            <manifest>
-              <mainClass>com.securebank.core.Main</mainClass>
-            </manifest>
-          </archive>
+          <mainClass>com.securebank.SecureBankApplication</mainClass>
         </configuration>
       </plugin>
     </plugins>

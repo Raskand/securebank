@@ -1,0 +1,16 @@
+# Gün 8: yerel geliştirme profili. Açmak için: SPRING_PROFILES_ACTIVE=dev
+# Değerler docker-compose.yml ile aynı; sadece YEREL docker konteyneri için, gerçek bir şifre değil.
+spring:
+  datasource:
+    password: ${DB_PASSWORD:securebank_dev}
+  jpa:
+    show-sql: false
+
+management:
+  endpoint:
+    health:
+      show-details: always
+
+logging:
+  level:
+    com.securebank: DEBUG

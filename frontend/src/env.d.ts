@@ -2,7 +2,9 @@
 
 /** .env dosyalarındaki (build zamanı) değişkenlerin tipleri; doğrulama config/env.ts'te. */
 interface ImportMetaEnv {
-  readonly VITE_API_MODE?: 'mock' | 'http';
+  readonly VITE_API_MODE?: 'msw' | 'mock' | 'http';
+  /** Gün 8: 'true' → msw, 'false' → http (gerçek backend) */
+  readonly VITE_USE_MOCKS?: 'true' | 'false';
   readonly VITE_API_BASE_URL?: string;
   readonly VITE_MOCK_LATENCY_MS?: string;
   readonly VITE_REQUEST_TIMEOUT_MS?: string;

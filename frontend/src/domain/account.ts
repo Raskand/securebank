@@ -36,3 +36,12 @@ export const AccountSummarySchema = z.object({
 });
 export type AccountSummary = z.infer<typeof AccountSummarySchema>;
 export const AccountSummaryListSchema = z.array(AccountSummarySchema);
+
+/**
+ * Gün 8: hesap açma isteği. Backend: `record OpenAccountRequest(@NotNull Currency currency)` (Gün 9).
+ * Sahibi istekten DEĞİL oturumdan gelir (Gün 13): istemci başkası adına hesap açamaz.
+ */
+export const OpenAccountRequestSchema = z.object({
+  currency: CurrencySchema,
+});
+export type OpenAccountRequest = z.infer<typeof OpenAccountRequestSchema>;

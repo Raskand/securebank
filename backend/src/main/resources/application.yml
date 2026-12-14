@@ -1,0 +1,45 @@
+# Gün 8: ortak ayarlar. Gizli bilgi (şifre) bu dosyada YOK: environment variable'dan gelir.
+# Profil bazlı ayarlar: application-dev.yml (docker compose ile yerel geliştirme).
+spring:
+  application:
+    name: securebank
+  datasource:
+    # ${AD:varsayılan} → ortam değişkeni yoksa varsayılan. Şifrenin varsayılanı yok: verilmezse uygulama açılmaz.
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/securebank}
+    username: ${DB_USERNAME:securebank}
+    password: ${DB_PASSWORD}
+  jpa:
+    # Open Session in View kapalı: lazy yükleme controller/JSON aşamasında sessizce DB'ye gitmesin (N+1 kaynağı, Gün 11)
+    open-in-view: false
+    hibernate:
+      # Şemayı Hibernate değil Flyway yönetir. Gün 10'da entity'ler gelince "validate" olacak.
+      ddl-auto: none
+  flyway:
+    enabled: true
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+  threads:
+    virtual:
+      # Java 21 sanal thread'leri: Tomcat her isteği ucuz bir sanal thread'de işler
+      enabled: true
+
+server:
+  # Hata yanıtlarında stack trace ve exception mesajı dışarı sızmasın
+  error:
+    include-stacktrace: never
+    include-message: never
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # Sadece health ve info dışarıda; env, beans, heapdump gibi uç noktalar gizli bilgi sızdırır
+        include: health,info
+  endpoint:
+    health:
+      # Detay (DB, Redis bileşenleri) dışarıya gösterilmez; dev profilinde açık
+      show-details: never
+      probes:
+        enabled: true
