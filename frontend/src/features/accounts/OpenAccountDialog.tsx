@@ -12,6 +12,7 @@ import FormHelperText from '@mui/material/FormHelperText';
 import FormLabel from '@mui/material/FormLabel';
 import Radio from '@mui/material/Radio';
 import RadioGroup from '@mui/material/RadioGroup';
+import { useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import {
   OpenAccountRequestSchema,
@@ -44,6 +45,8 @@ export function OpenAccountDialog({ open, onClose, onOpened }: Props) {
     defaultValues: { currency: 'TRY' },
   });
   const busy = mutation.isPending;
+  /** Hata forma eşlendi mi? Eşlenmediyse (ör. backend bilinmeyen bir alan için 400 döndü) genel uyarı gösterilir. */
+  const [fieldMapped, setFieldMapped] = useState(false);
 
   const close = () => {
     if (busy) return;
@@ -58,12 +61,12 @@ export function OpenAccountDialog({ open, onClose, onOpened }: Props) {
       form.reset();
       onOpened(account);
     } catch (error) {
-      applyFieldErrors(error, form.setError, ['currency']);
+      setFieldMapped(applyFieldErrors(error, form.setError, ['currency']));
     }
   });
 
   const currencyError = form.formState.errors.currency?.message;
-  const failure = mutation.isError ? toastFor(mutation.error) : null;
+  const failure = mutation.isError && !fieldMapped ? toastFor(mutation.error) : null;
 
   return (
     <Dialog open={open} onClose={close} aria-labelledby="hesap-ac-baslik" fullWidth maxWidth="xs">

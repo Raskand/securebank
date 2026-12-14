@@ -29,8 +29,12 @@ describe('toastFor (Gün 8: ProblemDetail → Snackbar)', () => {
     expect(toastFor(new ApiError(status, {}))).toBeNull();
   });
 
-  it('400 + alan hataları → bildirim yok (form gösterir)', () => {
-    expect(toastFor(new ApiError(400, { errors: { amount: ['Pozitif olmalı'] } }))).toBeNull();
+  it('400 + alan hataları → yine de mesaj (forma eşlenemezse kaybolmasın; Gün 8 denetimi)', () => {
+    expect(
+      toastFor(
+        new ApiError(400, { detail: 'İstekte geçersiz alanlar var.', errors: { x: ['y'] } }),
+      ),
+    ).toEqual({ severity: 'warning', message: 'İstekte geçersiz alanlar var.' });
   });
 
   it('ağ ve sözleşme hataları genel mesajla', () => {

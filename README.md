@@ -107,6 +107,23 @@ Varsayılan profilde `DB_PASSWORD` zorunludur (şifrenin kodda varsayılanı yok
 
 ---
 
+## REST API (Gün 9)
+
+Swagger UI: http://localhost:8080/swagger-ui.html · OpenAPI: `/v3/api-docs`
+
+| Uç nokta | Başarı | İş hataları (ProblemDetail `code`) |
+|---|---|---|
+| `POST /api/accounts` `{currency}` | 201 + `Location` | 400 `VALIDATION_FAILED` |
+| `GET /api/accounts` · `/summary` · `/{iban}` | 200 | 404 `ACCOUNT_NOT_FOUND` (başkasının hesabı da 404) |
+| `GET /api/accounts/{iban}/transactions?from=&to=` | 200 | 400 `INVALID_DATE_RANGE` |
+| `GET /api/accounts/{iban}/statement?from=&to=` | 200 | 400, 404 |
+| `POST /api/transfers` + `Idempotency-Key` | 201 + `Location` | 400 `VALIDATION_FAILED` / `IDEMPOTENCY_KEY_REQUIRED`, 404, 409 `INSUFFICIENT_BALANCE`, 422 `SAME_ACCOUNT` / `CURRENCY_MISMATCH` / `IDEMPOTENCY_KEY_REUSED`, 423 `ACCOUNT_NOT_ACTIVE` |
+| `GET /api/transfers/{id}` | 200 | 404 `TRANSFER_NOT_FOUND` |
+
+- **DTO'lar record**, entity dışarı çıkmıyor. Tutarlar JSON'da **string** (`"125430.75"`), tarihler ISO-8601.
+- **Hatalar** tek yerde (`ApiExceptionHandler`) RFC 9457 `application/problem+json`'a çevrilir; 5xx'te iç ayrıntı gövdeye yazılmaz.
+- **Sözleşme testi:** `contract/examples/*.json` hem backend'de (gerçek yanıt aynı şekilde mi) hem önyüzde (zod şeması kabul ediyor mu) sınanır.
+
 ## 🌿 Branch akışı
 
 Detaylar için: [CONTRIBUTING.md](CONTRIBUTING.md)

@@ -29,6 +29,12 @@ import org.springframework.context.annotation.Configuration;
  * ({@code @Autowired private X x}) yok: bağımlılık final olamaz, test için reflection gerekir, döngüsel bağımlılık
  * gizlenir.
  *
+ * <p><b>Eşzamanlılık (Gün 9, Gün 8 denetimi):</b> bean'ler singleton, istekler paralel thread'lerde. Bellek içi
+ * depolar okuma/yazma kilidiyle thread-safe; {@link AccountTransferService} ise tek başına DEĞİL (iki istek aynı
+ * hesabın bakiyesini aynı anda değiştirebilir). Bu yüzden HTTP'den gelen transferler her zaman
+ * {@code TransferApplicationService} üzerinden, iki hesabın {@link AccountLocks} kilidi alınarak yürür; Gün 11'de
+ * yerini DB'de {@code PESSIMISTIC_WRITE} alacak.
+ *
  * <p>Gün 10'da {@code InMemory*Repository} bean'leri JPA'lı gerçekleştirmelerle değişecek; servisler arayüze
  * bağımlı olduğu için onlara dokunulmayacak.
  */

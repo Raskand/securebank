@@ -9,7 +9,8 @@ services:
       POSTGRES_USER: ${DB_USERNAME:-securebank}
       POSTGRES_PASSWORD: ${DB_PASSWORD:-securebank_dev}
     ports:
-      - "5432:5432"
+      # Sadece bu makineden erişilebilir (Gün 8 denetimi): "5432:5432" ortak ağdaki herkese dev şifresiyle DB açardı
+      - "127.0.0.1:5432:5432"
     volumes:
       # Konteyner silinse de veri kalır (docker compose down -v ile silinir)
       - postgres-data:/var/lib/postgresql/data
@@ -23,7 +24,7 @@ services:
     image: redis:7
     container_name: securebank-redis
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - redis-data:/data
     # appendonly: yeniden başlatmada veri kaybolmasın (brute-force sayaçları, OTP)

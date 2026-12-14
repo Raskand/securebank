@@ -1,0 +1,233 @@
+package com.securebank.api;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.securebank.core.model.Account;
+import com.securebank.core.money.Money;
+import com.securebank.core.service.AccountTransferService;
+import java.net.http.HttpResponse;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+
+/**
+ * Gün 9: POST /api/transfers sözleşmesi. Durum kodları ve {@code code} değerleri önyüzdeki MSW sahte backend'i ve
+ * {@code FailureReasonSchema} ile aynı olmalı (önyüz {@code VITE_USE_MOCKS=false} ile bu API'ye bağlanıyor).
+ */
+class TransferApiTest extends ApiTestSupport {
+
+    @Autowired
+    AccountTransferService transferService;
+
+    private HttpResponse<String> transfer(String key, String from, String to, String amount, String currency)
+            throws Exception {
+        String body = """
+                {"fromIban":"%s","toIban":"%s","amount":{"amount":"%s","currency":"%s"},"description":"kira"}"""
+                .formatted(from, to, amount, currency);
+        return key == null ? post("/api/transfers", body) : post("/api/transfers", body, "Idempotency-Key", key);
+    }
+
+    private static String key() {
+        return UUID.randomUUID().toString();
+    }
+
+    private String balanceOf(Account account) {
+        return accounts.findById(account.getIban()).orElseThrow().getBalance().amount().toPlainString();
+    }
+
+    @Test
+    void basarili201BakiyelerGuncellenirDetayOkunur() throws Exception {
+        Account from = myAccount(TRY, "1000.00");
+        Account to = someoneElsesAccount(TRY, "0.00");
+
+        var response = transfer(key(), from.getIban(), to.getIban(), "100.50", "TRY");
+
+        assertThat(response.statusCode()).isEqualTo(201);
+        assertThat(response.body()).contains("\"amount\":{\"amount\":\"100.50\",\"currency\":\"TRY\"}");
+        assertThat((String) json(response, "$.status")).isEqualTo("COMPLETED");
+        assertThat(balanceOf(from)).isEqualTo("899.50");
+        assertThat(balanceOf(to)).isEqualTo("100.50");
+
+        String id = json(response, "$.id");
+        assertThat(response.headers().firstValue("Location")).hasValueSatisfying(
+                l -> assertThat(l).endsWith("/api/transfers/" + id));
+        assertThat(get("/api/transfers/" + id).statusCode()).isEqualTo(200);
+        // Liste ve ekstre aynı işlemi görüyor
+        List<String> ids = json(get("/api/accounts/" + from.getIban() + "/transactions"), "$[*].id");
+        assertThat(ids).contains(id);
+    }
+
+    @Test
+    void ayniAnahtarAyniIstekTekrarlanmazIlkYanitDoner() throws Exception {
+        Account from = myAccount(TRY, "500.00");
+        Account to = someoneElsesAccount(TRY, "0.00");
+        String key = key();
+
+        var first = transfer(key, from.getIban(), to.getIban(), "200.00", "TRY");
+        // "200" ile "200.00" aynı tutar: aynı istek sayılır
+        var second = transfer(key, from.getIban(), to.getIban(), "200", "TRY");
+
+        assertThat(second.statusCode()).isEqualTo(201);
+        assertThat((String) json(second, "$.id")).isEqualTo(json(first, "$.id"));
+        assertThat(balanceOf(from)).isEqualTo("300.00"); // bir kez düştü
+    }
+
+    @Test
+    void ayniAnahtarEszamanliIkiIstekTekTransfer() throws Exception {
+        Account from = myAccount(TRY, "500.00");
+        Account to = someoneElsesAccount(TRY, "0.00");
+        String key = key();
+        Callable<HttpResponse<String>> send = () -> transfer(key, from.getIban(), to.getIban(), "50.00", "TRY");
+
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            List<Future<HttpResponse<String>>> results = pool.invokeAll(List.of(send, send));
+            assertThat((String) json(results.get(0).get(), "$.id")).isEqualTo(json(results.get(1).get(), "$.id"));
+        }
+        assertThat(balanceOf(from)).isEqualTo("450.00");
+    }
+
+    @Test
+    void ayniAnahtarFarkliGovde422() throws Exception {
+        Account from = myAccount(TRY, "500.00");
+        Account to = someoneElsesAccount(TRY, "0.00");
+        String key = key();
+        transfer(key, from.getIban(), to.getIban(), "10.00", "TRY");
+
+        var reused = transfer(key, from.getIban(), to.getIban(), "20.00", "TRY");
+
+        assertThat(reused.statusCode()).isEqualTo(422);
+        assertThat((String) json(reused, "$.code")).isEqualTo("IDEMPOTENCY_KEY_REUSED");
+        assertThat(balanceOf(from)).isEqualTo("490.00");
+    }
+
+    @Test
+    void anahtarYoksa400() throws Exception {
+        Account from = myAccount(TRY, "500.00");
+        Account to = someoneElsesAccount(TRY, "0.00");
+
+        var response = transfer(null, from.getIban(), to.getIban(), "10.00", "TRY");
+
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat((String) json(response, "$.code")).isEqualTo("IDEMPOTENCY_KEY_REQUIRED");
+        assertThat(balanceOf(from)).isEqualTo("500.00");
+    }
+
+    @Test
+    void yetersizBakiye409VeAyniAnahtarlaTekrardaAyniSonuc() throws Exception {
+        Account from = myAccount(TRY, "10.00");
+        Account to = someoneElsesAccount(TRY, "0.00");
+        String key = key();
+
+        var first = transfer(key, from.getIban(), to.getIban(), "50.00", "TRY");
+        var retry = transfer(key, from.getIban(), to.getIban(), "50.00", "TRY");
+
+        assertThat(first.statusCode()).isEqualTo(409);
+        assertThat(first.headers().firstValue("Content-Type")).hasValue("application/problem+json");
+        assertThat((String) json(first, "$.code")).isEqualTo("INSUFFICIENT_BALANCE");
+        assertThat(first.body()).doesNotContain(from.getIban()); // detail'de IBAN maskeli
+        assertThat(retry.statusCode()).isEqualTo(409);
+    }
+
+    @Test
+    void sifirTutar400AlanHatasi() throws Exception {
+        Account from = myAccount(TRY, "10.00");
+        Account to = someoneElsesAccount(TRY, "0.00");
+
+        var response = transfer(key(), from.getIban(), to.getIban(), "0.00", "TRY");
+
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat((String) json(response, "$.code")).isEqualTo("VALIDATION_FAILED");
+        Map<String, List<String>> errors = json(response, "$.errors");
+        assertThat(errors).containsKey("amount.amount");
+    }
+
+    @Test
+    void ucHaneliKurus400() throws Exception {
+        Account from = myAccount(TRY, "10.00");
+        Account to = someoneElsesAccount(TRY, "0.00");
+
+        assertThat(transfer(key(), from.getIban(), to.getIban(), "1.005", "TRY").statusCode()).isEqualTo(400);
+    }
+
+    @Test
+    void gecersizIban400() throws Exception {
+        Account from = myAccount(TRY, "10.00");
+
+        var response = transfer(key(), from.getIban(), "TR12-bozuk", "1.00", "TRY");
+
+        assertThat(response.statusCode()).isEqualTo(400);
+        Map<String, List<String>> errors = json(response, "$.errors");
+        assertThat(errors).containsKey("toIban");
+    }
+
+    @Test
+    void ayniHesap422() throws Exception {
+        Account from = myAccount(TRY, "10.00");
+
+        var response = transfer(key(), from.getIban(), from.getIban(), "1.00", "TRY");
+
+        assertThat(response.statusCode()).isEqualTo(422);
+        assertThat((String) json(response, "$.code")).isEqualTo("SAME_ACCOUNT");
+    }
+
+    @Test
+    void paraBirimiUyusmazligi422() throws Exception {
+        Account from = myAccount(TRY, "10.00");
+        Account to = someoneElsesAccount(USD, "0.00");
+
+        var response = transfer(key(), from.getIban(), to.getIban(), "1.00", "TRY");
+
+        assertThat(response.statusCode()).isEqualTo(422);
+        assertThat((String) json(response, "$.code")).isEqualTo("CURRENCY_MISMATCH");
+    }
+
+    @Test
+    void blokeAlici423AccountNotActive() throws Exception {
+        Account from = myAccount(TRY, "10.00");
+        Account to = someoneElsesAccount(TRY, "0.00");
+        to.freeze();
+
+        var response = transfer(key(), from.getIban(), to.getIban(), "1.00", "TRY");
+
+        assertThat(response.statusCode()).isEqualTo(423);
+        assertThat((String) json(response, "$.code")).isEqualTo("ACCOUNT_NOT_ACTIVE");
+        assertThat((String) json(response, "$.reason")).isEqualTo("ACCOUNT_FROZEN");
+        assertThat(balanceOf(from)).isEqualTo("10.00");
+    }
+
+    @Test
+    void baskasininHesabindanGonderilemez404() throws Exception {
+        Account victim = someoneElsesAccount(TRY, "1000.00");
+        Account attacker = myAccount(TRY, "0.00");
+
+        var response = transfer(key(), victim.getIban(), attacker.getIban(), "500.00", "TRY");
+
+        assertThat(response.statusCode()).isEqualTo(404);
+        assertThat(balanceOf(victim)).isEqualTo("1000.00");
+    }
+
+    @Test
+    void olmayanAlici404() throws Exception {
+        Account from = myAccount(TRY, "10.00");
+
+        var response = transfer(key(), from.getIban(), ibans.next(), "1.00", "TRY");
+
+        assertThat(response.statusCode()).isEqualTo(404);
+        assertThat((String) json(response, "$.code")).isEqualTo("ACCOUNT_NOT_FOUND");
+    }
+
+    @Test
+    void baskalarininTransferiOkunamaz() throws Exception {
+        Account a = someoneElsesAccount(TRY, "100.00");
+        Account b = someoneElsesAccount(TRY, "0.00");
+        // İki tarafı da başkasının olan bir işlem (alan servisiyle doğrudan)
+        var tx = transferService.transfer(a.getIban(), b.getIban(), Money.of("5.00", TRY));
+
+        assertThat(get("/api/transfers/" + tx.id()).statusCode()).isEqualTo(404);
+    }
+}

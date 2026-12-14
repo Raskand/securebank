@@ -23,11 +23,17 @@ export function hasFieldErrors(error: AppError): boolean {
   );
 }
 
-/** Genel bildirimde gösterilecek mesaj; gösterilmeyecekse null. */
+/**
+ * Genel bildirimde gösterilecek mesaj; gösterilmeyecekse null.
+ *
+ * 400 alan hataları da mesaj üretir (Gün 8 denetimi: önceden null dönüyordu; forma eşlenemeyen bir alan hatası,
+ * ör. `ownerId`, hiçbir yerde görünmüyordu). Alanları formuna yazan bileşen `meta: { errorHandling: 'local' }` ile
+ * merkezi bildirimden çıkar ve eşleyemediği durumda bu mesajı kendisi gösterir.
+ */
 export function toastFor(error: unknown): Toast | null {
   if (!isAppError(error)) return { severity: 'error', message: 'Beklenmeyen bir hata oluştu.' };
   if (error.kind !== 'api') return { severity: 'error', message: userMessage(error) };
-  if (HANDLED_ELSEWHERE.has(error.status) || hasFieldErrors(error)) return null;
+  if (HANDLED_ELSEWHERE.has(error.status)) return null;
 
   const detail = error.problem.detail;
   switch (error.status) {
@@ -58,16 +64,21 @@ export function toastFor(error: unknown): Toast | null {
 /**
  * 400 alan hatalarını react-hook-form alanlarına yazar. Sadece formda olan alanlar yazılır; bilinmeyen bir alan
  * (ör. backend'in `ownerId`'si) form hatası olmaz, false döner ve çağıran genel mesaj gösterir.
+ *
+ * `aliases`: backend'in alan yolu formdakinden farklıysa (Gün 9: Spring iç içe DTO'da `amount.amount` der, formda
+ * tek bir `amount` alanı var).
  * @returns en az bir alan hatası yazıldıysa true
  */
 export function applyFieldErrors<T extends FieldValues>(
   error: unknown,
   setError: UseFormSetError<T>,
   fields: readonly Path<T>[],
+  aliases: Readonly<Record<string, Path<T>>> = {},
 ): boolean {
   if (!isAppError(error) || !hasFieldErrors(error) || error.kind !== 'api') return false;
   let applied = false;
-  for (const [field, messages] of Object.entries(error.problem.errors ?? {})) {
+  for (const [backendField, messages] of Object.entries(error.problem.errors ?? {})) {
+    const field = aliases[backendField] ?? backendField;
     const match = fields.find((f) => f === field);
     const message = messages[0];
     if (match && message) {
