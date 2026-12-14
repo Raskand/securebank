@@ -1,4 +1,5 @@
-import { UserSchema, type LoginRequest, type User } from '../../domain/auth';
+import { UserSchema, type LoginRequest, type RegisterRequest, type User } from '../../domain/auth';
+import { passwordViolations } from '../../domain/passwordPolicy';
 import { ApiError } from '../http/errors';
 import { delay } from '../mock/delay';
 import type { AuthService } from './AuthService';
@@ -33,13 +34,33 @@ export class InMemoryAuthService implements AuthService {
     const user = DEMO_USERS[username];
     if (!user || password !== 'Demo1234!') {
       throw new ApiError(401, {
-        title: 'Kullanıcı adı veya şifre hatalı',
-        code: 'BAD_CREDENTIALS',
+        title: 'Kimlik doğrulama gerekli',
+        detail: 'Kullanıcı adı veya şifre hatalı.',
+        code: 'INVALID_CREDENTIALS',
       });
     }
     this.#current = user;
     this.#tokens.set(`mock-token-${user.id}`);
     return user;
+  }
+
+  async register({ username, password }: RegisterRequest): Promise<User> {
+    await delay(this.#latencyMs);
+    const violations = passwordViolations(password, username);
+    if (violations.length > 0) {
+      throw new ApiError(400, { code: 'WEAK_PASSWORD', errors: { password: violations } });
+    }
+    if (username.toLowerCase() in DEMO_USERS) {
+      throw new ApiError(409, {
+        code: 'USERNAME_TAKEN',
+        detail: 'Bu kullanıcı adı kullanılamıyor.',
+      });
+    }
+    return UserSchema.parse({
+      id: crypto.randomUUID(),
+      username: username.toLowerCase(),
+      role: 'CUSTOMER',
+    });
   }
 
   async logout(): Promise<void> {

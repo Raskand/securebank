@@ -1,7 +1,129 @@
-import { PagePlaceholder } from '../shared/ui/PagePlaceholder';
+import { zodResolver } from '@hookform/resolvers/zod';
+import Alert from '@mui/material/Alert';
+import Button from '@mui/material/Button';
+import TextField from '@mui/material/TextField';
+import { useMutation } from '@tanstack/react-query';
+import { useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { Link, useLocation, useNavigate } from 'react-router';
+import { z } from 'zod';
+import { LoginRequestSchema, type LoginRequest } from '../domain/auth';
+import { PasswordField } from '../features/auth/PasswordField';
+import { formatMmSs, useCountdown, type Lock } from '../features/auth/useCountdown';
+import { useService } from '../services/container/useService';
+import { isAppError, userMessage } from '../services/http/errors';
+import { Tokens } from '../services/tokens';
 
+/** Yönlendirmeden gelen durum: kayıt sonrası kullanıcı adı, korumalı sayfadan gelindiyse dönüş adresi. */
+const LoginStateSchema = z.object({
+  registered: z.string().optional(),
+  from: z.string().startsWith('/').optional(),
+});
+
+/** Kullanıcıya gösterilen TEK mesaj: kullanıcı yok mu, şifre mi yanlış, söylenmez (backend de söylemez). */
+const INVALID_CREDENTIALS = 'Kullanıcı adı veya şifre hatalı.';
+
+/**
+ * Gün 13: giriş ekranı.
+ * - Hata mesajı genel: backend'in detail'i değil sabit metin (backend değişse de sızıntı olmasın).
+ * - 423: kilit mesajı + geri sayım (`retryAfterSeconds`), süre bitene kadar düğme pasif.
+ * - `autocomplete`: `username` / `current-password` (parola yöneticileri doğru alanı doldursun).
+ */
 export function LoginPage() {
+  const auth = useService(Tokens.auth);
+  const navigate = useNavigate();
+  const location = useLocation();
+  const state = LoginStateSchema.safeParse(location.state).data;
+  const [lock, setLock] = useState<Lock | null>(null);
+  const remaining = useCountdown(lock);
+  const locked = lock !== null && remaining > 0;
+
+  const form = useForm<LoginRequest>({
+    resolver: zodResolver(LoginRequestSchema),
+    defaultValues: { username: state?.registered ?? '', password: '' },
+  });
+  const login = useMutation({
+    meta: { errorHandling: 'local' },
+    mutationFn: (request: LoginRequest) => auth.login(request),
+  });
+
+  const submit = form.handleSubmit(async (values) => {
+    try {
+      await login.mutateAsync(values);
+      await navigate(state?.from ?? '/accounts', { replace: true });
+    } catch (error) {
+      form.resetField('password'); // hatalı denemede şifre alanı temizlenir
+      if (isAppError(error) && error.kind === 'api' && error.status === 423) {
+        const seconds = Math.max(1, Number(error.problem.retryAfterSeconds ?? 900));
+        setLock((previous) => ({ seconds, id: (previous?.id ?? 0) + 1 }));
+      }
+    }
+  });
+
+  const failure = (() => {
+    if (!login.isError || locked) return null;
+    const error = login.error;
+    if (
+      isAppError(error) &&
+      error.kind === 'api' &&
+      (error.status === 401 || error.status === 423)
+    ) {
+      return error.status === 401 ? INVALID_CREDENTIALS : null;
+    }
+    return isAppError(error) ? userMessage(error) : 'Beklenmeyen bir hata oluştu.';
+  })();
+
   return (
-    <PagePlaceholder title="Giriş yap" plannedFor="13. günde (login + Redis brute-force kilidi)" />
+    <section aria-labelledby="giris-baslik" className="space-y-6">
+      <h1 id="giris-baslik" className="text-2xl font-semibold text-fg">
+        Giriş yap
+      </h1>
+      {state?.registered && !login.isError && (
+        <Alert severity="success">Kaydın tamamlandı. Şimdi giriş yapabilirsin.</Alert>
+      )}
+      {failure && <Alert severity="error">{failure}</Alert>}
+      {locked && (
+        <Alert severity="warning" role="alert">
+          Çok fazla hatalı deneme yapıldı. Güvenliğin için giriş{' '}
+          <span aria-live="off">
+            <strong>{formatMmSs(remaining)}</strong>
+          </span>{' '}
+          süreyle kilitlendi.
+        </Alert>
+      )}
+      <form noValidate className="space-y-4" onSubmit={(e) => void submit(e)}>
+        <TextField
+          {...form.register('username')}
+          label="Kullanıcı adı"
+          autoComplete="username"
+          autoCapitalize="none"
+          spellCheck={false}
+          fullWidth
+          error={!!form.formState.errors.username}
+          helperText={form.formState.errors.username?.message ?? ' '}
+        />
+        <PasswordField
+          {...form.register('password')}
+          label="Şifre"
+          autoComplete="current-password"
+          fullWidth
+          error={!!form.formState.errors.password}
+          helperText={form.formState.errors.password?.message ?? ' '}
+        />
+        <Button
+          type="submit"
+          variant="contained"
+          fullWidth
+          size="large"
+          loading={login.isPending}
+          disabled={locked}
+        >
+          Giriş yap
+        </Button>
+      </form>
+      <p className="text-center text-sm text-fg-muted">
+        Hesabın yok mu? <Link to="/register">Kayıt ol</Link>
+      </p>
+    </section>
   );
 }

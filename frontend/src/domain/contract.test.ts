@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { ProblemDetailSchema } from '../services/http/errors';
+import { PASSWORD_RULES } from './passwordPolicy';
 import {
   AccountLimitsSchema,
   AccountSchema,
@@ -85,5 +86,16 @@ describe('contract/examples ↔ zod şemaları', () => {
   it('iş hatası örneğinin kodu FailureReason değeri', () => {
     const problem = ProblemDetailSchema.parse(example('problem-insufficient-balance.json'));
     expect(FailureReasonSchema.safeParse(problem.code).success).toBe(true);
+  });
+});
+
+describe('şifre politikası sözleşmesi (Gün 13)', () => {
+  it('kural kimlikleri ve sırası backend PasswordPolicy ile aynı', () => {
+    const source = readFileSync(
+      fileURLToPath(new URL(JAVA_ROOT + '../security/PasswordPolicy.java', import.meta.url)),
+      'utf8',
+    );
+    const javaIds = [...source.matchAll(/new Rule\("([A-Z_]+)"/g)].map((m) => m[1]);
+    expect(PASSWORD_RULES.map((r) => r.id)).toEqual(javaIds);
   });
 });

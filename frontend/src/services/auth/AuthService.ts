@@ -4,6 +4,7 @@ import {
   RefreshResponseSchema,
   UserSchema,
   type LoginRequest,
+  type RegisterRequest,
   type User,
 } from '../../domain/auth';
 import { Endpoints } from '../http/endpoints';
@@ -12,6 +13,8 @@ import type { TokenStore } from './TokenStore';
 
 export interface AuthService {
   login(request: LoginRequest): Promise<User>;
+  /** Gün 13: kayıt (201 + kullanıcı). Giriş YAPMAZ: kullanıcı ardından giriş ekranına yönlenir. */
+  register(request: RegisterRequest): Promise<User>;
   logout(): Promise<void>;
   currentUser(signal?: AbortSignal): Promise<User>;
   /**
@@ -37,6 +40,13 @@ export class HttpAuthService implements AuthService {
     });
     this.#tokens.set(response.accessToken);
     return response.user;
+  }
+
+  register(request: RegisterRequest): Promise<User> {
+    return this.#http.request('POST', Endpoints.auth.register, {
+      body: request,
+      schema: UserSchema,
+    });
   }
 
   async logout(): Promise<void> {

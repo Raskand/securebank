@@ -55,8 +55,9 @@ class SecureBankApplicationTest {
 
     @Test
     void hassasActuatorUcNoktalariAcikDegil() throws Exception {
-        // Sadece health ve info dışarıda; env (ortam değişkenleri, şifreler) açık olmamalı
-        assertThat(get("/actuator/env").statusCode()).isEqualTo(404);
+        // Sadece health ve info dışarıda; env (ortam değişkenleri, şifreler) açık olmamalı.
+        // Gün 13'ten beri kimliksiz istek güvenlik zincirinde 401 alır (404'e kadar gelmez); ikisi de "erişilemez".
+        assertThat(get("/actuator/env").statusCode()).isIn(401, 404);
     }
 
     /** Gün 13: geçici permitAll kalktı. Token'sız istek 401 ProblemDetail (WWW-Authenticate: Bearer). */

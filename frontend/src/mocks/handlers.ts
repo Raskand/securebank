@@ -1,5 +1,7 @@
 import { http, HttpResponse, type HttpResponseResolver } from 'msw';
 import { AccountSchema, OpenAccountRequestSchema, type Account } from '../domain/account';
+import { RegisterRequestSchema } from '../domain/auth';
+import { passwordViolations } from '../domain/passwordPolicy';
 import { IbanSchema } from '../domain/iban';
 import { TransactionSchema, TransactionSortFieldSchema } from '../domain/transaction';
 import { TransferSchema } from '../domain/transfer';
@@ -54,7 +56,14 @@ export const mockAuth = {
    * token" senaryosu kurulamıyordu (Gün 2 denetimi). Test `validTokens.clear()` ile tüm token'ların süresini doldurur.
    */
   validTokens: new Set<string>(),
+  /** Gün 13: kayıt olan kullanıcılar (seed'e ek) ve brute-force sayaçları (backend: Redis). */
+  registeredUsers: [] as { id: string; username: string; role: 'CUSTOMER'; password: string }[],
+  loginFailures: new Map<string, { count: number; lockedUntil: number }>(),
 };
+
+/** Backend ile aynı: 5 hatalı deneme → 15 dk kilit. */
+const MAX_LOGIN_FAILURES = 5;
+const LOCK_MS = 15 * 60 * 1000;
 
 function requireAuth(resolver: HttpResponseResolver): HttpResponseResolver {
   return (info) => {
@@ -291,7 +300,7 @@ const getTransfer: HttpResponseResolver = ({ params }) => {
     : problem(404, 'Transfer bulunamadı', { code: 'TRANSFER_NOT_FOUND' });
 };
 
-let session: (typeof seedUsers)[number] | null = null;
+let session: { id: string; username: string; role: string } | null = null;
 
 export const handlers = [
   http.get(
@@ -312,19 +321,87 @@ export const handlers = [
   http.post(`${API}/transfers`, requireAuth(createTransfer)),
   http.get(`${API}/transfers/:id`, requireAuth(getTransfer)),
 
+  // Gün 13: backend'deki kayıt kuralları (şifre politikası, benzersiz ad) ve brute-force kilidi
+  http.post(`${API}/auth/register`, async ({ request }) => {
+    const parsed = RegisterRequestSchema.safeParse(await request.json().catch(() => null));
+    if (!parsed.success) {
+      return problem(400, 'Doğrulama hatası', {
+        code: 'VALIDATION_FAILED',
+        errors: { username: ['3–50 karakter; harf, rakam, nokta, tire, alt çizgi'] },
+      });
+    }
+    const username = parsed.data.username.toLowerCase();
+    const violations = passwordViolations(parsed.data.password, username);
+    if (violations.length > 0) {
+      return problem(400, 'Geçersiz istek', {
+        code: 'WEAK_PASSWORD',
+        detail: 'Şifre politikaya uymuyor.',
+        errors: { password: violations },
+      });
+    }
+    if ([...seedUsers, ...mockAuth.registeredUsers].some((u) => u.username === username)) {
+      return problem(409, 'Çakışma', {
+        code: 'USERNAME_TAKEN',
+        detail: 'Bu kullanıcı adı kullanılamıyor.',
+      });
+    }
+    const user = {
+      id: crypto.randomUUID(),
+      username,
+      role: 'CUSTOMER' as const,
+      password: parsed.data.password,
+    };
+    mockAuth.registeredUsers.push(user);
+    return HttpResponse.json(
+      { id: user.id, username: user.username, role: user.role },
+      { status: 201, headers: { Location: '/api/auth/me' } },
+    );
+  }),
   http.post(`${API}/auth/login`, async ({ request }) => {
-    const { username, password } = (await request.json()) as {
+    const { username = '', password } = (await request.json()) as {
       username?: string;
       password?: string;
     };
-    const user = seedUsers.find((u) => u.username === username && u.password === password);
-    if (!user) return problem(401, 'Kullanıcı adı veya şifre hatalı', { code: 'BAD_CREDENTIALS' });
+    const name = username.trim().toLowerCase();
+    const failures = mockAuth.loginFailures.get(name);
+    if (failures && failures.count >= MAX_LOGIN_FAILURES && failures.lockedUntil > Date.now()) {
+      const seconds = Math.ceil((failures.lockedUntil - Date.now()) / 1000);
+      return HttpResponse.json(
+        {
+          title: 'Kilitli',
+          status: 423,
+          code: 'LOGIN_LOCKED',
+          detail: 'Çok fazla hatalı deneme. Bir süre sonra tekrar dene.',
+          retryAfterSeconds: seconds,
+        } satisfies ProblemDetail,
+        {
+          status: 423,
+          headers: { 'Content-Type': 'application/problem+json', 'Retry-After': String(seconds) },
+        },
+      );
+    }
+    const user = [...seedUsers, ...mockAuth.registeredUsers].find(
+      (u) => u.username === name && u.password === password,
+    );
+    if (!user) {
+      const count = (failures?.count ?? 0) + 1;
+      mockAuth.loginFailures.set(name, {
+        count,
+        lockedUntil: failures?.lockedUntil ?? Date.now() + LOCK_MS,
+      });
+      // Kullanıcı yok ile şifre yanlış AYNI yanıt (backend gibi)
+      return problem(401, 'Kimlik doğrulama gerekli', {
+        code: 'INVALID_CREDENTIALS',
+        detail: 'Kullanıcı adı veya şifre hatalı.',
+      });
+    }
+    mockAuth.loginFailures.delete(name);
     session = user;
     const accessToken = `msw-token-${user.id}-${crypto.randomUUID()}`;
     mockAuth.validTokens.add(accessToken);
     return HttpResponse.json({
       accessToken,
-      expiresIn: 900,
+      expiresIn: 1800,
       user: { id: user.id, username: user.username, role: user.role },
     });
   }),

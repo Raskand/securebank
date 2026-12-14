@@ -1,0 +1,116 @@
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { mockAuth } from '../mocks/handlers';
+import { createHttpTestContainer, renderRoute } from '../test/renderRoute';
+
+/** Gün 13: giriş ve kayıt ekranları, gerçek HTTP katmanı + MSW (backend ile aynı kurallar). */
+function render(path: string) {
+  const user = userEvent.setup();
+  return { user, ...renderRoute(path, { container: createHttpTestContainer() }) };
+}
+
+async function fillLogin(user: ReturnType<typeof userEvent.setup>, name: string, password: string) {
+  await user.type(await screen.findByLabelText('Kullanıcı adı'), name);
+  await user.type(screen.getByLabelText('Şifre'), password);
+  await user.click(screen.getByRole('button', { name: 'Giriş yap' }));
+}
+
+describe('Giriş (Gün 13)', () => {
+  it('doğru autocomplete öznitelikleri; şifre göster/gizle', async () => {
+    const { user } = render('/login');
+    const password = await screen.findByLabelText('Şifre');
+    expect(screen.getByLabelText('Kullanıcı adı')).toHaveAttribute('autocomplete', 'username');
+    expect(password).toHaveAttribute('autocomplete', 'current-password');
+    expect(password).toHaveAttribute('type', 'password');
+
+    const toggle = screen.getByRole('button', { name: 'Şifreyi göster' });
+    await user.click(toggle);
+
+    expect(password).toHaveAttribute('type', 'text');
+    expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('hatalı giriş: genel mesaj (kullanıcı var mı yok mu söylenmez), şifre alanı temizlenir', async () => {
+    const { user } = render('/login');
+    await fillLogin(user, 'olmayan-kullanici', 'Yanlis.Sifre.1');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Kullanıcı adı veya şifre hatalı.');
+    expect(screen.getByLabelText('Şifre')).toHaveValue('');
+  });
+
+  it('başarılı giriş hesaplara yönlendirir', async () => {
+    const { user, router } = render('/login');
+    await fillLogin(user, 'aras', 'Demo1234!');
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/accounts');
+    });
+  });
+
+  it('423: kilit mesajı ve geri sayım, süre bitene kadar düğme pasif', async () => {
+    mockAuth.loginFailures.set('aras', { count: 5, lockedUntil: Date.now() + 754_000 });
+    const { user } = render('/login');
+    await fillLogin(user, 'aras', 'Demo1234!');
+
+    const alert = await screen.findByText(/süreyle kilitlendi/);
+    expect(alert).toHaveTextContent(/12:3\d/);
+    expect(screen.getByRole('button', { name: 'Giriş yap' })).toBeDisabled();
+  });
+});
+
+describe('Kayıt (Gün 13)', () => {
+  it('şifre kuralları canlı güncellenir', async () => {
+    const { user } = render('/register');
+    const rules = await screen.findByRole('list', { name: 'Şifre kuralları' });
+    expect(rules).toHaveTextContent('En az 10 karakter: karşılanmadı');
+
+    await user.type(screen.getByLabelText('Şifre'), 'Guclu.Sifre.2026');
+
+    expect(rules).toHaveTextContent('En az 10 karakter: karşılandı');
+    expect(rules).toHaveTextContent('En az bir özel karakter (! . - _ @ # gibi): karşılandı');
+    expect(screen.getByLabelText('Şifre')).toHaveAttribute('autocomplete', 'new-password');
+  });
+
+  it('zayıf şifre gönderilmez; şifreler aynı değilse uyarı', async () => {
+    const { user } = render('/register');
+    await user.type(await screen.findByLabelText('Kullanıcı adı'), 'yeni.kullanici');
+    await user.type(screen.getByLabelText('Şifre'), 'kisa');
+    await user.type(screen.getByLabelText('Şifre (tekrar)'), 'baska');
+    await user.click(screen.getByRole('button', { name: 'Kayıt ol' }));
+
+    expect(await screen.findByText('Şifre kuralları karşılanmıyor')).toBeInTheDocument();
+    expect(screen.getByText('Şifreler aynı değil')).toBeInTheDocument();
+    expect(mockAuth.registeredUsers).toHaveLength(0);
+  });
+
+  it('başarılı kayıt → giriş ekranı, kullanıcı adı dolu ve başarı mesajı; yeni kullanıcı giriş yapabilir', async () => {
+    const { user, router } = render('/register');
+    await user.type(await screen.findByLabelText('Kullanıcı adı'), 'yeni.kullanici');
+    await user.type(screen.getByLabelText('Şifre'), 'Guclu.Sifre.2026');
+    await user.type(screen.getByLabelText('Şifre (tekrar)'), 'Guclu.Sifre.2026');
+    await user.click(screen.getByRole('button', { name: 'Kayıt ol' }));
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/login');
+    });
+    expect(await screen.findByText(/Kaydın tamamlandı/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Kullanıcı adı')).toHaveValue('yeni.kullanici');
+
+    await user.type(screen.getByLabelText('Şifre'), 'Guclu.Sifre.2026');
+    await user.click(screen.getByRole('button', { name: 'Giriş yap' }));
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/accounts');
+    });
+  });
+
+  it('409: kullanıcı adı alınmış → alanın altında', async () => {
+    const { user } = render('/register');
+    await user.type(await screen.findByLabelText('Kullanıcı adı'), 'aras');
+    await user.type(screen.getByLabelText('Şifre'), 'Guclu.Sifre.2026');
+    await user.type(screen.getByLabelText('Şifre (tekrar)'), 'Guclu.Sifre.2026');
+    await user.click(screen.getByRole('button', { name: 'Kayıt ol' }));
+
+    expect(await screen.findByText('Bu kullanıcı adı kullanılamıyor.')).toBeInTheDocument();
+  });
+});

@@ -166,6 +166,16 @@ Aggregate  (cost=8.17..8.18 rows=1 width=32)
 
 Okuma: hesap eşitliği ve gün aralığı **index koşulu** (Index Cond), yani sadece o hesabın o günkü satırları okunur. `status` ise index'te yok, okunan az sayıda satırda **filtre**. İstanbul günü 10 Aralık = UTC 9 Aralık 21:00 → 10 Aralık 21:00. Index olmasaydı tüm tablo taranırdı (Seq Scan + Filter); milyonlarca işlemde her transferin limit kontrolü tüm tabloyu okurdu.
 
+## Kimlik doğrulama (Gün 13)
+
+- `POST /api/auth/register` (BCrypt + şifre politikası: 10–64 karakter, küçük/büyük harf, rakam, özel karakter, kullanıcı adını içermez), `POST /api/auth/login` (`AuthenticationManager` + kendi `UserDetailsService`'imiz), `GET /api/auth/me`, `POST /api/auth/logout`.
+- **Geçici `permitAll()` kalktı:** açık olanlar sadece kayıt, giriş, `/actuator/health`, Swagger. Gerisi `Authorization: Bearer <token>` ister; yoksa `401` ProblemDetail.
+- **Token:** Redis'te opak referans token (30 dk; Redis'te özeti saklanır), çıkışta anında geçersiz. JWT + refresh Gün 15'te; önyüz sözleşmesi (`accessToken`, `expiresIn`) değişmeyecek. Header tabanlı olduğu için CSRF gerekmez.
+- **Brute-force:** Redis `login:fail:<ad>` (`SET NX EX 900` + `INCR`), 5 hatalı denemeden sonra 15 dk `423` + `Retry-After`, başarıda sıfırlanır. Olmayan kullanıcı adı da kilitlenir.
+- **Sızıntı yok:** kullanıcı yok / şifre yanlış aynı yanıt (durum, kod, metin); `DaoAuthenticationProvider` kullanıcı yokken de sahte karşılaştırma yapar (zamanlama farkı yok).
+- Her giriş denemesi `audit_logs`'ta (`LOGIN_SUCCESS` / `LOGIN_FAILURE` / `LOGIN_LOCKED`, `REQUIRES_NEW`); şifre asla.
+- Dev: `aras` kullanıcısı, şifre `securebank.dev.demo-password` (varsayılan `Demo.Sifre.2026`).
+
 ## 🌿 Branch akışı
 
 Detaylar için: [CONTRIBUTING.md](CONTRIBUTING.md)
