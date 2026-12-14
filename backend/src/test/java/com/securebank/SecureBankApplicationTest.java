@@ -59,6 +59,27 @@ class SecureBankApplicationTest {
         assertThat(get("/actuator/env").statusCode()).isEqualTo(404);
     }
 
+    /** Gün 13: geçici permitAll kalktı. Token'sız istek 401 ProblemDetail (WWW-Authenticate: Bearer). */
+    @Test
+    void korumaliUcNoktaTokensiz401() throws Exception {
+        var response = get("/api/accounts");
+
+        assertThat(response.statusCode()).isEqualTo(401);
+        assertThat(response.headers().firstValue("Content-Type")).hasValueSatisfying(
+                ct -> assertThat(ct).startsWith("application/problem+json"));
+        assertThat(response.headers().firstValue("WWW-Authenticate")).hasValue("Bearer");
+        assertThat(response.body()).contains("\"code\":\"UNAUTHORIZED\"");
+    }
+
+    @Test
+    void sahteTokenda401() throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/accounts"))
+                .header("Authorization", "Bearer uydurma-token").GET().build();
+        try (var client = HttpClient.newHttpClient()) {
+            assertThat(client.send(request, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(401);
+        }
+    }
+
     @Test
     void cekirdekServislerBeanOlarakBagli() {
         // 1. haftanın framework'süz sınıfları CoreConfig ile container'da

@@ -52,6 +52,11 @@ class UserEntity {
         return entity;
     }
 
+    void copyCredentialsFrom(User user) {
+        this.passwordHash = user.getPasswordHash();
+        this.role = user.getRole();
+    }
+
     User toDomain() {
         return new User(id, username, passwordHash, role);
     }

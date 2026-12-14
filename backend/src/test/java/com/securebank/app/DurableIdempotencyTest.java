@@ -13,9 +13,14 @@ import com.securebank.core.repository.TransactionRepository;
 import com.securebank.core.repository.UserRepository;
 import java.util.Currency;
 import java.util.UUID;
+import com.securebank.security.SecureBankUserDetails;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 /**
  * Gün 11 (Gün 10 denetimi): kalıcı idempotency yolu. "Yeniden başlatma" taklidi: bellekteki {@link IdempotencyStore}
@@ -48,7 +53,25 @@ class DurableIdempotencyTest {
 
     /** Uygulama yeniden başlamış gibi: boş bellek deposu, aynı DB. */
     private TransferApplicationService restarted() {
-        return new TransferApplicationService(executor, transactions, accountService, new IdempotencyStore(), records);
+        return new TransferApplicationService(executor, transactions, accountService, new IdempotencyStore(), records,
+                currentUser);
+    }
+
+    private User me;
+
+    /** Gün 13: servisler oturumdaki kullanıcıyı SecurityContext'ten alıyor; HTTP olmadan testte elle konur. */
+    @BeforeEach
+    void authenticate() {
+        me = users.save(User.create("di-me-" + UUID.randomUUID().toString().substring(0, 8), "{noop}x",
+                Role.CUSTOMER));
+        var details = new SecureBankUserDetails(me);
+        SecurityContextHolder.getContext().setAuthentication(
+                UsernamePasswordAuthenticationToken.authenticated(details, null, details.getAuthorities()));
+    }
+
+    @AfterEach
+    void clear() {
+        SecurityContextHolder.clearContext();
     }
 
     private static TransferCommand command(Account from, Account to, String amount) {
@@ -69,7 +92,7 @@ class DurableIdempotencyTest {
 
     @Test
     void yenidenBaslatmaSonrasiAyniAnahtarIkinciTransferYapmaz() {
-        Account from = account(currentUser.currentUser(), "100.00");
+        Account from = account(me, "100.00");
         Account to = account(stranger(), "0");
         String key = UUID.randomUUID().toString();
 
@@ -82,7 +105,7 @@ class DurableIdempotencyTest {
 
     @Test
     void yenidenBaslatmaSonrasiAyniAnahtarFarkliIstekReddedilir() {
-        Account from = account(currentUser.currentUser(), "100.00");
+        Account from = account(me, "100.00");
         Account to = account(stranger(), "0");
         String key = UUID.randomUUID().toString();
         service.transfer(key, command(from, to, "30.00"));

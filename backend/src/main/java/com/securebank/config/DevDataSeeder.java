@@ -1,6 +1,5 @@
 package com.securebank.config;
 
-import com.securebank.app.CurrentUserProvider;
 import com.securebank.core.model.Account;
 import com.securebank.core.model.Role;
 import com.securebank.core.model.User;
@@ -11,9 +10,11 @@ import com.securebank.core.service.AccountTransferService;
 import java.util.Currency;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Profile;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
 /**
@@ -33,25 +34,38 @@ class DevDataSeeder implements ApplicationRunner {
     private final AccountRepository accounts;
     private final UserRepository users;
     private final AccountTransferService transfers;
-    private final CurrentUserProvider currentUser;
+    private final PasswordEncoder encoder;
+    private final String demoPassword;
 
     DevDataSeeder(AccountRepository accounts, UserRepository users, AccountTransferService transfers,
-            CurrentUserProvider currentUser) {
+            PasswordEncoder encoder, @Value("${securebank.dev.demo-password}") String demoPassword) {
         this.accounts = accounts;
         this.users = users;
         this.transfers = transfers;
-        this.currentUser = currentUser;
+        this.encoder = encoder;
+        this.demoPassword = demoPassword;
     }
 
     @Override
     public void run(ApplicationArguments args) {
-        if (!accounts.findAll().isEmpty()) {
-            return;
+        // Gün 13: kullanıcılar HER açılışta (eski dev veritabanında demo kullanıcı kullanılamaz şifreyle duruyor olabilir)
+        User me = ensureUser("aras");
+        User elif = ensureUser("elif");
+        log.info("dev: giriş için kullanıcı 'aras' (şifre: securebank.dev.demo-password)");
+        if (accounts.findAll().isEmpty()) {
+            seed(me, elif);
         }
-        User me = currentUser.currentUser(); // DB'de: db/demo/V1_1__demo_user.sql
-        User elif = users.findByUsername("elif")
-                .orElseGet(() -> users.save(User.create("elif", "{noop}seed-giris-yapamaz", Role.CUSTOMER)));
+    }
 
+    /** Demo kullanıcı (db/demo/V1_1) kullanılamaz bir şifreyle geliyor; dev şifresi BCrypt ile yazılır. */
+    private User ensureUser(String username) {
+        String hash = encoder.encode(demoPassword);
+        return users.save(users.findByUsername(username)
+                .map(u -> new User(u.getId(), u.getUsername(), hash, u.getRole()))
+                .orElseGet(() -> User.create(username, hash, Role.CUSTOMER)));
+    }
+
+    private void seed(User me, User elif) {
         Account vadesiz = save(Account.open("TR330006100519786457841326", me, TRY), "125430.75");
         save(Account.open("TR560001001234567890123456", me, USD), "3200.00");
         Account euro = save(Account.open("TR120004600011888000012345", me, EUR), "0.00");

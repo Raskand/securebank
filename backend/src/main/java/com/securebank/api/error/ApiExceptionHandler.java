@@ -20,6 +20,10 @@ import java.util.Map;
 import java.util.TreeMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import com.securebank.security.AuthExceptions.InvalidCredentialsException;
+import com.securebank.security.AuthExceptions.LoginLockedException;
+import com.securebank.security.AuthExceptions.UsernameTakenException;
+import com.securebank.security.AuthExceptions.WeakPasswordException;
 import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
@@ -28,6 +32,8 @@ import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -101,6 +107,15 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         if (!codeOf(e).equals(e.code())) {
             problem.setProperty("reason", e.code()); // ör. ACCOUNT_NOT_ACTIVE'in alt nedeni: ACCOUNT_FROZEN
         }
+        if (e instanceof WeakPasswordException weak) {
+            // Gün 13: politika ihlalleri form alanının altında (önyüz applyFieldErrors)
+            problem.setProperty("errors", Map.of("password", weak.violations()));
+        }
+        if (e instanceof LoginLockedException locked) {
+            long seconds = Math.max(1, locked.retryAfter().toSeconds());
+            problem.setProperty("retryAfterSeconds", seconds);
+            return ResponseEntity.status(status).header(HttpHeaders.RETRY_AFTER, String.valueOf(seconds)).body(problem);
+        }
         if (e instanceof DailyLimitExceededException limit) {
             // Gün 12: önyüz kalan limiti gösterebilsin (tutar string, Gün 9 sözleşmesi)
             problem.setProperty("dailyLimit", MoneyResponse.from(limit.limit()));
@@ -148,6 +163,27 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
     }
 
+    /**
+     * Gün 13: controller/servis içinden gelen güvenlik istisnaları (ör. kimliksiz {@code currentUser()}, ileride
+     * {@code @PreAuthorize}). Bu handler olmasa aşağıdaki genel {@code Exception} handler'ı onları 500 yapardı. Filtre
+     * seviyesindekiler (token yok) {@code SecurityConfig}'teki entry point'te.
+     */
+    @ExceptionHandler(AuthenticationException.class)
+    ResponseEntity<ProblemDetail> unauthenticated(AuthenticationException e) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, "Bu işlem için giriş yapmalısın.");
+        problem.setTitle("Kimlik doğrulama gerekli");
+        problem.setProperty("code", "UNAUTHORIZED");
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).header("WWW-Authenticate", "Bearer").body(problem);
+    }
+
+    @ExceptionHandler(AccessDeniedException.class)
+    ResponseEntity<ProblemDetail> forbidden(AccessDeniedException e) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, "Bu işlem için yetkin yok.");
+        problem.setTitle("Yetki yok");
+        problem.setProperty("code", "FORBIDDEN");
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(problem);
+    }
+
     /** Son savunma hattı: beklenmeyen hata. İç ayrıntı sadece log'da. */
     @ExceptionHandler(Exception.class)
     ResponseEntity<ProblemDetail> unexpected(Exception e) {
@@ -164,6 +200,11 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
             case AccountNotFoundException x -> HttpStatus.NOT_FOUND;
             case TransferNotFoundException x -> HttpStatus.NOT_FOUND;
             case InvalidDateRangeException x -> HttpStatus.BAD_REQUEST;
+            // Gün 13
+            case WeakPasswordException x -> HttpStatus.BAD_REQUEST;
+            case UsernameTakenException x -> HttpStatus.CONFLICT;
+            case InvalidCredentialsException x -> HttpStatus.UNAUTHORIZED;
+            case LoginLockedException x -> HttpStatus.LOCKED;
             case IdempotencyKeyReusedException x -> HttpStatus.UNPROCESSABLE_CONTENT;
             case InsufficientBalanceException x -> HttpStatus.CONFLICT;
             case DuplicateAccountException x -> HttpStatus.CONFLICT;
@@ -190,7 +231,8 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
             case 404 -> "Bulunamadı";
             case 409 -> "Çakışma";
             case 422 -> "İşlenemeyen istek";
-            case 423 -> "Hesap işleme kapalı";
+            case 401 -> "Kimlik doğrulama gerekli";
+            case 423 -> "Kilitli";
             default -> "Hata";
         };
     }

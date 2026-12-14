@@ -25,7 +25,7 @@ class AccountApiTest extends ApiTestSupport {
         // Tutar string ("0.00"), number değil: önyüzdeki DecimalStringSchema
         assertThat(response.body()).contains("\"balance\":{\"amount\":\"0.00\",\"currency\":\"USD\"}");
         assertThat((String) json(response, "$.status")).isEqualTo("ACTIVE");
-        assertThat((String) json(response, "$.ownerName")).isEqualTo("aras");
+        assertThat((String) json(response, "$.ownerName")).isEqualTo(me.getUsername());
     }
 
     @Test

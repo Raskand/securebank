@@ -1,0 +1,182 @@
+package com.securebank.api;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+/**
+ * Gün 13: kayıt, giriş, brute-force kilidi, audit, kullanıcı varlığı sızmaması. Gerçek HTTP + PostgreSQL + Redis.
+ * (Üst sınıf her test için ayrıca bir kullanıcıyla giriş yapıyor; buradaki testler kendi kullanıcılarını açar.)
+ */
+class AuthApiTest extends ApiTestSupport {
+
+    private static final String STRONG = "Guclu.Sifre.2026";
+
+    @Autowired
+    JdbcTemplate jdbc;
+
+    private static String newName() {
+        return "u" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+    }
+
+    private HttpResponse<String> register(String username, String password) throws Exception {
+        return postAnonymous("/api/auth/register",
+                "{\"username\":\"%s\",\"password\":\"%s\"}".formatted(username, password));
+    }
+
+    private HttpResponse<String> login(String username, String password) throws Exception {
+        return postAnonymous("/api/auth/login",
+                "{\"username\":\"%s\",\"password\":\"%s\"}".formatted(username, password));
+    }
+
+    @Test
+    void kayit201BcryptVeSifreOzetiYanittaYok() throws Exception {
+        String username = newName();
+
+        var response = register(username, STRONG);
+
+        assertThat(response.statusCode()).isEqualTo(201);
+        assertThat((String) json(response, "$.role")).isEqualTo("CUSTOMER");
+        assertThat(response.body()).doesNotContain("password", "$2");
+        String hash = jdbc.queryForObject("select password_hash from users where username = ?", String.class,
+                username);
+        assertThat(hash).startsWith("{bcrypt}$2").doesNotContain(STRONG);
+    }
+
+    @Test
+    void zayifSifre400IhlallerAlanda() throws Exception {
+        var response = register(newName(), "kisa");
+
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat((String) json(response, "$.code")).isEqualTo("WEAK_PASSWORD");
+        List<String> violations = json(response, "$.errors.password");
+        assertThat(violations).contains("En az 10 karakter", "En az bir büyük harf", "En az bir rakam");
+    }
+
+    @Test
+    void sifreKullaniciAdiniIceremez() throws Exception {
+        String username = newName();
+        List<String> violations = json(register(username, "X." + username + ".9Aa"), "$.errors.password");
+        assertThat(violations).containsExactly("Kullanıcı adını içermemeli");
+    }
+
+    @Test
+    void ayniKullaniciAdi409VeBuyukKucukHarfDuyarsiz() throws Exception {
+        String username = newName();
+        register(username, STRONG);
+
+        var again = register(username.toUpperCase(), STRONG);
+
+        assertThat(again.statusCode()).isEqualTo(409);
+        assertThat((String) json(again, "$.code")).isEqualTo("USERNAME_TAKEN");
+    }
+
+    @Test
+    void girisTokenVerirMeVeLogout() throws Exception {
+        String username = newName();
+        register(username, STRONG);
+
+        var response = login(username, STRONG);
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        String accessToken = json(response, "$.accessToken");
+        assertThat((Integer) json(response, "$.expiresIn")).isEqualTo(1800);
+        var me = send(HttpRequest.newBuilder(uri("/api/auth/me"))
+                .header("Authorization", "Bearer " + accessToken).GET().build());
+        assertThat((String) json(me, "$.username")).isEqualTo(username);
+
+        var logout = send(HttpRequest.newBuilder(uri("/api/auth/logout"))
+                .header("Authorization", "Bearer " + accessToken)
+                .POST(HttpRequest.BodyPublishers.noBody()).build());
+        assertThat(logout.statusCode()).isEqualTo(204);
+        // Opak token: çıkışta ANINDA geçersiz
+        var after = send(HttpRequest.newBuilder(uri("/api/auth/me"))
+                .header("Authorization", "Bearer " + accessToken).GET().build());
+        assertThat(after.statusCode()).isEqualTo(401);
+    }
+
+    /** Kullanıcı yok ile şifre yanlış AYNI yanıtı alır (durum, kod, mesaj): kullanıcı adları taranamaz. */
+    @Test
+    void hataMesajiKullaniciVarliginiSizdirmaz() throws Exception {
+        String username = newName();
+        register(username, STRONG);
+
+        var wrongPassword = login(username, "Yanlis.Sifre.2026");
+        var noSuchUser = login(newName(), "Yanlis.Sifre.2026");
+
+        assertThat(wrongPassword.statusCode()).isEqualTo(401);
+        assertThat(noSuchUser.statusCode()).isEqualTo(401);
+        assertThat(wrongPassword.body()).isEqualTo(noSuchUser.body());
+    }
+
+    /** 5 hatalı deneme → 6. deneme (doğru şifreyle bile) 423 + Retry-After; kilit Redis'te. */
+    @Test
+    void besHatadanSonra423DogruSifreyleBile() throws Exception {
+        String username = newName();
+        register(username, STRONG);
+        for (int i = 1; i <= 5; i++) {
+            assertThat(login(username, "Yanlis.Sifre." + i).statusCode()).as("deneme %d", i).isEqualTo(401);
+        }
+
+        var locked = login(username, STRONG);
+
+        assertThat(locked.statusCode()).isEqualTo(423);
+        assertThat((String) json(locked, "$.code")).isEqualTo("LOGIN_LOCKED");
+        Integer retryAfter = json(locked, "$.retryAfterSeconds");
+        assertThat(retryAfter).isBetween(1, 900);
+        assertThat(locked.headers().firstValue("Retry-After")).hasValue(String.valueOf(retryAfter));
+    }
+
+    @Test
+    void basariliGirisSayaciSifirlar() throws Exception {
+        String username = newName();
+        register(username, STRONG);
+        for (int i = 1; i <= 4; i++) {
+            login(username, "Yanlis.Sifre." + i);
+        }
+        assertThat(login(username, STRONG).statusCode()).isEqualTo(200); // 5. deneme doğru: sayaç sıfır
+
+        for (int i = 1; i <= 4; i++) {
+            assertThat(login(username, "Yanlis.Sifre." + i).statusCode()).isEqualTo(401);
+        }
+        assertThat(login(username, STRONG).statusCode()).isEqualTo(200); // hâlâ kilitli değil
+    }
+
+    /** Olmayan kullanıcı adı da kilitlenir: kilit davranışı da varlığı sızdırmaz. */
+    @Test
+    void olmayanKullaniciDaKilitlenir() throws Exception {
+        String ghost = newName();
+        for (int i = 0; i < 5; i++) {
+            login(ghost, "Yanlis.Sifre.2026");
+        }
+        assertThat(login(ghost, "Yanlis.Sifre.2026").statusCode()).isEqualTo(423);
+    }
+
+    @Test
+    void herGirisDenemesiAuditteSifreYok() throws Exception {
+        String username = newName();
+        register(username, STRONG);
+        login(username, "Yanlis.Sifre.2026");
+        login(username, STRONG);
+
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "select action, detail from audit_logs where principal = ? order by id", username);
+        assertThat(rows).extracting(r -> r.get("action"))
+                .containsExactly("REGISTER", "LOGIN_FAILURE", "LOGIN_SUCCESS");
+        assertThat(rows.toString()).doesNotContain(STRONG, "Yanlis.Sifre.2026");
+    }
+
+    @Test
+    void baskaKullanicininHesabiGorulmez() throws Exception {
+        // Gün 13: sahiplik kontrolü artık gerçek kullanıcıyla (Gün 9'dan beri kural yerindeydi)
+        var other = someoneElsesAccount(TRY, "10.00");
+        assertThat(get("/api/accounts/" + other.getIban()).statusCode()).isEqualTo(404);
+    }
+}

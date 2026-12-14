@@ -17,8 +17,8 @@ spring:
       ddl-auto: validate
   flyway:
     enabled: true
-    # db/demo: Gün 13'e kadar demo kullanıcı (bkz. V1_1__demo_user.sql). Gün 13'te sadece dev profiline taşınacak.
-    locations: classpath:db/migration,classpath:db/demo
+    # Gün 13: sadece şema. Demo kullanıcı (db/demo) artık yalnızca dev profilinde (application-dev.yml).
+    locations: classpath:db/migration
   data:
     redis:
       host: ${REDIS_HOST:localhost}
