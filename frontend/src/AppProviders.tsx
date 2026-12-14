@@ -4,6 +4,7 @@ import { StyledEngineProvider, ThemeProvider } from '@mui/material/styles';
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import type { Resolver } from './services/container/ServiceContainer';
+import { AppErrorBoundary } from './shared/system/AppErrorBoundary';
 import { AvailabilityBanner } from './shared/system/AvailabilityBanner';
 import { MutationErrorNotifier } from './shared/system/MutationErrorNotifier';
 import { NotificationCenter } from './shared/system/NotificationCenter';
@@ -38,7 +39,8 @@ export function AppProviders({ container, queryClient, children }: Props) {
           <ThemeProvider theme={theme}>
             <CssBaseline />
             <AvailabilityBanner />
-            {children}
+            {/* Gün 10: route dışındaki render hataları (route içindekiler errorElement'te) */}
+            <AppErrorBoundary>{children}</AppErrorBoundary>
             <NotificationCenter />
             <MutationErrorNotifier />
           </ThemeProvider>

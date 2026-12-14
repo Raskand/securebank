@@ -124,6 +124,13 @@ Swagger UI: http://localhost:8080/swagger-ui.html · OpenAPI: `/v3/api-docs`
 - **Hatalar** tek yerde (`ApiExceptionHandler`) RFC 9457 `application/problem+json`'a çevrilir; 5xx'te iç ayrıntı gövdeye yazılmaz.
 - **Sözleşme testi:** `contract/examples/*.json` hem backend'de (gerçek yanıt aynı şekilde mi) hem önyüzde (zod şeması kabul ediyor mu) sınanır.
 
+## Veritabanı (Gün 10)
+
+- **Şema Flyway'de** (`backend/src/main/resources/db/migration`), Hibernate sadece doğrular (`ddl-auto: validate`). Bir kez main'e giren migration değiştirilmez.
+- Tablolar: `users`, `accounts` (`iban` UNIQUE), `transactions` (`idempotency_key` UNIQUE, iki hesaba FK, `amount > 0`), `audit_logs`. Para `NUMERIC(19,2)`.
+- **Hexagonal:** `core` paketi JPA'yı bilmiyor. Entity'ler ve Spring Data arayüzleri `persistence` paketinde; çekirdeğin `AccountRepository` / `TransactionRepository` / `UserRepository` portlarını adaptörler gerçekleştiriyor. Tüm `@ManyToOne`'lar `LAZY`.
+- **Transfer tek transaction'da** (iki bakiye + işlem + idempotency anahtarı + audit). Kilit transaction'ı kapsar (commit kilit bırakılmadan önce).
+
 ## 🌿 Branch akışı
 
 Detaylar için: [CONTRIBUTING.md](CONTRIBUTING.md)

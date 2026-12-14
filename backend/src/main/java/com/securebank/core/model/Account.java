@@ -45,6 +45,22 @@ public final class Account {
         return new Account(UUID.randomUUID(), iban, owner, currency);
     }
 
+    /**
+     * Gün 10: kalıcı depodan (DB) okunan hesabı yeniden kurar. {@link #open} "yeni hesap" demektir (bakiye 0, ACTIVE);
+     * bu ise "var olan hesabı olduğu gibi" getirir. Kurallar yine geçerli: bakiyenin para birimi hesabınkiyle aynı olmalı.
+     */
+    public static Account restore(UUID id, String iban, User owner, Currency currency, Money balance,
+                                  AccountStatus status) {
+        Account account = new Account(id, iban, owner, currency);
+        Objects.requireNonNull(balance, "balance");
+        if (!balance.currency().equals(currency)) {
+            throw new IllegalArgumentException("Bakiye para birimi hesapla uyuşmuyor: " + balance.currency());
+        }
+        account.balance = balance;
+        account.status = Objects.requireNonNull(status, "status");
+        return account;
+    }
+
     public void deposit(Money amount) {
         requireValid(amount);
         balance = balance.add(amount); // Money immutable: yeni nesne geri atanır

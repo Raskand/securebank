@@ -12,10 +12,13 @@ spring:
     # Open Session in View kapalı: lazy yükleme controller/JSON aşamasında sessizce DB'ye gitmesin (N+1 kaynağı, Gün 11)
     open-in-view: false
     hibernate:
-      # Şemayı Hibernate değil Flyway yönetir. Gün 10'da entity'ler gelince "validate" olacak.
-      ddl-auto: none
+      # Gün 10: şemayı Flyway yönetir, Hibernate sadece entity'lerin şemayla uyumunu DOĞRULAR. Uyumsuzlukta
+      # (eksik sütun, yanlış tip) uygulama açılmaz. update/create asla: prod şemasını ORM'in tahminine bırakmak.
+      ddl-auto: validate
   flyway:
     enabled: true
+    # db/demo: Gün 13'e kadar demo kullanıcı (bkz. V1_1__demo_user.sql). Gün 13'te sadece dev profiline taşınacak.
+    locations: classpath:db/migration,classpath:db/demo
   data:
     redis:
       host: ${REDIS_HOST:localhost}

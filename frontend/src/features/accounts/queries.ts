@@ -24,12 +24,18 @@ export const accountKeys = {
     [...accountKeys.all, 'statement', iban, range.from, range.to] as const,
 };
 
+/** Bakiye içeren sorgular: her zaman bayat (staleTime 0) → mount'ta yeniden doğrulanır. */
+export const BALANCE_STALE_TIME = 0;
+
 export function useAccounts() {
   const accounts = useService(Tokens.accounts);
   return useQuery({
     queryKey: accountKeys.list(),
     // signal: sayfadan çıkılırsa TanStack Query isteği iptal eder
     queryFn: ({ signal }) => accounts.list(signal),
+    // Gün 10: bakiye her ekrana gelişte tazelensin (varsayılan 30 sn önbellek bakiye için fazla; başka bir kanaldan
+    // yapılan işlem hemen görünmeli). Önbellekteki değer yine anında gösterilir, arkada yenilenir.
+    staleTime: BALANCE_STALE_TIME,
   });
 }
 
@@ -38,6 +44,7 @@ export function useAccountSummary() {
   return useQuery({
     queryKey: accountKeys.summary(),
     queryFn: ({ signal }) => accounts.summary(signal),
+    staleTime: BALANCE_STALE_TIME,
   });
 }
 
@@ -47,6 +54,7 @@ export function useAccount(iban: Iban | undefined) {
     queryKey: accountKeys.detail(iban ?? ('' as Iban)),
     // skipToken: iban yoksa sorgu çalışmaz; `as`/`!` ile tipi zorlamaya gerek kalmaz
     queryFn: iban ? ({ signal }) => accounts.getByIban(iban, signal) : skipToken,
+    staleTime: BALANCE_STALE_TIME,
   });
 }
 

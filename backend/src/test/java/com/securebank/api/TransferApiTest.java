@@ -191,6 +191,7 @@ class TransferApiTest extends ApiTestSupport {
         Account from = myAccount(TRY, "10.00");
         Account to = someoneElsesAccount(TRY, "0.00");
         to.freeze();
+        accounts.save(to);
 
         var response = transfer(key(), from.getIban(), to.getIban(), "1.00", "TRY");
 
