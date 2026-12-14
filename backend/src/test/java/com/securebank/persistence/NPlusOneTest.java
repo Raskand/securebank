@@ -113,15 +113,26 @@ class NPlusOneTest {
 
     /**
      * Gün 12 (Gün 11 denetimi): kullanıcının gördüğü ekranın yolu sayfalı sorgu. {@code @EntityGraph} silinirse burası
-     * kırılır: 1 hesap + 1 sayfa (iki hesap fetch-join) + 1 count = 3, karşı hesap sayısından bağımsız.
+     * kırılır (karşı hesap sayısı kadar ek sorgu). Sayılar:
+     * <ul>
+     *   <li>Sayfa dolu (size 2, 5 kayıt): 1 hesap + 1 sayfa (iki hesap fetch-join) + 1 count = <b>3</b>.</li>
+     *   <li>Tek sayfa yetiyor (size 20): count sorgusu HİÇ çalışmaz = <b>2</b>. Spring Data'nın optimizasyonu
+     *       ({@code PageableExecutionUtils}): ilk sayfa boyuttan az kayıt döndüyse toplam zaten bellidir.</li>
+     * </ul>
      */
     @Test
     void sayfaliSorguDaSabitSayida() {
-        long paged = countStatements(() -> assertThat(transactionQueries.pageByIban(mine.getIban(), Instant.EPOCH,
-                Instant.parse("9999-01-01T00:00:00Z"), PageRequest.of(0, 20)).getContent())
+        Instant from = Instant.EPOCH;
+        Instant to = Instant.parse("9999-01-01T00:00:00Z");
+        long fullPage = countStatements(() -> assertThat(
+                transactionQueries.pageByIban(mine.getIban(), from, to, PageRequest.of(0, 2)).getTotalElements())
+                .isEqualTo(COUNTERPARTIES));
+        long singlePage = countStatements(() -> assertThat(
+                transactionQueries.pageByIban(mine.getIban(), from, to, PageRequest.of(0, 20)).getContent())
                 .hasSize(COUNTERPARTIES));
 
-        log.info("Sayfalı hareketler: {} sorgu", paged);
-        assertThat(paged).isEqualTo(3);
+        log.info("Sayfalı hareketler: dolu sayfa {} sorgu, tek sayfa {} sorgu", fullPage, singlePage);
+        assertThat(fullPage).isEqualTo(3);
+        assertThat(singlePage).isEqualTo(2);
     }
 }
