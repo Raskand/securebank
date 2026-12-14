@@ -33,7 +33,11 @@ class UserEntity {
     @Column(nullable = false, length = 20)
     private Role role;
 
-    @Column(name = "created_at", nullable = false, updatable = false)
+    /**
+     * Gün 12 (Gün 10–11 denetimi): kayıt zamanını veritabanı yazar ({@code DEFAULT now()}), uygulama değil
+     * ({@code insertable = false}): tek saat kaynağı, uygulama sunucularının saat farkı sıralamayı bozmaz.
+     */
+    @Column(name = "created_at", insertable = false, updatable = false)
     private Instant createdAt;
 
     /** JPA için (reflection ile örnek oluşturur); uygulama kodu kullanmaz. */
@@ -45,7 +49,6 @@ class UserEntity {
         entity.username = user.getUsername();
         entity.passwordHash = user.getPasswordHash();
         entity.role = user.getRole();
-        entity.createdAt = Instant.now();
         return entity;
     }
 

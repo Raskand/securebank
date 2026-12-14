@@ -9,8 +9,10 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -28,6 +30,26 @@ class JpaTransactionQueries implements TransactionQueries {
         this.transactions = transactions;
         this.accounts = accounts;
         this.jdbc = jdbc;
+    }
+
+    @Override
+    public StatementTotals statementTotals(String iban, Instant from, Instant to) {
+        return accountId(iban)
+                .map(id -> transactions.statementTotals(id, from, to))
+                .map(v -> new StatementTotals(v.getTotalIncoming(), v.getTotalOutgoing()))
+                .orElse(new StatementTotals(BigDecimal.ZERO, BigDecimal.ZERO));
+    }
+
+    @Override
+    public List<Transaction> topTransactions(String iban, Instant from, Instant to, int limit) {
+        return accountId(iban)
+                .map(id -> transactions.findTopCompleted(id, from, to, PageRequest.of(0, limit)).stream()
+                        .map(TransactionEntity::toDomain).toList())
+                .orElse(List.of());
+    }
+
+    private Optional<UUID> accountId(String iban) {
+        return accounts.findIdsByIbanIn(List.of(Account.canonicalIban(iban))).stream().findFirst();
     }
 
     @Override

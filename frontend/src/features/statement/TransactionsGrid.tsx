@@ -2,6 +2,7 @@ import {
   DataGrid,
   type GridColDef,
   type GridPaginationModel,
+  type GridSortDirection,
   type GridSortModel,
 } from '@mui/x-data-grid';
 import { useMemo } from 'react';
@@ -14,6 +15,7 @@ import { statusLabel } from '../../shared/lib/status';
 import { StatusChip } from '../../shared/ui/StatusChip';
 
 const PAGE_SIZE_OPTIONS = [10, 25, 50];
+const SORTING_ORDER: GridSortDirection[] = ['desc', 'asc'];
 
 const dateTime = new Intl.DateTimeFormat('tr-TR', {
   dateStyle: 'medium',
@@ -113,6 +115,9 @@ export function TransactionsGrid({
         onPaginationModelChange={onPaginationModelChange}
         sortModel={sortModel}
         onSortModelChange={onSortModelChange}
+        // Gün 12 (Gün 11 denetimi): "sıralamasız" üçüncü durum yok; ok işareti kaybolup veri yine tarihe göre
+        // gelmesin (ekrandaki ile sunucudaki sıra hep aynı)
+        sortingOrder={SORTING_ORDER}
         pageSizeOptions={PAGE_SIZE_OPTIONS}
         disableRowSelectionOnClick
         disableColumnMenu

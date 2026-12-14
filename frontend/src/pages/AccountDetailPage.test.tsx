@@ -76,7 +76,8 @@ describe('Hesap hareketleri: sunucu tarafı sayfalama (Gün 11)', () => {
     await user.click(within(grid).getByRole('columnheader', { name: /Tutar/ }));
 
     await waitFor(() => {
-      expect(requests.at(-1)?.get('sort')).toBe('amount,asc');
+      // Gün 12: ilk tıklama azalan (sortingOrder desc → asc; "sıralamasız" durum yok)
+      expect(requests.at(-1)?.get('sort')).toBe('amount,desc');
     });
     expect(requests.at(-1)?.get('page')).toBe('0');
   });

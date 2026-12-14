@@ -131,4 +131,27 @@ class SqlRoutinesTest {
         assertThat(total).isEqualByComparingTo("12.34");
         assertThat(Money.of(total.toPlainString(), TRY).amount().scale()).isEqualTo(2);
     }
+
+    /** Gün 12 (Gün 11 denetimi): ekstre toplamları ve en yüksek 5 işlem DB'de; sadece COMPLETED, aralık İstanbul günü. */
+    @Test
+    void ekstreToplamlariVeEnYuksekBesVeritabanindan() {
+        Account mine = newAccount();
+        Account other = newAccount();
+        LocalDate day = LocalDate.of(2026, 12, 10);
+        for (String amount : List.of("10.00", "70.00", "30.00", "50.00", "20.00", "60.00")) {
+            insert(mine, other, amount, "COMPLETED", day.atTime(9, 0));
+        }
+        insert(other, mine, "5.25", "COMPLETED", day.atTime(10, 0));
+        insert(mine, other, "999.00", "FAILED", day.atTime(11, 0));
+        var from = day.atStartOfDay(ISTANBUL).toInstant();
+        var to = day.plusDays(1).atStartOfDay(ISTANBUL).toInstant();
+
+        var totals = queries.statementTotals(mine.getIban(), from, to);
+        var top = queries.topTransactions(mine.getIban(), from, to, 5);
+
+        assertThat(totals.totalOutgoing()).isEqualByComparingTo("240.00");
+        assertThat(totals.totalIncoming()).isEqualByComparingTo("5.25");
+        assertThat(top).extracting(t -> t.amount().amount().toPlainString())
+                .containsExactly("70.00", "60.00", "50.00", "30.00", "20.00");
+    }
 }

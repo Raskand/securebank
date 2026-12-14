@@ -3,6 +3,7 @@ package com.securebank.persistence;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.securebank.app.IbanGenerator;
+import com.securebank.app.TransactionQueries;
 import com.securebank.core.model.Account;
 import com.securebank.core.model.Role;
 import com.securebank.core.model.User;
@@ -13,6 +14,7 @@ import com.securebank.core.repository.UserRepository;
 import com.securebank.core.service.AccountTransferService;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
+import java.time.Instant;
 import java.util.Currency;
 import java.util.List;
 import java.util.UUID;
@@ -24,6 +26,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -60,6 +63,8 @@ class NPlusOneTest {
     EntityManager em;
     @Autowired
     TransactionTemplate tx;
+    @Autowired
+    TransactionQueries transactionQueries;
 
     private Statistics stats;
     private Account mine;
@@ -104,5 +109,19 @@ class NPlusOneTest {
         assertThat(before).isEqualTo(1 + 1 + COUNTERPARTIES);
         // findByIban: hesabın kimliği (1, sahibiyle birlikte) + işlemler ve iki hesap tek sorguda (1)
         assertThat(after).isEqualTo(2);
+    }
+
+    /**
+     * Gün 12 (Gün 11 denetimi): kullanıcının gördüğü ekranın yolu sayfalı sorgu. {@code @EntityGraph} silinirse burası
+     * kırılır: 1 hesap + 1 sayfa (iki hesap fetch-join) + 1 count = 3, karşı hesap sayısından bağımsız.
+     */
+    @Test
+    void sayfaliSorguDaSabitSayida() {
+        long paged = countStatements(() -> assertThat(transactionQueries.pageByIban(mine.getIban(), Instant.EPOCH,
+                Instant.parse("9999-01-01T00:00:00Z"), PageRequest.of(0, 20)).getContent())
+                .hasSize(COUNTERPARTIES));
+
+        log.info("Sayfalı hareketler: {} sorgu", paged);
+        assertThat(paged).isEqualTo(3);
     }
 }
