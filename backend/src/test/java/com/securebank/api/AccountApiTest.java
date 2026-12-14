@@ -116,4 +116,13 @@ class AccountApiTest extends ApiTestSupport {
         assertThat(docs.body()).contains("/api/accounts", "/api/transfers", "SecureBank API");
         assertThat(get("/swagger-ui/index.html").statusCode()).isEqualTo(200);
     }
+
+    @Test
+    void springinKendiHatalarindaDaCodeVar() throws Exception {
+        // MethodArgumentTypeMismatchException (UUID değil): ProblemDetail'i Spring üretir, code'u biz ekleriz
+        var response = get("/api/transfers/uuid-degil");
+
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat((String) json(response, "$.code")).isEqualTo("HTTP_400");
+    }
 }

@@ -1,6 +1,5 @@
 package com.securebank.app;
 
-import com.securebank.api.common.ApiException;
 import com.securebank.core.exception.AccountNotFoundException;
 import com.securebank.core.model.Account;
 import com.securebank.core.model.Transaction;
@@ -15,7 +14,6 @@ import java.util.Currency;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
 /**
@@ -94,8 +92,7 @@ public class AccountApplicationService {
 
     private static void requireValidRange(LocalDate from, LocalDate to) {
         if (from != null && to != null && from.isAfter(to)) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DATE_RANGE",
-                    "Başlangıç tarihi bitiş tarihinden sonra olamaz.");
+            throw new InvalidDateRangeException();
         }
     }
 

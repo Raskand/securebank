@@ -2,7 +2,7 @@ import Button from '@mui/material/Button';
 import Skeleton from '@mui/material/Skeleton';
 import TextField from '@mui/material/TextField';
 import { ArrowLeft, Send } from 'lucide-react';
-import { Link, useParams } from 'react-router';
+import { Link, Navigate, useParams } from 'react-router';
 import { ResourceNotFound } from '../shared/ui/ResourceNotFound';
 import { IbanSchema } from '../domain/iban';
 import { CURRENCY_LABEL } from '../features/accounts/currency';
@@ -31,6 +31,17 @@ export function AccountDetailPage() {
     return (
       <ResourceNotFound title="Hesap bulunamadı" backTo="/accounts" backLabel="Hesaplarıma dön" />
     );
+  }
+  // Gün 10: sayfanın ana kaynağı yetki ya da servis yüzünden alınamadıysa ilgili durum sayfası
+  if (account.isError && account.error.kind === 'api' && account.error.status === 403) {
+    return <Navigate to="/forbidden" replace />;
+  }
+  if (
+    account.isError &&
+    (account.error.kind === 'network' ||
+      (account.error.kind === 'api' && account.error.status === 503))
+  ) {
+    return <Navigate to="/unavailable" replace />;
   }
 
   return (

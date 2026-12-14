@@ -1,44 +1,60 @@
+import type { ComponentType } from 'react';
 import { Navigate, type RouteObject } from 'react-router';
 import { AppLayout } from './layouts/AppLayout';
 import { AuthLayout } from './layouts/AuthLayout';
 import { AccountsPage } from './pages/AccountsPage';
-import { AdminPage } from './pages/AdminPage';
-import { LoginPage } from './pages/LoginPage';
 import { NotFoundPage } from './pages/NotFoundPage';
-import { RegisterPage } from './pages/RegisterPage';
-import { TransferOtpPage } from './pages/TransferOtpPage';
-import { TransferPage } from './pages/TransferPage';
-import { TransferReceiptPage } from './pages/TransferReceiptPage';
+import { RouteErrorPage } from './shared/system/RouteErrorPage';
 
 /**
  * Route ağacı ayrı bir dizi olarak tutuluyor ki testlerde createMemoryRouter ile
  * aynı ağaç, tarayıcı olmadan kullanılabilsin.
+ *
+ * Gün 10: route bazlı code splitting. İlk ekran (Hesaplarım) ve layout'lar ana bundle'da: en sık açılan sayfa için ek
+ * bir istek beklenmesin. Diğer sayfalar `lazy`: kullanıcı o sayfaya gidince ayrı bir chunk olarak indirilir.
+ * `errorElement`: sayfa render'ında hata ya da chunk yüklenemezse (yeni sürüm sonrası eski sekme) beyaz ekran yerine
+ * RouteErrorPage.
  */
+const page =
+  <K extends string>(load: () => Promise<Record<K, ComponentType>>, name: K) =>
+  async () => ({ Component: (await load())[name] });
+
 export const routes: RouteObject[] = [
   {
     element: <AuthLayout />,
+    errorElement: <RouteErrorPage />,
     children: [
-      { path: '/login', element: <LoginPage /> },
-      { path: '/register', element: <RegisterPage /> },
+      { path: '/login', lazy: page(() => import('./pages/LoginPage'), 'LoginPage') },
+      { path: '/register', lazy: page(() => import('./pages/RegisterPage'), 'RegisterPage') },
     ],
   },
   {
     element: <AppLayout />,
+    errorElement: <RouteErrorPage />,
     children: [
       { path: '/', element: <Navigate to="/accounts" replace /> },
       { path: '/accounts', element: <AccountsPage /> },
       {
         path: '/accounts/:iban',
-        // DataGrid (~600 kB) sadece bu ekranda: route seviyesinde lazy ile ana bundle'dan ayrılır
-        lazy: async () => ({
-          Component: (await import('./pages/AccountDetailPage')).AccountDetailPage,
-        }),
+        // DataGrid (~600 kB) sadece bu ekranda
+        lazy: page(() => import('./pages/AccountDetailPage'), 'AccountDetailPage'),
       },
-      { path: '/transfer', element: <TransferPage /> },
-      { path: '/transfer/:id/otp', element: <TransferOtpPage /> },
-      { path: '/transfer/:id/receipt', element: <TransferReceiptPage /> },
-      { path: '/admin', element: <AdminPage /> },
+      { path: '/transfer', lazy: page(() => import('./pages/TransferPage'), 'TransferPage') },
+      {
+        path: '/transfer/:id/otp',
+        lazy: page(() => import('./pages/TransferOtpPage'), 'TransferOtpPage'),
+      },
+      {
+        path: '/transfer/:id/receipt',
+        lazy: page(() => import('./pages/TransferReceiptPage'), 'TransferReceiptPage'),
+      },
+      { path: '/admin', lazy: page(() => import('./pages/AdminPage'), 'AdminPage') },
     ],
+  },
+  { path: '/forbidden', lazy: page(() => import('./pages/ForbiddenPage'), 'ForbiddenPage') },
+  {
+    path: '/unavailable',
+    lazy: page(() => import('./pages/ServiceUnavailablePage'), 'ServiceUnavailablePage'),
   },
   { path: '*', element: <NotFoundPage /> },
 ];

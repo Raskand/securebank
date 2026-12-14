@@ -8,19 +8,21 @@ import com.securebank.core.model.Role;
 import com.securebank.core.model.User;
 import com.securebank.core.money.Money;
 import com.securebank.core.repository.AccountRepository;
+import com.securebank.core.repository.UserRepository;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.Currency;
+import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 
 /**
  * Gün 9: API testleri gerçek HTTP ile (RANDOM_PORT + JDK HttpClient): JSON'un tel üzerindeki hâli (string tutarlar,
- * application/problem+json, Location header) önyüzün gördüğü gibi sınanır. Her test kendi hesaplarını açar: bellek
- * içi depolar tüm testlerde paylaşılıyor, testler birbirine bağımlı olmasın.
+ * application/problem+json, Location header) önyüzün gördüğü gibi sınanır. Her test kendi hesaplarını açar: veritabanı
+ * (Gün 10'dan beri PostgreSQL) tüm testlerde paylaşılıyor, testler birbirine bağımlı olmasın.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 public abstract class ApiTestSupport {
@@ -37,6 +39,8 @@ public abstract class ApiTestSupport {
     protected IbanGenerator ibans;
     @Autowired
     protected CurrentUserProvider currentUser;
+    @Autowired
+    protected UserRepository users;
 
     private final HttpClient client = HttpClient.newHttpClient();
 
@@ -71,8 +75,11 @@ public abstract class ApiTestSupport {
         return save(Account.open(ibans.next(), currentUser.currentUser(), currency), balance);
     }
 
+    /** Gün 10: sahip DB'de olmalı (FK). Kullanıcı adı UNIQUE: her çağrıda yeni ad. */
     protected Account someoneElsesAccount(Currency currency, String balance) {
-        return save(Account.open(ibans.next(), User.create("baska", "{noop}x", Role.CUSTOMER), currency), balance);
+        User other = users.save(User.create("baska-" + UUID.randomUUID().toString().substring(0, 8), "{noop}x",
+                Role.CUSTOMER));
+        return save(Account.open(ibans.next(), other, currency), balance);
     }
 
     private Account save(Account account, String balance) {

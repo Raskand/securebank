@@ -3,14 +3,13 @@ package com.securebank.config;
 import com.securebank.core.concurrency.AccountLocks;
 import com.securebank.core.concurrency.ConcurrentTransferService;
 import com.securebank.core.repository.AccountRepository;
-import com.securebank.core.repository.InMemoryAccountRepository;
-import com.securebank.core.repository.InMemoryTransactionRepository;
 import com.securebank.core.repository.TransactionRepository;
 import com.securebank.core.service.AccountTransferService;
 import com.securebank.core.service.AuditService;
 import com.securebank.core.service.TransferService;
 import com.securebank.core.statement.StatementService;
 import com.securebank.core.transfer.TransferValidator;
+import com.securebank.persistence.AuditLogWriter;
 import java.time.Clock;
 import java.time.ZoneId;
 import org.springframework.context.annotation.Bean;
@@ -35,8 +34,8 @@ import org.springframework.context.annotation.Configuration;
  * {@code TransferApplicationService} üzerinden, iki hesabın {@link AccountLocks} kilidi alınarak yürür; Gün 11'de
  * yerini DB'de {@code PESSIMISTIC_WRITE} alacak.
  *
- * <p>Gün 10'da {@code InMemory*Repository} bean'leri JPA'lı gerçekleştirmelerle değişecek; servisler arayüze
- * bağımlı olduğu için onlara dokunulmayacak.
+ * <p>Gün 10: {@code InMemory*Repository} bean'leri JPA adaptörleriyle değişti; servislere dokunulmadı (arayüze
+ * bağımlılar). Bellek içi depolar çekirdeğin birim testlerinde kalıyor.
  */
 @Configuration(proxyBeanMethods = false)
 public class CoreConfig {
@@ -50,19 +49,13 @@ public class CoreConfig {
         return Clock.systemUTC();
     }
 
-    @Bean
-    AccountRepository accountRepository() {
-        return new InMemoryAccountRepository();
-    }
+    // Gün 10: AccountRepository, TransactionRepository ve UserRepository artık persistence paketindeki JPA
+    // adaptörleri (@Repository). Servisler arayüze bağımlı olduğu için aşağıdaki bean metotları değişmedi.
 
+    /** Denetim kayıtları DB'ye (audit_logs); bellekte birikmez. */
     @Bean
-    TransactionRepository transactionRepository() {
-        return new InMemoryTransactionRepository();
-    }
-
-    @Bean
-    AuditService auditService(Clock clock) {
-        return new AuditService(clock);
+    AuditService auditService(Clock clock, AuditLogWriter auditLogWriter) {
+        return new AuditService(clock, auditLogWriter);
     }
 
     @Bean

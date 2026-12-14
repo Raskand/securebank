@@ -53,6 +53,11 @@ public class AccountTransferService {
      * @throws com.securebank.core.exception.InsufficientBalanceException bakiye yetersiz
      */
     public Transaction transfer(String fromIban, String toIban, Money amount) {
+        return transfer(fromIban, toIban, amount, null);
+    }
+
+    /** Gün 10: açıklamalı transfer (işlem kaydına yazılır, ekstrede görünür). */
+    public Transaction transfer(String fromIban, String toIban, Money amount, String description) {
         // Ucuz kurallar önce: geçersiz istek için depoya hiç gidilmez (test: verifyNoInteractions)
         // (bu aşamada sadece SAME_ACCOUNT / INVALID_AMOUNT çıkabilir: ikisi de girdi hatası)
         validator.validateRequest(fromIban, toIban, amount).ifPresent(v -> {
@@ -71,7 +76,7 @@ public class AccountTransferService {
 
         accounts.save(from);
         accounts.save(to);
-        Transaction tx = Transaction.completed(from.getIban(), to.getIban(), amount);
+        Transaction tx = Transaction.completed(from.getIban(), to.getIban(), amount, description);
         transactions.save(tx);
         audit.record("TRANSFER", tx);
         return tx;
