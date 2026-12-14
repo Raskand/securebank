@@ -17,6 +17,8 @@ import static org.mockito.Mockito.when;
 import com.securebank.core.exception.AccountFrozenException;
 import com.securebank.core.exception.AccountNotFoundException;
 import com.securebank.core.exception.InsufficientBalanceException;
+import com.securebank.core.exception.TransferRejectedException;
+import com.securebank.core.transfer.FailureReason;
 import com.securebank.core.model.Account;
 import com.securebank.core.model.Role;
 import com.securebank.core.model.Transaction;
@@ -241,15 +243,18 @@ class AccountTransferServiceTest {
             when(accountRepository.findById(IBAN_A)).thenReturn(Optional.of(from));
             when(accountRepository.findById(IBAN_USD)).thenReturn(Optional.of(usd));
 
-            assertThrows(IllegalArgumentException.class, () -> service.transfer(IBAN_A, IBAN_USD, tl("10.00")));
+            TransferRejectedException e = assertThrows(TransferRejectedException.class,
+                    () -> service.transfer(IBAN_A, IBAN_USD, tl("10.00")));
+            assertEquals(FailureReason.CURRENCY_MISMATCH, e.reason());
             verify(accountRepository, never()).save(any());
         }
 
         @Test
         void ayniHesapDepoyaGidilmedenReddedilir() {
             // Boşluklu/küçük harf yazım da aynı hesap sayılır
-            assertThrows(IllegalArgumentException.class,
+            TransferRejectedException e = assertThrows(TransferRejectedException.class,
                     () -> service.transfer(IBAN_A, "tr33 0006 1005 1978 6457 8413 26", tl("10.00")));
+            assertEquals("SAME_ACCOUNT", e.code());
 
             verifyNoInteractions(accountRepository, transactionRepository, audit);
         }
@@ -264,8 +269,8 @@ class AccountTransferServiceTest {
         @ValueSource(strings = {"0", "0.00", "0.0"})
         void sifirTutarServisteReddedilirDepoyaGidilmez(String amount) {
             Money zero = tl(amount); // geçerli bir Money: hata servisten gelmeli
-            IllegalArgumentException e =
-                    assertThrows(IllegalArgumentException.class, () -> service.transfer(IBAN_A, IBAN_B, zero));
+            TransferRejectedException e =
+                    assertThrows(TransferRejectedException.class, () -> service.transfer(IBAN_A, IBAN_B, zero));
 
             assertEquals("Tutar sıfırdan büyük olmalı", e.getMessage());
             verifyNoInteractions(accountRepository, transactionRepository, audit);

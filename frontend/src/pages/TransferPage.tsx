@@ -31,6 +31,7 @@ import { IbanText } from '../shared/ui/IbanText';
 import { MoneyText } from '../shared/ui/MoneyText';
 import { StatusChip } from '../shared/ui/StatusChip';
 import { isAppError } from '../services/http/errors';
+import { applyFieldErrors } from '../shared/lib/apiErrors';
 import { ErrorState } from '../shared/ui/ErrorState';
 import { PageHeader } from '../shared/ui/PageHeader';
 
@@ -151,6 +152,17 @@ function TransferForm({ accounts }: { accounts: readonly Account[] }) {
         setBanner({ severity: 'warning', text: UNCERTAIN_MESSAGE });
       } else {
         idempotency.settle('definitive');
+        // Gün 9: Spring'in doğrulama hataları (400 + errors) ilgili alanların altında
+        if (
+          applyFieldErrors(error, form.setError, ['fromIban', 'toIban', 'amount', 'description'], {
+            'amount.amount': 'amount',
+            'amount.currency': 'amount',
+          })
+        ) {
+          setBanner({ severity: 'error', text: 'Formdaki işaretli alanları düzelt.' });
+          setPending(null);
+          return;
+        }
         if (
           isAppError(error) &&
           error.kind === 'api' &&

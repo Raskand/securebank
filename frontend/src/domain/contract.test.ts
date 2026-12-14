@@ -2,9 +2,12 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { AccountStatusSchema } from './account';
+import { ProblemDetailSchema } from '../services/http/errors';
+import { AccountSchema, AccountStatusSchema, AccountSummaryListSchema } from './account';
+import { CurrencySchema } from './money';
+import { StatementSchema } from './statement';
 import { TransactionStatusSchema } from './transaction';
-import { FailureReasonSchema } from './transfer';
+import { FailureReasonSchema, TransferSchema } from './transfer';
 
 /**
  * Sözleşme testi: önyüzdeki enum'lar backend'deki Java enum'larıyla BİREBİR mi?
@@ -36,7 +39,41 @@ describe('backend ↔ önyüz enum sözleşmesi', () => {
     ['model/AccountStatus.java', AccountStatusSchema.options],
     ['model/TransactionStatus.java', TransactionStatusSchema.options],
     ['transfer/FailureReason.java', FailureReasonSchema.options],
+    // Gün 9: API'nin kabul ettiği para birimleri
+    ['../api/common/CurrencyCode.java', CurrencySchema.options],
   ])('%s', (file, frontend) => {
     expect([...frontend]).toEqual(javaEnumConstants(file));
+  });
+});
+
+/**
+ * Gün 9: ortak JSON örnekleri (contract/examples). Backend'deki ContractExamplesTest gerçek API yanıtının bu
+ * örneklerle aynı şekilde olduğunu doğrular; burada örneklerin önyüz şemalarından geçtiği doğrulanır.
+ * İki test birlikte: backend ↔ önyüz DTO uyumu, iki taraf da ayrı ayrı çalışırken.
+ */
+const EXAMPLES_ROOT = '../../../contract/examples/';
+
+function example(name: string): unknown {
+  // Şablon dizesi değil birleştirme: Vite `new URL(`…`, import.meta.url)` kalıbını varlık (asset) yoluna çeviriyor
+  return JSON.parse(
+    readFileSync(fileURLToPath(new URL(EXAMPLES_ROOT + name, import.meta.url)), 'utf8'),
+  );
+}
+
+describe('contract/examples ↔ zod şemaları', () => {
+  it.each([
+    ['account.json', AccountSchema],
+    ['account-summary.json', AccountSummaryListSchema],
+    ['transfer.json', TransferSchema],
+    ['statement.json', StatementSchema],
+    ['problem-insufficient-balance.json', ProblemDetailSchema],
+    ['problem-validation.json', ProblemDetailSchema],
+  ] as const)('%s', (file, schema) => {
+    expect(schema.safeParse(example(file)).error).toBeUndefined();
+  });
+
+  it('iş hatası örneğinin kodu FailureReason değeri', () => {
+    const problem = ProblemDetailSchema.parse(example('problem-insufficient-balance.json'));
+    expect(FailureReasonSchema.safeParse(problem.code).success).toBe(true);
   });
 });

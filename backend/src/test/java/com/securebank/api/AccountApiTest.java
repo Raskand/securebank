@@ -1,0 +1,119 @@
+package com.securebank.api;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.securebank.app.IbanGenerator;
+import com.securebank.core.model.Account;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+
+class AccountApiTest extends ApiTestSupport {
+
+    @Test
+    void hesapAc201LocationVeStringTutar() throws Exception {
+        var response = post("/api/accounts", "{\"currency\":\"USD\"}");
+
+        assertThat(response.statusCode()).isEqualTo(201);
+        String iban = json(response, "$.iban");
+        assertThat(response.headers().firstValue("Location")).hasValueSatisfying(
+                location -> assertThat(location).endsWith("/api/accounts/" + iban));
+        assertThat(IbanGenerator.isValid(iban)).isTrue();
+        // Tutar string ("0.00"), number değil: önyüzdeki DecimalStringSchema
+        assertThat(response.body()).contains("\"balance\":{\"amount\":\"0.00\",\"currency\":\"USD\"}");
+        assertThat((String) json(response, "$.status")).isEqualTo("ACTIVE");
+        assertThat((String) json(response, "$.ownerName")).isEqualTo("aras");
+    }
+
+    @Test
+    void acilanHesapListedeVeDetaydaGorunur() throws Exception {
+        String iban = json(post("/api/accounts", "{\"currency\":\"TRY\"}"), "$.iban");
+
+        List<String> listed = json(get("/api/accounts"), "$[*].iban");
+        assertThat(listed).contains(iban);
+        assertThat(get("/api/accounts/" + iban).statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void eksikParaBirimi400AlanHatasi() throws Exception {
+        var response = post("/api/accounts", "{}");
+
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(response.headers().firstValue("Content-Type")).hasValue("application/problem+json");
+        assertThat((String) json(response, "$.code")).isEqualTo("VALIDATION_FAILED");
+        Map<String, List<String>> errors = json(response, "$.errors");
+        assertThat(errors).containsKey("currency");
+    }
+
+    @Test
+    void desteklenmeyenParaBirimi400IcAyrintiSizmaz() throws Exception {
+        var response = post("/api/accounts", "{\"currency\":\"XAU\"}");
+
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat((String) json(response, "$.code")).isEqualTo("MALFORMED_REQUEST");
+        assertThat(response.body()).doesNotContain("jackson", "CurrencyCode", "com.securebank");
+    }
+
+    @Test
+    void olmayanHesap404MaskeliIban() throws Exception {
+        String iban = ibans.next();
+        var response = get("/api/accounts/" + iban);
+
+        assertThat(response.statusCode()).isEqualTo(404);
+        assertThat((String) json(response, "$.code")).isEqualTo("ACCOUNT_NOT_FOUND");
+        // detail maskeli. (instance = istek yolu, IBAN'ı istemci zaten gönderdi; ama URL'deki IBAN erişim
+        // log'larına düşer: Gün 13 sonrası IBAN yerine hesap id'si ile adresleme bir seçenek.)
+        assertThat((String) json(response, "$.detail")).doesNotContain(iban).contains("****");
+    }
+
+    @Test
+    void baskasininHesabi404IdorYok() throws Exception {
+        Account other = someoneElsesAccount(TRY, "100.00");
+
+        // 403 değil 404: hesabın var olduğu bilgisi de sızmasın
+        assertThat(get("/api/accounts/" + other.getIban()).statusCode()).isEqualTo(404);
+        assertThat(get("/api/accounts/" + other.getIban() + "/transactions").statusCode()).isEqualTo(404);
+        List<String> listed = json(get("/api/accounts"), "$[*].iban");
+        assertThat(listed).doesNotContain(other.getIban());
+    }
+
+    @Test
+    void ekstreTarihAraligiTersse400() throws Exception {
+        Account mine = myAccount(TRY, "10.00");
+
+        var response = get("/api/accounts/" + mine.getIban() + "/statement?from=2026-12-10&to=2026-12-01");
+
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat((String) json(response, "$.code")).isEqualTo("INVALID_DATE_RANGE");
+    }
+
+    @Test
+    void gecersizTarihBicimi400() throws Exception {
+        Account mine = myAccount(TRY, "10.00");
+
+        var response = get("/api/accounts/" + mine.getIban() + "/transactions?from=10.12.2026");
+
+        assertThat(response.statusCode()).isEqualTo(400);
+    }
+
+    @Test
+    void ozetParaBirimiBazinda() throws Exception {
+        myAccount(USD, "15.25");
+
+        var response = get("/api/accounts/summary");
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        List<String> currencies = json(response, "$[*].currency");
+        assertThat(currencies).contains("USD").isSorted();
+        assertThat(response.body()).contains("\"total\":{\"amount\":\"");
+    }
+
+    @Test
+    void swaggerVeOpenApiAcik() throws Exception {
+        var docs = get("/v3/api-docs");
+
+        assertThat(docs.statusCode()).isEqualTo(200);
+        assertThat(docs.body()).contains("/api/accounts", "/api/transfers", "SecureBank API");
+        assertThat(get("/swagger-ui/index.html").statusCode()).isEqualTo(200);
+    }
+}

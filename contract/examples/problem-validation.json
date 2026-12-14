@@ -1,0 +1,8 @@
+{
+  "title": "Doğrulama hatası",
+  "status": 400,
+  "detail": "İstekte geçersiz alanlar var.",
+  "instance": "/api/transfers",
+  "code": "VALIDATION_FAILED",
+  "errors": { "amount.amount": ["sıfırdan büyük olmalıdır"] }
+}

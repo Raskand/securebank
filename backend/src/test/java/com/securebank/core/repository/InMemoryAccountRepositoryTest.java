@@ -13,6 +13,9 @@ import com.securebank.core.model.User;
 import com.securebank.core.money.Money;
 import java.util.Currency;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -109,5 +112,51 @@ class InMemoryAccountRepositoryTest {
         assertSame(a, repo.findById(typed).orElseThrow());
         assertTrue(repo.deleteById(typed));
         assertFalse(repo.existsById(IBAN_A));
+    }
+
+    /**
+     * Gün 9 (Gün 8 denetimi): depo artık Spring singleton'ı, istekler paralel. Aynı IBAN'ı 50 thread aynı anda
+     * kaydetmeye çalışırsa kilitsiz "kontrol et, sonra yaz" iki kaydı da kabul edebilirdi. Tam olarak biri başarılı olmalı.
+     */
+    @Test
+    void ayniIbanEszamanliKayittaSadeceBiriBasarili() throws Exception {
+        int threads = 50;
+        var start = new CountDownLatch(1);
+        var successes = new AtomicInteger();
+        try (var pool = Executors.newFixedThreadPool(threads)) {
+            for (int i = 0; i < threads; i++) {
+                pool.submit(() -> {
+                    start.await();
+                    try {
+                        repo.save(Account.open(IBAN_A, aras, TRY));
+                        successes.incrementAndGet();
+                    } catch (DuplicateAccountException expected) {
+                        // beklenen: biri kazandı
+                    }
+                    return null;
+                });
+            }
+            start.countDown();
+        }
+        assertEquals(1, successes.get());
+        assertEquals(1, repo.findAll().size());
+    }
+
+    @Test
+    void eszamanliFarkliKayitlarKaybolmaz() throws Exception {
+        int threads = 100;
+        var start = new CountDownLatch(1);
+        try (var pool = Executors.newFixedThreadPool(16)) {
+            for (int i = 0; i < threads; i++) {
+                String iban = "TR%024d".formatted(i);
+                pool.submit(() -> {
+                    start.await();
+                    repo.save(Account.open(iban, aras, TRY));
+                    return null;
+                });
+            }
+            start.countDown();
+        }
+        assertEquals(threads, repo.findAll().size());
     }
 }

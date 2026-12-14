@@ -79,6 +79,13 @@
       <artifactId>spring-boot-starter-actuator</artifactId>
     </dependency>
 
+    <!-- Gün 9: OpenAPI 3.1 + Swagger UI (/swagger-ui.html, /v3/api-docs). 3.0.x hattı Spring Boot 4.0 içindir -->
+    <dependency>
+      <groupId>org.springdoc</groupId>
+      <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+      <version>3.0.3</version>
+    </dependency>
+
     <!-- Spring test: @SpringBootTest, AssertJ, JUnit 5, Mockito (sürümler parent'tan) -->
     <dependency>
       <groupId>org.springframework.boot</groupId>

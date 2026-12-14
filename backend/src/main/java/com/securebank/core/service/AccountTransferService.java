@@ -2,6 +2,7 @@ package com.securebank.core.service;
 
 import com.securebank.core.exception.AccountNotFoundException;
 import com.securebank.core.exception.InsufficientBalanceException;
+import com.securebank.core.exception.TransferRejectedException;
 import com.securebank.core.model.Account;
 import com.securebank.core.model.Transaction;
 import com.securebank.core.money.Money;
@@ -44,7 +45,8 @@ public class AccountTransferService {
     }
 
     /**
-     * @throws IllegalArgumentException tutar sıfır/negatif, aynı hesap ya da para birimi uyuşmazlığı
+     * @throws TransferRejectedException tutar sıfır, aynı hesap ya da para birimi uyuşmazlığı (Gün 9'a kadar
+     *         {@code IllegalArgumentException})
      * @throws AccountNotFoundException hesaplardan biri yok
      * @throws com.securebank.core.exception.AccountFrozenException hesaplardan biri bloke
      * @throws com.securebank.core.exception.AccountClosedException hesaplardan biri kapalı
@@ -54,7 +56,7 @@ public class AccountTransferService {
         // Ucuz kurallar önce: geçersiz istek için depoya hiç gidilmez (test: verifyNoInteractions)
         // (bu aşamada sadece SAME_ACCOUNT / INVALID_AMOUNT çıkabilir: ikisi de girdi hatası)
         validator.validateRequest(fromIban, toIban, amount).ifPresent(v -> {
-            throw new IllegalArgumentException(v.message());
+            throw new TransferRejectedException(v.reason(), v.message());
         });
         Account from = accounts.findById(fromIban).orElseThrow(() -> new AccountNotFoundException(fromIban));
         Account to = accounts.findById(toIban).orElseThrow(() -> new AccountNotFoundException(toIban));
@@ -81,7 +83,7 @@ public class AccountTransferService {
      */
     private static RuntimeException toException(TransferViolation v, Account from, Account to) {
         return switch (v.reason()) {
-            case SAME_ACCOUNT, INVALID_AMOUNT, CURRENCY_MISMATCH -> new IllegalArgumentException(v.message());
+            case SAME_ACCOUNT, INVALID_AMOUNT, CURRENCY_MISMATCH -> new TransferRejectedException(v.reason(), v.message());
             case INSUFFICIENT_BALANCE -> new InsufficientBalanceException(from.getIban());
             // Hangi hesabın neden kapalı olduğunu Account bilir: doğru tür (bloke/kapalı) ve maskeli IBAN.
             // Önce ALICI: refactor öncesi davranış (requireCanReceive(to) gönderenden önce çalışıyordu) korunur.

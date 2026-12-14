@@ -157,6 +157,34 @@ describe('Para transferi formu (Gün 5)', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
+  it('Gün 9: Spring doğrulama hatası (400 + errors["amount.amount"]) tutar alanının altında', async () => {
+    server.use(
+      http.post('*/api/transfers', () =>
+        HttpResponse.json(
+          {
+            title: 'Doğrulama hatası',
+            status: 400,
+            code: 'VALIDATION_FAILED',
+            detail: 'İstekte geçersiz alanlar var.',
+            errors: { 'amount.amount': ['en fazla 17 tam, 2 kuruş hanesi olmalı'] },
+          },
+          { status: 400, headers: { 'Content-Type': 'application/problem+json' } },
+        ),
+      ),
+    );
+    renderTransfer();
+    const user = await fillForm(IBANS.ELIF, '100');
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Onayla' }),
+    );
+
+    expect(await screen.findByText('en fazla 17 tam, 2 kuruş hanesi olmalı')).toBeInTheDocument();
+    expect(screen.getByLabelText('Tutar')).toHaveAccessibleDescription(
+      /en fazla 17 tam, 2 kuruş hanesi olmalı/,
+    );
+    await expectAlert('Formdaki işaretli alanları düzelt.');
+  });
+
   it('429 için anlaşılır mesaj gösterilir', async () => {
     server.use(
       http.post('*/api/transfers', () =>

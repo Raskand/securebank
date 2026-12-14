@@ -74,7 +74,26 @@ describe('OpenAccountDialog', () => {
     expect(within(dialog).getByRole('radiogroup')).toHaveAccessibleDescription(
       'Bu para biriminde yeni hesap açılamıyor.',
     );
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    // Alan hatası alanda; aynı mesaj genel uyarı olarak tekrar edilmez
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('400 forma eşlenemeyen alan hatası sessizce yutulmaz (Gün 8 denetimi)', async () => {
+    server.use(
+      http.post('*/api/accounts', () =>
+        problem(400, 'Doğrulama hatası', {
+          detail: 'İstekte geçersiz alanlar var.',
+          errors: { ownerId: ['Geçersiz'] },
+        }),
+      ),
+    );
+    const { user, dialog } = await openDialog();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Hesap aç' }));
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'İstekte geçersiz alanlar var.',
+    );
   });
 
   it('409 → modalın içinde ProblemDetail mesajı; modal açık kalır', async () => {

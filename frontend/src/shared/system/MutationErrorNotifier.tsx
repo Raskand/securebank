@@ -10,7 +10,7 @@ import { toastFor } from '../lib/apiErrors';
  * - Sorgular (GET) burada değil: sayfa kendi ErrorState'ini gösteriyor; ayrıca bildirim tekrar olurdu.
  * - Hatayı kendisi ele alan mutasyon `meta: { errorHandling: 'local' }` ile çıkar (ör. transfer: sonucu kendi
  *   ekranında, belirsiz sonuç akışıyla gösteriyor).
- * - 400 alan hataları gösterilmez: form onları alanların altına yazar (applyFieldErrors).
+ * - Alan hatalarını formuna yazan bileşenler de 'local' kullanır (applyFieldErrors); eşleyemediğini kendisi gösterir.
  */
 export function MutationErrorNotifier() {
   const queryClient = useQueryClient();

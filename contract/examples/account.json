@@ -1,0 +1,8 @@
+{
+  "id": "2f1c6c1e-3a52-4c8e-9a51-1f8d4a7c9b01",
+  "iban": "TR330006100519786457841326",
+  "ownerName": "aras",
+  "currency": "TRY",
+  "balance": { "amount": "125430.75", "currency": "TRY" },
+  "status": "ACTIVE"
+}
