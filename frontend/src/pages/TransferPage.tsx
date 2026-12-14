@@ -13,12 +13,14 @@ import { useNavigate, useSearchParams } from 'react-router';
 import type { Account } from '../domain/account';
 import type { CreateTransferRequest } from '../domain/transfer';
 import { formatMoney } from '../domain/money';
-import { accountKeys, useAccounts } from '../features/accounts/queries';
+import { accountKeys, useAccountLimits, useAccounts } from '../features/accounts/queries';
+import { DailyLimitBar } from '../features/transfer/DailyLimitBar';
 import { transferErrorMessage, UNCERTAIN_MESSAGE } from '../features/transfer/errorMessage';
 import { FAILURE } from '../features/transfer/failureMessages';
 import { TransferConfirmDialog } from '../features/transfer/TransferConfirmDialog';
 import {
   buildTransferFormSchema,
+  exceedsRemaining,
   toTransferRequest,
   type TransferFormValues,
 } from '../features/transfer/transferFormSchema';
@@ -92,10 +94,18 @@ function TransferForm({ accounts }: { accounts: readonly Account[] }) {
   // useWatch: abonelik tabanlı; form.watch() React Compiler ile memoize edilemez (lint uyarısı)
   const fromIban = useWatch({ control: form.control, name: 'fromIban' });
   const from = accounts.find((a) => a.iban === fromIban);
+  const limits = useAccountLimits(from?.iban);
 
   const onValid = async (values: TransferFormValues) => {
     setBanner(null);
     const request = toTransferRequest(values, accounts);
+    // Gün 12: günlük limit (limit verisi bu hesabınsa)
+    if (limits.data && from && exceedsRemaining(request.amount, limits.data.remainingToday)) {
+      form.setError('amount', {
+        message: `Günlük limitini aşıyor. Bugün kalan: ${formatMoney(limits.data.remainingToday)}`,
+      });
+      return;
+    }
     const salt = idempotency.uncertainSalt;
     try {
       // Özet sadece belirsiz bir önceki istek varsa gerekli (karşılaştırma için, aynı tuzla)
@@ -309,6 +319,7 @@ function TransferForm({ accounts }: { accounts: readonly Account[] }) {
             />
           )}
         />
+        {limits.data && <DailyLimitBar limits={limits.data} />}
 
         <Controller
           control={form.control}

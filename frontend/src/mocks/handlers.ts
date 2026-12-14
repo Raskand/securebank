@@ -12,6 +12,7 @@ import { buildStatement } from './statement';
 import { fromCents, toCents } from './decimal';
 import { generateTrIban } from './iban';
 import { pageTransactions } from './transactionPage';
+import { computeLimits, computeMonthlySummary, istanbulToday } from './limits';
 
 /**
  * Sahte backend (MSW). Gerçek Spring Boot API'sinin sözleşmesini taklit eder: aynı yollar, aynı JSON,
@@ -189,6 +190,15 @@ const createTransfer: HttpResponseResolver = async ({ request }) => {
     return fail(423, 'Hesap işleme kapalı', 'ACCOUNT_NOT_ACTIVE', 'fromIban');
   if (toCents(from.balance.amount) < toCents(amount))
     return fail(409, 'Yetersiz bakiye', 'INSUFFICIENT_BALANCE', 'amount');
+  // Gün 12: günlük limit (backend: fn_daily_transfer_total, satır kilidi altında)
+  const limits = computeLimits(from, db.transactions);
+  if (toCents(amount) > toCents(limits.remainingToday.amount))
+    return fail(
+      422,
+      `Günlük transfer limiti aşılıyor: bugün kalan ${limits.remainingToday.amount} ${from.currency}`,
+      'DAILY_LIMIT_EXCEEDED',
+      'amount',
+    );
 
   const needsOtp = toCents(amount) >= toCents(OTP_THRESHOLD);
   const transfer = TransferSchema.parse({
@@ -257,6 +267,23 @@ const openAccount: HttpResponseResolver = async ({ request }) => {
   });
 };
 
+/** Gün 12: limit durumu ve aylık özet (backend: DB fonksiyonu ve procedure). */
+const getLimits: HttpResponseResolver = ({ params }) => {
+  const account = findAccount(params.iban);
+  return account
+    ? HttpResponse.json(computeLimits(account, db.transactions))
+    : notFound(params.iban);
+};
+
+const getMonthlySummary: HttpResponseResolver = ({ params, request }) => {
+  const account = findAccount(params.iban);
+  if (!account) return notFound(params.iban);
+  const month = new URL(request.url).searchParams.get('month') ?? istanbulToday().slice(0, 7);
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))
+    return problem(400, 'Geçersiz ay', { code: 'HTTP_400' });
+  return HttpResponse.json(computeMonthlySummary(account, db.transactions, month));
+};
+
 const getTransfer: HttpResponseResolver = ({ params }) => {
   const transfer = db.transfers.get(String(params.id));
   return transfer
@@ -280,6 +307,8 @@ export const handlers = [
   http.get(`${API}/accounts/:iban`, requireAuth(getAccount)),
   http.get(`${API}/accounts/:iban/transactions`, requireAuth(listTransactions)),
   http.get(`${API}/accounts/:iban/statement`, requireAuth(getStatement)),
+  http.get(`${API}/accounts/:iban/limits`, requireAuth(getLimits)),
+  http.get(`${API}/accounts/:iban/monthly-summary`, requireAuth(getMonthlySummary)),
   http.post(`${API}/transfers`, requireAuth(createTransfer)),
   http.get(`${API}/transfers/:id`, requireAuth(getTransfer)),
 

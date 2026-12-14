@@ -292,4 +292,46 @@ class TransferApiTest extends ApiTestSupport {
         assertThat(balanceOf(a)).isEqualTo("950.00"); // 1000 − 10×10 + 10×5
         assertThat(balanceOf(b)).isEqualTo("1050.00");
     }
+
+    /** Gün 12: günlük limit (TRY 50.000, application.yml). */
+    @Test
+    void gunlukLimitAsilinca422VeKalanLimitYanitta() throws Exception {
+        Account from = myAccount(TRY, "100000.00");
+        Account to = someoneElsesAccount(TRY, "0.00");
+        assertThat(transfer(key(), from.getIban(), to.getIban(), "45000.00", "TRY").statusCode()).isEqualTo(201);
+
+        var over = transfer(key(), from.getIban(), to.getIban(), "5000.01", "TRY");
+
+        assertThat(over.statusCode()).isEqualTo(422);
+        assertThat((String) json(over, "$.code")).isEqualTo("DAILY_LIMIT_EXCEEDED");
+        assertThat((String) json(over, "$.remainingToday.amount")).isEqualTo("5000.00");
+        assertThat(balanceOf(from)).isEqualTo("55000.00");
+        // Tam kalan kadar olur
+        assertThat(transfer(key(), from.getIban(), to.getIban(), "5000.00", "TRY").statusCode()).isEqualTo(201);
+
+        var limits = get("/api/accounts/" + from.getIban() + "/limits");
+        assertThat((String) json(limits, "$.dailyLimit.amount")).isEqualTo("50000.00");
+        assertThat((String) json(limits, "$.usedToday.amount")).isEqualTo("50000.00");
+        assertThat((String) json(limits, "$.remainingToday.amount")).isEqualTo("0.00");
+    }
+
+    /**
+     * Gün 12: limit kontrolü satır kilidi ALTINDA. Kalan 50.000; aynı anda iki 30.000: kilitsiz olsaydı ikisi de
+     * "bugün 0 gönderilmiş" görüp geçerdi (toplam 60.000). Biri 201, diğeri 422.
+     */
+    @Test
+    void eszamanliTransferlerBirlikteLimitiAsamaz() throws Exception {
+        Account from = myAccount(TRY, "100000.00");
+        Account to = someoneElsesAccount(TRY, "0.00");
+        Callable<HttpResponse<String>> thirtyK = () -> transfer(key(), from.getIban(), to.getIban(), "30000.00", "TRY");
+
+        List<Integer> statuses;
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var results = pool.invokeAll(List.of(thirtyK, thirtyK));
+            statuses = List.of(results.get(0).get().statusCode(), results.get(1).get().statusCode());
+        }
+
+        assertThat(statuses).containsExactlyInAnyOrder(201, 422);
+        assertThat(balanceOf(from)).isEqualTo("70000.00");
+    }
 }

@@ -92,6 +92,8 @@ public class AccountTransferService {
             case INSUFFICIENT_BALANCE -> new InsufficientBalanceException(from.getIban());
             // Hangi hesabın neden kapalı olduğunu Account bilir: doğru tür (bloke/kapalı) ve maskeli IBAN.
             // Önce ALICI: refactor öncesi davranış (requireCanReceive(to) gönderenden önce çalışıyordu) korunur.
+            // Doğrulayıcı bu nedeni üretmez: günlük limit uygulama katmanında, DB fonksiyonu ile (DailyLimitPolicy)
+            case DAILY_LIMIT_EXCEEDED -> new IllegalStateException("Validator DAILY_LIMIT_EXCEEDED üretmez");
             case ACCOUNT_NOT_ACTIVE -> to.inactivity()
                     .or(from::inactivity)
                     .orElseThrow(() -> new IllegalStateException("ACCOUNT_NOT_ACTIVE ama iki hesap da aktif"));

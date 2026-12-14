@@ -1,0 +1,9 @@
+{
+  "title": "İşlenemeyen istek",
+  "status": 422,
+  "detail": "Günlük transfer limiti aşılıyor (TR33****1326): bugün kalan 5000.00 TRY, günlük limit 50000.00 TRY",
+  "instance": "/api/transfers",
+  "code": "DAILY_LIMIT_EXCEEDED",
+  "dailyLimit": { "amount": "50000.00", "currency": "TRY" },
+  "remainingToday": { "amount": "5000.00", "currency": "TRY" }
+}

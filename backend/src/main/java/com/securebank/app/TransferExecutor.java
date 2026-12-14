@@ -12,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <ol>
  *   <li>İki hesap satırı hesap kimliği sırasıyla {@code SELECT ... FOR UPDATE} ile kilitlenir (deadlock'suz).</li>
+ *   <li>Günlük limit (Gün 12, DB fonksiyonu) kilit altında kontrol edilir.</li>
  *   <li>Alan servisi kuralları kontrol eder, bakiyeleri değiştirir, işlem kaydını ve audit'i yazar.</li>
  *   <li>Idempotency anahtarı işlem kaydına yazılır.</li>
  *   <li>Commit: satır kilitleri burada bırakılır. Herhangi bir adımda RuntimeException → rollback, hiçbir şey yazılmaz.</li>
@@ -34,16 +35,24 @@ public class TransferExecutor {
     private final AccountTransferService transfers;
     private final AccountRepository accounts;
     private final IdempotencyRecords records;
+    private final DailyLimitPolicy dailyLimit;
 
-    public TransferExecutor(AccountTransferService transfers, AccountRepository accounts, IdempotencyRecords records) {
+    public TransferExecutor(AccountTransferService transfers, AccountRepository accounts, IdempotencyRecords records,
+            DailyLimitPolicy dailyLimit) {
         this.transfers = transfers;
         this.accounts = accounts;
         this.records = records;
+        this.dailyLimit = dailyLimit;
     }
 
     @Transactional
     public Transaction transfer(TransferCommand command, String idempotencyKey, String requestHash) {
         accounts.lockForUpdate(List.of(command.fromIban(), command.toIban()));
+        // Gün 12: günlük limit KİLİT ALTINDA (aynı hesaptan eşzamanlı iki transfer birlikte limiti aşamasın).
+        // Para birimi uyuşmuyorsa ya da hesap yoksa alan servisi zaten reddeder; limit onlardan önce konuşmasın.
+        accounts.findById(command.fromIban())
+                .filter(from -> from.getCurrency().equals(command.amount().currency()))
+                .ifPresent(from -> dailyLimit.check(from, command.amount()));
         Transaction done = transfers.transfer(command.fromIban(), command.toIban(), command.amount(),
                 command.description());
         records.attach(done.id(), idempotencyKey, requestHash);

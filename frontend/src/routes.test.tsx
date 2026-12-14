@@ -1,9 +1,9 @@
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import type { AccountService } from './services/accounts/AccountService';
 import { ApiError } from './services/http/errors';
 import { Tokens } from './services/tokens';
+import { override } from './test/override';
 import { createTestContainer, renderRoute } from './test/renderRoute';
 
 /**
@@ -85,16 +85,13 @@ describe('route iskeleti', () => {
   });
 
   it('servis hata verirse kullanıcıya ProblemDetail mesajı gösterilir', async () => {
-    const failing: AccountService = {
+    const base = createTestContainer();
+    const failing = override(base.resolve(Tokens.accounts), {
       list: () =>
         Promise.reject(new ApiError(503, { title: 'Hesap servisi geçici olarak kapalı' })),
-      getByIban: () => Promise.reject(new Error('kullanılmıyor')),
-      listTransactions: () => Promise.reject(new Error('kullanılmıyor')),
       summary: () => Promise.resolve([]),
-      getStatement: () => Promise.reject(new Error('kullanılmıyor')),
-      open: () => Promise.reject(new Error('kullanılmıyor')),
-    };
-    const container = createTestContainer().createScope().registerValue(Tokens.accounts, failing);
+    });
+    const container = base.createScope().registerValue(Tokens.accounts, failing);
 
     renderRoute('/accounts', { container });
 
@@ -178,18 +175,12 @@ describe('route iskeleti', () => {
     const real = base.resolve(Tokens.accounts);
     let fail = true;
     // Gerçek (in-memory) servis; sadece summary ilk çağrıda 400 döner (4xx: otomatik retry yok, test hızlı)
-    // Not: `...real` KULLANILMAZ: sınıf örneğinde metotlar prototype'tadır, spread onları kopyalamaz.
-    const flaky: AccountService = {
-      list: (signal) => real.list(signal),
-      getByIban: (iban, signal) => real.getByIban(iban, signal),
-      listTransactions: (iban, signal) => real.listTransactions(iban, signal),
-      getStatement: (iban, range, signal) => real.getStatement(iban, range, signal),
-      open: (request) => real.open(request),
+    const flaky = override(real, {
       summary: (signal) =>
         fail
           ? Promise.reject(new ApiError(400, { title: 'Özet servisi geçici olarak kapalı' }))
           : real.summary(signal),
-    };
+    });
     renderRoute('/accounts', {
       container: base.createScope().registerValue(Tokens.accounts, flaky),
     });

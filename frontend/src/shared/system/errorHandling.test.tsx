@@ -5,8 +5,8 @@ import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppProviders } from '../../AppProviders';
 import { ApiError, NetworkError } from '../../services/http/errors';
-import type { AccountService } from '../../services/accounts/AccountService';
 import { Tokens } from '../../services/tokens';
+import { override } from '../../test/override';
 import { createTestContainer, renderRoute } from '../../test/renderRoute';
 import { createQueryClient } from '../lib/queryClient';
 import { RouteErrorPage } from './RouteErrorPage';
@@ -68,17 +68,13 @@ describe('hata ekranları (Gün 10)', () => {
     [new ApiError(403, { title: 'Yetkisiz' }), 'Bu sayfaya erişim yetkin yok'],
     [new ApiError(503, { title: 'Bakımda' }), 'Servis şu an kullanılamıyor'],
   ])('hesap detayı %s → durum sayfası', async (error, heading) => {
-    const failing: Pick<AccountService, 'getByIban'> = { getByIban: () => Promise.reject(error) };
     const base = createTestContainer();
-    const real = base.resolve(Tokens.accounts);
-    const container = base.createScope().registerValue(Tokens.accounts, {
-      list: (s) => real.list(s),
-      summary: (s) => real.summary(s),
-      listTransactions: (i, q, s) => real.listTransactions(i, q, s),
-      getStatement: (i, r, s) => real.getStatement(i, r, s),
-      open: (r) => real.open(r),
-      getByIban: failing.getByIban,
-    } satisfies AccountService);
+    const container = base
+      .createScope()
+      .registerValue(
+        Tokens.accounts,
+        override(base.resolve(Tokens.accounts), { getByIban: () => Promise.reject(error) }),
+      );
 
     renderRoute('/accounts/TR330006100519786457841326', { container });
 
@@ -91,15 +87,13 @@ describe('servis kullanılamıyor → Tekrar dene (Gün 11, Gün 10 denetimi)', 
     let failing = true;
     const base = createTestContainer();
     const real = base.resolve(Tokens.accounts);
-    const container = base.createScope().registerValue(Tokens.accounts, {
-      list: (s) => real.list(s),
-      summary: (s) => real.summary(s),
-      listTransactions: (i, q, s) => real.listTransactions(i, q, s),
-      getStatement: (i, r, s) => real.getStatement(i, r, s),
-      open: (r) => real.open(r),
-      getByIban: (i, s) =>
-        failing ? Promise.reject(new NetworkError(new Error('ağ yok'))) : real.getByIban(i, s),
-    } satisfies AccountService);
+    const container = base.createScope().registerValue(
+      Tokens.accounts,
+      override(real, {
+        getByIban: (i, s) =>
+          failing ? Promise.reject(new NetworkError(new Error('ağ yok'))) : real.getByIban(i, s),
+      }),
+    );
     const user = userEvent.setup();
     const { router } = renderRoute('/accounts/TR330006100519786457841326', { container });
 

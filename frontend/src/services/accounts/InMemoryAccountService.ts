@@ -4,7 +4,10 @@ import {
   type Account,
   type AccountSummary,
   type OpenAccountRequest,
+  type AccountLimits,
+  type MonthlySummary,
 } from '../../domain/account';
+import { computeLimits, computeMonthlySummary } from '../../mocks/limits';
 import { generateTrIban } from '../../mocks/iban';
 import { summarize } from '../../mocks/summary';
 import { buildStatement } from '../../mocks/statement';
@@ -83,5 +86,17 @@ export class InMemoryAccountService implements AccountService {
     });
     this.#accounts = [...this.#accounts, account];
     return account;
+  }
+
+  async getLimits(iban: Iban, signal?: AbortSignal): Promise<AccountLimits> {
+    return computeLimits(await this.getByIban(iban, signal), SEED_TX);
+  }
+
+  async getMonthlySummary(
+    iban: Iban,
+    month: string,
+    signal?: AbortSignal,
+  ): Promise<MonthlySummary> {
+    return computeMonthlySummary(await this.getByIban(iban, signal), SEED_TX, month);
   }
 }

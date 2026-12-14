@@ -7,7 +7,9 @@ import com.securebank.app.TransferNotFoundException;
 import com.securebank.core.exception.AccountClosedException;
 import com.securebank.core.exception.AccountFrozenException;
 import com.securebank.core.exception.AccountNotFoundException;
+import com.securebank.api.common.MoneyResponse;
 import com.securebank.core.exception.BankingException;
+import com.securebank.core.exception.DailyLimitExceededException;
 import com.securebank.core.exception.DuplicateAccountException;
 import com.securebank.core.exception.InsufficientBalanceException;
 import com.securebank.core.exception.TransferRejectedException;
@@ -98,6 +100,11 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         problem.setProperty("code", codeOf(e));
         if (!codeOf(e).equals(e.code())) {
             problem.setProperty("reason", e.code()); // ör. ACCOUNT_NOT_ACTIVE'in alt nedeni: ACCOUNT_FROZEN
+        }
+        if (e instanceof DailyLimitExceededException limit) {
+            // Gün 12: önyüz kalan limiti gösterebilsin (tutar string, Gün 9 sözleşmesi)
+            problem.setProperty("dailyLimit", MoneyResponse.from(limit.limit()));
+            problem.setProperty("remainingToday", MoneyResponse.from(limit.remaining()));
         }
         log.info("İş kuralı reddi: {} {}", status.value(), e.code());
         return ResponseEntity.status(status).body(problem);

@@ -10,6 +10,7 @@ import com.securebank.core.statement.StatementService;
 import com.securebank.config.CoreConfig;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.Comparator;
 import java.util.Currency;
 import java.util.List;
@@ -44,9 +45,12 @@ public class AccountApplicationService {
     private final StatementService statements;
     private final IbanGenerator ibanGenerator;
     private final CurrentUserProvider currentUser;
+    private final DailyLimitPolicy dailyLimitPolicy;
 
     public AccountApplicationService(AccountRepository accounts, TransactionQueries transactionQueries,
-            StatementService statements, IbanGenerator ibanGenerator, CurrentUserProvider currentUser) {
+            StatementService statements, IbanGenerator ibanGenerator, CurrentUserProvider currentUser,
+            DailyLimitPolicy dailyLimitPolicy) {
+        this.dailyLimitPolicy = dailyLimitPolicy;
         this.accounts = accounts;
         this.transactionQueries = transactionQueries;
         this.statements = statements;
@@ -95,6 +99,24 @@ public class AccountApplicationService {
         Instant end = to != null ? to.plusDays(1).atStartOfDay(CoreConfig.BANK_ZONE).toInstant() : FAR_FUTURE;
         return transactionQueries.pageByIban(account.getIban(), start, end, pageable);
     }
+
+    /** Gün 12: hesabın bugünkü limit durumu. */
+    public DailyLimitPolicy.DailyLimit dailyLimit(String iban) {
+        return dailyLimitPolicy.limitFor(ownedAccount(iban));
+    }
+
+    /** Gün 12: aylık özet (DB procedure'ü). Tutarlar hesabın para biriminde. */
+    public MonthlySummary monthlySummary(String iban, YearMonth month) {
+        Account account = ownedAccount(iban);
+        TransactionQueries.MonthlySummary raw = transactionQueries.monthlySummary(account.getIban(), month);
+        Currency currency = account.getCurrency();
+        return new MonthlySummary(account.getIban(), month,
+                Money.of(raw.totalIncoming().setScale(2).toPlainString(), currency),
+                Money.of(raw.totalOutgoing().setScale(2).toPlainString(), currency), raw.transactionCount());
+    }
+
+    public record MonthlySummary(String iban, YearMonth month, Money totalIncoming, Money totalOutgoing,
+            int transactionCount) {}
 
     public Statement statement(String iban, LocalDate from, LocalDate to) {
         requireValidRange(from, to);

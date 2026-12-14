@@ -1,7 +1,9 @@
 package com.securebank.persistence;
 
 import jakarta.persistence.LockModeType;
+import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -84,6 +86,13 @@ interface TransactionJpaRepository extends JpaRepository<TransactionEntity, UUID
             @Param("to") Instant to, Pageable pageable);
 
     Optional<TransactionEntity> findByIdempotencyKey(String idempotencyKey);
+
+    /**
+     * Gün 12: veritabanı fonksiyonu native query ile. JPQL kullanıcı tanımlı fonksiyonu tanımaz (HQL'in
+     * {@code function('…')}'u da olurdu); native SQL'de doğrudan çağrılır. Dönüş NUMERIC → BigDecimal.
+     */
+    @Query(value = "select fn_daily_transfer_total(:accountId, :day)", nativeQuery = true)
+    BigDecimal dailyTransferTotal(@Param("accountId") UUID accountId, @Param("day") LocalDate day);
 }
 
 interface AuditLogJpaRepository extends JpaRepository<AuditLogEntity, Long> {}

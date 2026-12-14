@@ -5,6 +5,10 @@ import {
   type Account,
   type AccountSummary,
   type OpenAccountRequest,
+  AccountLimitsSchema,
+  type AccountLimits,
+  MonthlySummarySchema,
+  type MonthlySummary,
 } from '../../domain/account';
 import type { Iban } from '../../domain/iban';
 import { StatementSchema, type DateRange, type Statement } from '../../domain/statement';
@@ -32,6 +36,10 @@ export interface AccountService {
   getStatement(iban: Iban, range: DateRange, signal?: AbortSignal): Promise<Statement>;
   /** Gün 8: yeni hesap (201). */
   open(request: OpenAccountRequest): Promise<Account>;
+  /** Gün 12: günlük limit durumu. */
+  getLimits(iban: Iban, signal?: AbortSignal): Promise<AccountLimits>;
+  /** Gün 12: aylık özet; month YYYY-MM. */
+  getMonthlySummary(iban: Iban, month: string, signal?: AbortSignal): Promise<MonthlySummary>;
 }
 
 export class HttpAccountService implements AccountService {
@@ -93,6 +101,21 @@ export class HttpAccountService implements AccountService {
     return this.#http.request('POST', Endpoints.accounts.open, {
       body: request,
       schema: AccountSchema,
+    });
+  }
+
+  getLimits(iban: Iban, signal?: AbortSignal): Promise<AccountLimits> {
+    return this.#http.request('GET', Endpoints.accounts.limits(iban), {
+      schema: AccountLimitsSchema,
+      signal,
+    });
+  }
+
+  getMonthlySummary(iban: Iban, month: string, signal?: AbortSignal): Promise<MonthlySummary> {
+    return this.#http.request('GET', Endpoints.accounts.monthlySummary(iban), {
+      schema: MonthlySummarySchema,
+      query: { month },
+      signal,
     });
   }
 }

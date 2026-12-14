@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Account } from '../../domain/account';
+import type { Money } from '../../domain/money';
 import { parseUserAmount, toMinorUnits } from '../../domain/decimal';
 import { CreateTransferRequestSchema, type CreateTransferRequest } from '../../domain/transfer';
 
@@ -89,4 +90,15 @@ export function toTransferRequest(
     amount: { amount, currency: from.currency },
     ...(description ? { description } : {}),
   });
+}
+
+/**
+ * Gün 12: tutar bugün kalan günlük limiti aşıyor mu? Kuruş (BigInt) karşılaştırması; number'a çevrilmez.
+ * Şemanın dışında: limit sorgusu seçili hesaba bağlı ve form kurulduktan sonra geliyor. Asıl kontrol backend'de
+ * (satır kilidi altında); bu sadece gereksiz bir istek ve "onayladım ama reddedildi" deneyimini önler.
+ */
+export function exceedsRemaining(amount: Money, remaining: Money): boolean {
+  const a = toMinorUnits(amount.amount);
+  const r = toMinorUnits(remaining.amount);
+  return a !== null && r !== null && a > r;
 }

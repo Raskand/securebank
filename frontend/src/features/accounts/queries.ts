@@ -26,6 +26,9 @@ export const accountKeys = {
   /** Gün 11: sayfa/sıralama da anahtarda; transfer sonrası `accountKeys.all` ile hepsi tazelenir. */
   transactions: (iban: Iban, query: TransactionPageQuery) =>
     [...accountKeys.all, 'transactions', iban, query] as const,
+  limits: (iban: Iban) => [...accountKeys.all, 'limits', iban] as const,
+  monthlySummary: (iban: Iban, month: string) =>
+    [...accountKeys.all, 'monthly-summary', iban, month] as const,
 };
 
 /** Bakiye içeren sorgular: her zaman bayat (staleTime 0) → mount'ta yeniden doğrulanır. */
@@ -87,6 +90,27 @@ export function useTransactionsPage(
     queryKey: accountKeys.transactions(iban ?? ('' as Iban), query),
     queryFn:
       iban && enabled ? ({ signal }) => accounts.listTransactions(iban, query, signal) : skipToken,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Gün 12: günlük limit. Transfer sonrası `accountKeys.all` ile tazelenir; bakiye gibi her zaman taze. */
+export function useAccountLimits(iban: Iban | undefined) {
+  const accounts = useService(Tokens.accounts);
+  return useQuery({
+    queryKey: accountKeys.limits(iban ?? ('' as Iban)),
+    queryFn: iban ? ({ signal }) => accounts.getLimits(iban, signal) : skipToken,
+    staleTime: BALANCE_STALE_TIME,
+  });
+}
+
+/** Gün 12: aylık özet (procedure). */
+export function useMonthlySummary(iban: Iban | undefined, month: string, enabled: boolean) {
+  const accounts = useService(Tokens.accounts);
+  return useQuery({
+    queryKey: accountKeys.monthlySummary(iban ?? ('' as Iban), month),
+    queryFn:
+      iban && enabled ? ({ signal }) => accounts.getMonthlySummary(iban, month, signal) : skipToken,
     placeholderData: keepPreviousData,
   });
 }
