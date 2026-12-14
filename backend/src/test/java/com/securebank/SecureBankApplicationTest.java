@@ -1,0 +1,68 @@
+package com.securebank;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.securebank.core.service.AccountTransferService;
+import com.securebank.core.statement.StatementService;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ApplicationContext;
+
+/**
+ * Gün 8: uygulama gerçek PostgreSQL ve Redis ile ayağa kalkıyor mu?
+ *
+ * <p>CI'da PostgreSQL ve Redis GitHub Actions "service container" olarak çalışır (ci.yml); yerelde
+ * {@code docker compose up -d}. RANDOM_PORT: gerçek Tomcat rastgele boş bir portta açılır, istek gerçek HTTP ile gider.
+ *
+ * <p>Port, {@code local.server.port} özelliğinden okunuyor: Boot sürümleri arasında paketi değişen test
+ * yardımcılarına ({@code TestRestTemplate}, {@code @LocalServerPort}) bağımlılık yok, JDK'nın {@link HttpClient}'ı yeter.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class SecureBankApplicationTest {
+
+    @Value("${local.server.port}")
+    int port;
+
+    @Autowired
+    ApplicationContext context;
+
+    private HttpResponse<String> get(String path) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).GET().build();
+        try (var client = HttpClient.newHttpClient()) {
+            return client.send(request, HttpResponse.BodyHandlers.ofString());
+        }
+    }
+
+    @Test
+    void healthUp() throws Exception {
+        var response = get("/actuator/health");
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.body()).contains("\"status\":\"UP\"");
+    }
+
+    @Test
+    void healthDetaylariDisariyaKapali() throws Exception {
+        // show-details: never → DB/Redis bileşenleri (sürüm, host) yanıtta görünmez
+        assertThat(get("/actuator/health").body()).doesNotContain("components");
+    }
+
+    @Test
+    void hassasActuatorUcNoktalariAcikDegil() throws Exception {
+        // Sadece health ve info dışarıda; env (ortam değişkenleri, şifreler) açık olmamalı
+        assertThat(get("/actuator/env").statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    void cekirdekServislerBeanOlarakBagli() {
+        // 1. haftanın framework'süz sınıfları CoreConfig ile container'da
+        assertThat(context.getBean(AccountTransferService.class)).isNotNull();
+        assertThat(context.getBean(StatementService.class)).isNotNull();
+    }
+}

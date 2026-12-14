@@ -1,11 +1,17 @@
+import Button from '@mui/material/Button';
 import Skeleton from '@mui/material/Skeleton';
+import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import type { Account } from '../domain/account';
 import { AccountSwitcher } from '../features/accounts/AccountSwitcher';
 import { BalanceSummary } from '../features/accounts/BalanceSummary';
+import { OpenAccountDialog } from '../features/accounts/OpenAccountDialog';
 import { useAccountSummary, useAccounts } from '../features/accounts/queries';
 import { userMessage } from '../services/http/errors';
-import { WalletMinimal } from 'lucide-react';
+import { Plus, WalletMinimal } from 'lucide-react';
+import { maskIban } from '../shared/lib/format';
+import { useService } from '../services/container/useService';
+import { Tokens } from '../services/tokens';
 import { EmptyState } from '../shared/ui/EmptyState';
 import { ErrorState } from '../shared/ui/ErrorState';
 import { PageHeader } from '../shared/ui/PageHeader';
@@ -27,13 +33,43 @@ export function AccountsPage() {
   const summary = useAccountSummary();
   // Seçim URL'de (?hesap=<id>): sayfa yenilense de seçili hesap korunur. IBAN değil id taşınır.
   const [params, setParams] = useSearchParams();
+  const [openingAccount, setOpeningAccount] = useState(false);
+  const events = useService(Tokens.events);
   const selected = accounts.isSuccess
     ? pickSelected(accounts.data, params.get('hesap'))
     : undefined;
 
   return (
     <section className="space-y-6">
-      <PageHeader title="Hesaplarım" description="Hesabını seç; bakiyeni gör, para gönder." />
+      <PageHeader
+        title="Hesaplarım"
+        description="Hesabını seç; bakiyeni gör, para gönder."
+        actions={
+          <Button
+            variant="outlined"
+            startIcon={<Plus size={18} aria-hidden />}
+            onClick={() => {
+              setOpeningAccount(true);
+            }}
+          >
+            Hesap aç
+          </Button>
+        }
+      />
+      <OpenAccountDialog
+        open={openingAccount}
+        onClose={() => {
+          setOpeningAccount(false);
+        }}
+        onOpened={(account) => {
+          setOpeningAccount(false);
+          setParams({ hesap: account.id }, { replace: true });
+          events.emit('notify', {
+            severity: 'success',
+            message: `${account.currency} hesabın açıldı: ${maskIban(account.iban)}`,
+          });
+        }}
+      />
 
       <section aria-labelledby="toplam-varliklar" className="space-y-3">
         <h2

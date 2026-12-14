@@ -1,4 +1,11 @@
-import { keepPreviousData, skipToken, useQuery } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  skipToken,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
+import type { OpenAccountRequest } from '../../domain/account';
 import type { DateRange } from '../../domain/statement';
 import type { Iban } from '../../domain/iban';
 import { useService } from '../../services/container/useService';
@@ -51,5 +58,22 @@ export function useStatement(iban: Iban | undefined, range: DateRange, enabled: 
       iban && enabled ? ({ signal }) => accounts.getStatement(iban, range, signal) : skipToken,
     // Tarih değişince eski veri yeni gelene kadar kalsın (tablo "zıplamasın")
     placeholderData: keepPreviousData,
+  });
+}
+
+/**
+ * Gün 8: hesap aç. Başarıda TÜM hesap sorguları (liste, toplamlar) geçersiz kılınır: yeni hesap listede, TRY
+ * toplamında hesap sayısı değişti. Elle setQueryData ile listeye eklemek yerine yeniden çekmek: toplamları ve
+ * sıralamayı backend hesaplıyor, önyüzde tekrar hesaplamak iki gerçeklik kaynağı demek.
+ */
+export function useOpenAccount() {
+  const accounts = useService(Tokens.accounts);
+  const queryClient = useQueryClient();
+  return useMutation({
+    // Hata modalın İÇİNDE gösteriliyor: açık bir MUI Dialog arka planı aria-hidden yapar, dışarıdaki Snackbar'ı
+    // ekran okuyucu duyurmaz ve modal onu görsel olarak da örter.
+    meta: { errorHandling: 'local' },
+    mutationFn: (request: OpenAccountRequest) => accounts.open(request),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: accountKeys.all }),
   });
 }

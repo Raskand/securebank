@@ -28,6 +28,31 @@ jobs:
 
   build:
     runs-on: ubuntu-latest
+    # Gün 8: Spring Boot testleri gerçek PostgreSQL ve Redis'e bağlanır (docker-compose.yml ile aynı sürümler).
+    # H2 gibi bellek içi bir veritabanı yerine gerçek PostgreSQL: Gün 12'deki PL/pgSQL function/procedure'ler H2'de çalışmaz.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: securebank
+          POSTGRES_USER: securebank
+          POSTGRES_PASSWORD: ci_only_password
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U securebank -d securebank"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      DB_URL: jdbc:postgresql://localhost:5432/securebank
+      DB_USERNAME: securebank
+      DB_PASSWORD: ci_only_password
+      REDIS_HOST: localhost
+      REDIS_PORT: '6379'
     steps:
       - uses: actions/checkout@v6
 

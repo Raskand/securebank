@@ -1,5 +1,5 @@
 import { http, HttpResponse, type HttpResponseResolver } from 'msw';
-import { AccountSchema, type Account } from '../domain/account';
+import { AccountSchema, OpenAccountRequestSchema, type Account } from '../domain/account';
 import { IbanSchema } from '../domain/iban';
 import { TransactionSchema } from '../domain/transaction';
 import { TransferSchema } from '../domain/transfer';
@@ -10,6 +10,7 @@ import { db } from './db';
 import { summarize } from './summary';
 import { buildStatement } from './statement';
 import { fromCents, toCents } from './decimal';
+import { generateTrIban } from './iban';
 
 /**
  * Sahte backend (MSW). Gerçek Spring Boot API'sinin sözleşmesini taklit eder: aynı yollar, aynı JSON,
@@ -203,6 +204,34 @@ function replaceAccount(account: Account, newAmount: string): void {
   db.accounts = db.accounts.map((a) => (a.id === account.id ? updated : a));
 }
 
+/**
+ * Gün 8: POST /accounts → 201 + Location. Geçersiz gövde → 400 ProblemDetail + alan hataları (`errors`),
+ * Spring'in MethodArgumentNotValidException → ProblemDetail eşlemesinin (Gün 9) taklidi.
+ */
+const openAccount: HttpResponseResolver = async ({ request }) => {
+  const parsed = OpenAccountRequestSchema.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) {
+    return problem(400, 'Doğrulama hatası', {
+      code: 'VALIDATION_FAILED',
+      detail: 'İstekte geçersiz alanlar var.',
+      errors: { currency: ['Desteklenen bir para birimi seç (TRY, USD, EUR).'] },
+    });
+  }
+  const account = AccountSchema.parse({
+    id: crypto.randomUUID(),
+    iban: generateTrIban(),
+    ownerName: db.accounts[0]?.ownerName ?? 'Aras Kandemir',
+    currency: parsed.data.currency,
+    balance: { amount: '0.00', currency: parsed.data.currency },
+    status: 'ACTIVE',
+  });
+  db.accounts = [...db.accounts, account];
+  return HttpResponse.json(account, {
+    status: 201,
+    headers: { Location: `/api/accounts/${account.iban}` },
+  });
+};
+
 const getTransfer: HttpResponseResolver = ({ params }) => {
   const transfer = db.transfers.get(String(params.id));
   return transfer
@@ -222,6 +251,7 @@ export const handlers = [
     `${API}/accounts/summary`,
     requireAuth(() => HttpResponse.json(summarize(db.accounts))),
   ),
+  http.post(`${API}/accounts`, requireAuth(openAccount)),
   http.get(`${API}/accounts/:iban`, requireAuth(getAccount)),
   http.get(`${API}/accounts/:iban/transactions`, requireAuth(listTransactions)),
   http.get(`${API}/accounts/:iban/statement`, requireAuth(getStatement)),

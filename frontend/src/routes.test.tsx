@@ -92,6 +92,7 @@ describe('route iskeleti', () => {
       listTransactions: () => Promise.reject(new Error('kullanılmıyor')),
       summary: () => Promise.resolve([]),
       getStatement: () => Promise.reject(new Error('kullanılmıyor')),
+      open: () => Promise.reject(new Error('kullanılmıyor')),
     };
     const container = createTestContainer().createScope().registerValue(Tokens.accounts, failing);
 
@@ -183,6 +184,7 @@ describe('route iskeleti', () => {
       getByIban: (iban, signal) => real.getByIban(iban, signal),
       listTransactions: (iban, signal) => real.listTransactions(iban, signal),
       getStatement: (iban, range, signal) => real.getStatement(iban, range, signal),
+      open: (request) => real.open(request),
       summary: (signal) =>
         fail
           ? Promise.reject(new ApiError(400, { title: 'Özet servisi geçici olarak kapalı' }))

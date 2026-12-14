@@ -1,4 +1,11 @@
-import { AccountListSchema, type Account, type AccountSummary } from '../../domain/account';
+import {
+  AccountListSchema,
+  AccountSchema,
+  type Account,
+  type AccountSummary,
+  type OpenAccountRequest,
+} from '../../domain/account';
+import { generateTrIban } from '../../mocks/iban';
 import { summarize } from '../../mocks/summary';
 import { buildStatement } from '../../mocks/statement';
 import type { DateRange, Statement } from '../../domain/statement';
@@ -17,7 +24,7 @@ const SEED: Account[] = AccountListSchema.parse(seedAccounts);
 const SEED_TX: Transaction[] = TransactionListSchema.parse(seedTransactions);
 
 export class InMemoryAccountService implements AccountService {
-  readonly #accounts: readonly Account[];
+  #accounts: readonly Account[];
   readonly #latencyMs: number;
 
   constructor(options: { latencyMs?: number; accounts?: readonly Account[] } = {}) {
@@ -54,5 +61,19 @@ export class InMemoryAccountService implements AccountService {
   async getStatement(iban: Iban, range: DateRange, signal?: AbortSignal): Promise<Statement> {
     const account = await this.getByIban(iban, signal);
     return buildStatement(account, SEED_TX, range);
+  }
+
+  async open(request: OpenAccountRequest): Promise<Account> {
+    await delay(this.#latencyMs);
+    const account = AccountSchema.parse({
+      id: crypto.randomUUID(),
+      iban: generateTrIban(),
+      ownerName: this.#accounts[0]?.ownerName ?? 'Aras Kandemir',
+      currency: request.currency,
+      balance: { amount: '0.00', currency: request.currency },
+      status: 'ACTIVE',
+    });
+    this.#accounts = [...this.#accounts, account];
+    return account;
   }
 }

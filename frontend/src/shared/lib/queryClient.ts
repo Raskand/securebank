@@ -8,6 +8,8 @@ import { isAppError, type AppError } from '../../services/http/errors';
 declare module '@tanstack/react-query' {
   interface Register {
     defaultError: AppError;
+    /** Gün 8: 'local' → hata merkezi bildirime (MutationErrorNotifier) gitmez, bileşen kendisi gösterir. */
+    mutationMeta: { errorHandling?: 'local' | 'global' };
   }
 }
 

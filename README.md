@@ -81,29 +81,29 @@ MSW (sahte API) ile geliştirilir, 9. günden itibaren her akşam o gün yazıla
 
 ## Kurulum
 
-> Kod 8. günden itibaren Spring Boot projesine dönüşür. O güne kadar saf Java + Maven (`backend/`).
+> Gün 8'den itibaren backend bir Spring Boot 4.0 uygulaması; PostgreSQL 16 ve Redis 7 Docker'da çalışır.
 
 ```bash
-# Backend (Gün 1–7: saf Java)
+# 1. Altyapı: PostgreSQL + Redis (ikisi de "healthy" olana kadar bekle)
+cp .env.example .env
+docker compose up -d && docker compose ps
+
+# 2. Backend (dev profili: şifre varsayılanları docker-compose ile aynı)
 cd backend
-mvn verify                                   # derle + testler
-java -jar target/bank-core-0.1.0-SNAPSHOT.jar   # Gün 1 transfer örneği
+SPRING_PROFILES_ACTIVE=dev mvn spring-boot:run
+curl localhost:8080/actuator/health         # {"status":"UP", ...}
+mvn verify                                  # birim + Spring Boot testleri (PostgreSQL ve Redis açık olmalı)
 
-# Altyapı (8. günden itibaren)
-docker compose up -d
-
-# Uygulama
-./mvnw spring-boot:run
-
-# Testler
-./mvnw verify
-
-# Önyüz
+# 3. Önyüz
 cd frontend
 npm install
-npm run dev            # http://localhost:3000
+npm run dev                                 # http://localhost:3000, sahte backend (MSW)
+VITE_USE_MOCKS=false npm run dev            # gerçek backend: /api → localhost:8080 (Vite proxy)
 npm run test
 ```
+
+Ortam değişkenleri (`.env.example`): `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `REDIS_HOST`, `REDIS_PORT`.
+Varsayılan profilde `DB_PASSWORD` zorunludur (şifrenin kodda varsayılanı yok); `dev` profili yerel Docker şifresini kullanır.
 
 ---
 

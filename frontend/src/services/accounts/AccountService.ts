@@ -4,6 +4,7 @@ import {
   AccountSummaryListSchema,
   type Account,
   type AccountSummary,
+  type OpenAccountRequest,
 } from '../../domain/account';
 import type { Iban } from '../../domain/iban';
 import { StatementSchema, type DateRange, type Statement } from '../../domain/statement';
@@ -21,6 +22,8 @@ export interface AccountService {
   listTransactions(iban: Iban, signal?: AbortSignal): Promise<Transaction[]>;
   /** Tarih aralığına göre ekstre (toplamlar ve en yüksek 5 işlem backend'de hesaplanır). */
   getStatement(iban: Iban, range: DateRange, signal?: AbortSignal): Promise<Statement>;
+  /** Gün 8: yeni hesap (201). */
+  open(request: OpenAccountRequest): Promise<Account>;
 }
 
 export class HttpAccountService implements AccountService {
@@ -63,6 +66,13 @@ export class HttpAccountService implements AccountService {
       schema: StatementSchema,
       query: { from: range.from, to: range.to },
       signal,
+    });
+  }
+
+  open(request: OpenAccountRequest): Promise<Account> {
+    return this.#http.request('POST', Endpoints.accounts.open, {
+      body: request,
+      schema: AccountSchema,
     });
   }
 }
