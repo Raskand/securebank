@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppProviders } from '../../AppProviders';
@@ -73,7 +74,7 @@ describe('hata ekranları (Gün 10)', () => {
     const container = base.createScope().registerValue(Tokens.accounts, {
       list: (s) => real.list(s),
       summary: (s) => real.summary(s),
-      listTransactions: (i, s) => real.listTransactions(i, s),
+      listTransactions: (i, q, s) => real.listTransactions(i, q, s),
       getStatement: (i, r, s) => real.getStatement(i, r, s),
       open: (r) => real.open(r),
       getByIban: failing.getByIban,
@@ -82,6 +83,34 @@ describe('hata ekranları (Gün 10)', () => {
     renderRoute('/accounts/TR330006100519786457841326', { container });
 
     expect(await screen.findByRole('heading', { name: heading }, { timeout: 4000 })).toBeVisible();
+  });
+});
+
+describe('servis kullanılamıyor → Tekrar dene (Gün 11, Gün 10 denetimi)', () => {
+  it('kullanıcıyı geldiği hesap sayfasına döndürür ve servis düzelince veri gelir', async () => {
+    let failing = true;
+    const base = createTestContainer();
+    const real = base.resolve(Tokens.accounts);
+    const container = base.createScope().registerValue(Tokens.accounts, {
+      list: (s) => real.list(s),
+      summary: (s) => real.summary(s),
+      listTransactions: (i, q, s) => real.listTransactions(i, q, s),
+      getStatement: (i, r, s) => real.getStatement(i, r, s),
+      open: (r) => real.open(r),
+      getByIban: (i, s) =>
+        failing ? Promise.reject(new NetworkError(new Error('ağ yok'))) : real.getByIban(i, s),
+    } satisfies AccountService);
+    const user = userEvent.setup();
+    const { router } = renderRoute('/accounts/TR330006100519786457841326', { container });
+
+    await screen.findByRole('heading', { name: 'Servis şu an kullanılamıyor' }, { timeout: 4000 });
+    failing = false;
+    await user.click(screen.getByRole('button', { name: 'Tekrar dene' }));
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/accounts/TR330006100519786457841326');
+    });
+    expect(await screen.findByTestId('account-balance')).toBeInTheDocument();
   });
 });
 

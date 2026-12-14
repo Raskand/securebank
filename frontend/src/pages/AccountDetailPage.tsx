@@ -4,7 +4,7 @@ import TextField from '@mui/material/TextField';
 import type { GridPaginationModel, GridSortModel } from '@mui/x-data-grid';
 import { useState } from 'react';
 import { ArrowLeft, Send } from 'lucide-react';
-import { Link, Navigate, useParams } from 'react-router';
+import { Link, Navigate, useLocation, useParams } from 'react-router';
 import { ResourceNotFound } from '../shared/ui/ResourceNotFound';
 import { IbanSchema } from '../domain/iban';
 import { CURRENCY_LABEL } from '../features/accounts/currency';
@@ -43,6 +43,7 @@ function toPageQuery(
 }
 
 export function AccountDetailPage() {
+  const location = useLocation();
   const { iban: raw = '' } = useParams();
   const parsed = IbanSchema.safeParse(raw);
   const iban = parsed.success ? parsed.data : undefined;
@@ -76,16 +77,20 @@ export function AccountDetailPage() {
       <ResourceNotFound title="Hesap bulunamadı" backTo="/accounts" backLabel="Hesaplarıma dön" />
     );
   }
-  // Gün 10: sayfanın ana kaynağı yetki ya da servis yüzünden alınamadıysa ilgili durum sayfası
-  if (account.isError && account.error.kind === 'api' && account.error.status === 403) {
-    return <Navigate to="/forbidden" replace />;
-  }
-  if (
-    account.isError &&
-    (account.error.kind === 'network' ||
-      (account.error.kind === 'api' && account.error.status === 503))
-  ) {
-    return <Navigate to="/unavailable" replace />;
+  // Gün 10: sayfanın ana kaynağı yetki ya da servis yüzünden HİÇ alınamadıysa ilgili durum sayfası.
+  // Gün 11 (Gün 10 denetimi): önbellekte veri varken (staleTime 0 ile arka plan yenilemesi düştüyse) ekrandaki geçerli
+  // veri bırakılmaz; ağ bandı (AvailabilityBanner) yeter. Dönüş adresi state'te: "Tekrar dene" buraya geri getirir.
+  if (account.isError && !account.data) {
+    const from = `${location.pathname}${location.search}`;
+    if (account.error.kind === 'api' && account.error.status === 403) {
+      return <Navigate to="/forbidden" replace />;
+    }
+    if (
+      account.error.kind === 'network' ||
+      (account.error.kind === 'api' && account.error.status === 503)
+    ) {
+      return <Navigate to="/unavailable" state={{ from }} replace />;
+    }
   }
 
   return (

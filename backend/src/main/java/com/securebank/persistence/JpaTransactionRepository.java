@@ -26,9 +26,8 @@ class JpaTransactionRepository implements TransactionRepository {
     @Override
     @Transactional
     public Transaction save(Transaction tx) {
-        if (transactions.existsById(tx.id())) {
-            return tx; // işlem kaydı değişmez (append-only)
-        }
+        // İşlem kaydı sadece eklenir (append-only); aynı kimlikle ikinci kayıt PK ihlali olur. Gün 11: önceden burada
+        // existsById + merge = 2 gereksiz SELECT vardı; Persistable ile tek INSERT.
         var from = accounts.findByIban(tx.fromIban()).orElseThrow(() -> new AccountNotFoundException(tx.fromIban()));
         var to = accounts.findByIban(tx.toIban()).orElseThrow(() -> new AccountNotFoundException(tx.toIban()));
         transactions.save(TransactionEntity.create(tx, from, to));

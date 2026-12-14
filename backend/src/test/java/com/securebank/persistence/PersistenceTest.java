@@ -7,6 +7,7 @@ import com.securebank.app.IbanGenerator;
 import com.securebank.core.exception.DuplicateAccountException;
 import com.securebank.core.model.Account;
 import com.securebank.core.model.AccountStatus;
+import com.securebank.core.model.IbanMask;
 import com.securebank.core.model.Role;
 import com.securebank.core.model.Transaction;
 import com.securebank.core.model.User;
@@ -127,6 +128,7 @@ class PersistenceTest {
         User owner = newUser();
         Account from = newAccount(owner, "100.00");
         Account to = newAccount(owner, "0");
+        String auditMatch = "%" + IbanMask.mask(from.getIban()) + " → " + IbanMask.mask(to.getIban()) + "%";
 
         assertThatThrownBy(() -> tx.executeWithoutResult(status -> {
             transfers.transfer(from.getIban(), to.getIban(), Money.of("40.00", TRY));
@@ -137,6 +139,9 @@ class PersistenceTest {
         assertThat(accounts.findById(from.getIban()).orElseThrow().getBalance().amount()).isEqualByComparingTo("100");
         assertThat(accounts.findById(to.getIban()).orElseThrow().getBalance().amount()).isEqualByComparingTo("0");
         assertThat(transactions.findByIban(from.getIban())).isEmpty();
+        // Gün 11 (Gün 10 denetimi): audit kaydı da aynı transaction'daydı, o da geri alındı
+        assertThat(jdbc.queryForObject("select count(*) from audit_logs where detail like ?", Long.class, auditMatch))
+                .isZero();
     }
 
     @Test

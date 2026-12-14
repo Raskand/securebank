@@ -19,6 +19,7 @@ import java.util.TreeMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.ConcurrencyFailureException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -123,6 +124,20 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
                 "Hesap aynı anda başka bir işlemle güncellendi. Güncel bilgilerle tekrar dene.");
         problem.setTitle(titleOf(HttpStatus.CONFLICT));
         problem.setProperty("code", "CONCURRENT_MODIFICATION");
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
+    }
+
+    /**
+     * Gün 11 (Gün 10 denetimi): DB kısıtı ihlali. Uygulama kontrollerini atlatan bir yarışta "son savunma" kısıtları
+     * (UNIQUE iban, UNIQUE idempotency_key) tetiklenirse 500 değil 409. Kısıt adı ve SQL gövdeye yazılmaz.
+     */
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    ResponseEntity<ProblemDetail> dataIntegrity(DataIntegrityViolationException e) {
+        log.warn("DB kısıt ihlali", e);
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
+                "İstek mevcut bir kayıtla çakıştı. Güncel bilgilerle tekrar dene.");
+        problem.setTitle(titleOf(HttpStatus.CONFLICT));
+        problem.setProperty("code", "DATA_CONFLICT");
         return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
     }
 

@@ -57,9 +57,14 @@ class AccountEntity {
      * okuduktan sonra başka bir transaction değiştirdiyse 0 satır güncellenir → {@code OptimisticLockException} → 409.
      * Transferde zaten satır kilidi (PESSIMISTIC_WRITE) var; {@code @Version} kilitsiz yazan diğer yolları (ör. hesap
      * dondurma) "son yazan kazanır" kaybından korur.
+     *
+     * <p>Neden {@code long} değil {@code Long}? Kimliği uygulama atıyor (UUID). Spring Data {@code save()} entity'nin
+     * yeni olup olmadığına önce sürüm alanına bakar: sarmalayıcı tipte {@code null} → yeni → {@code persist} (tek
+     * INSERT). İlkel {@code long}'da (0) bu ayrım yapılamaz, kimliğe bakılır; kimlik dolu → "var olan" sanılır →
+     * {@code merge} → INSERT'ten önce gereksiz bir SELECT (Gün 10 denetimi).
      */
     @Version
-    private long version;
+    private Long version; // Long (null = yeni): Spring Data save() yeni entity'de merge değil persist çağırır (aşağıda)
 
     protected AccountEntity() {}
 
