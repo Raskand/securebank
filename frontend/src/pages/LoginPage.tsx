@@ -4,7 +4,7 @@ import Button from '@mui/material/Button';
 import TextField from '@mui/material/TextField';
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { z } from 'zod';
 import { LoginRequestSchema, type LoginRequest } from '../domain/auth';
@@ -34,14 +34,17 @@ export function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const state = LoginStateSchema.safeParse(location.state).data;
-  const [lock, setLock] = useState<Lock | null>(null);
+  const [lock, setLock] = useState<(Lock & { username: string }) | null>(null);
   const remaining = useCountdown(lock);
-  const locked = lock !== null && remaining > 0;
 
   const form = useForm<LoginRequest>({
     resolver: zodResolver(LoginRequestSchema),
     defaultValues: { username: state?.registered ?? '', password: '' },
   });
+  // Gün 13 fix: kilit kullanıcı adına özel; başka bir ad yazılınca düğme açılır
+  const typedUsername = useWatch({ control: form.control, name: 'username' });
+  const locked =
+    lock !== null && remaining > 0 && lock.username === typedUsername.trim().toLowerCase();
   const login = useMutation({
     meta: { errorHandling: 'local' },
     mutationFn: (request: LoginRequest) => auth.login(request),
@@ -55,7 +58,11 @@ export function LoginPage() {
       form.resetField('password'); // hatalı denemede şifre alanı temizlenir
       if (isAppError(error) && error.kind === 'api' && error.status === 423) {
         const seconds = Math.max(1, Number(error.problem.retryAfterSeconds ?? 900));
-        setLock((previous) => ({ seconds, id: (previous?.id ?? 0) + 1 }));
+        setLock((previous) => ({
+          seconds,
+          id: (previous?.id ?? 0) + 1,
+          username: values.username.trim().toLowerCase(),
+        }));
       }
     }
   });

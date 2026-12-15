@@ -59,6 +59,31 @@ describe('Giriş (Gün 13)', () => {
   });
 });
 
+describe('Gün 13 fix', () => {
+  it('kilit kullanıcı adına özel: başka bir ad yazılınca giriş düğmesi açılır', async () => {
+    mockAuth.loginFailures.set('aras', { count: 5, lockedUntil: Date.now() + 600_000 });
+    const { user } = render('/login');
+    await fillLogin(user, 'aras', 'Demo1234!');
+    expect(await screen.findByText(/süreyle kilitlendi/)).toBeInTheDocument();
+    const name = screen.getByLabelText('Kullanıcı adı');
+
+    await user.clear(name);
+    await user.type(name, 'admin');
+
+    expect(screen.getByRole('button', { name: 'Giriş yap' })).toBeEnabled();
+  });
+
+  it('Türkçe I: "IRIS" şifresi "iris" kullanıcı adını içerir (backend ile aynı)', async () => {
+    const { user } = render('/register');
+    await user.type(await screen.findByLabelText('Kullanıcı adı'), 'iris');
+    await user.type(screen.getByLabelText('Şifre'), 'IRIS.Sifre.2026');
+
+    expect(screen.getByRole('list', { name: 'Şifre kuralları' })).toHaveTextContent(
+      'Kullanıcı adını içermemeli: karşılanmadı',
+    );
+  });
+});
+
 describe('Kayıt (Gün 13)', () => {
   it('şifre kuralları canlı güncellenir', async () => {
     const { user } = render('/register');

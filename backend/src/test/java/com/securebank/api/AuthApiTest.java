@@ -4,9 +4,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.Executors;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -178,5 +182,49 @@ class AuthApiTest extends ApiTestSupport {
         // Gün 13: sahiplik kontrolü artık gerçek kullanıcıyla (Gün 9'dan beri kural yerindeydi)
         var other = someoneElsesAccount(TRY, "10.00");
         assertThat(get("/api/accounts/" + other.getIban()).statusCode()).isEqualTo(404);
+    }
+
+    /**
+     * Gün 13 fix: hak BCrypt'ten ÖNCE atomik ayrılıyor. Aynı kullanıcıya 20 PARALEL hatalı giriş: en fazla 5 tanesi
+     * şifre kontrolüne ulaşır (401), gerisi 423. İlk sürümde (önce oku, sonra BCrypt, sonra artır) hepsi 401 alabilirdi.
+     */
+    @Test
+    void paralelDenemelerSinirAsamaz() throws Exception {
+        String username = newName();
+        register(username, STRONG);
+        Callable<Integer> wrong = () -> login(username, "Yanlis.Sifre.2026").statusCode();
+
+        List<Integer> statuses = new ArrayList<>();
+        try (var pool = Executors.newFixedThreadPool(20)) {
+            for (var f : pool.invokeAll(Collections.nCopies(20, wrong))) {
+                statuses.add(f.get());
+            }
+        }
+
+        assertThat(statuses.stream().filter(s -> s == 401).count()).isLessThanOrEqualTo(5);
+        assertThat(statuses).containsOnly(401, 423);
+    }
+
+    /** Gün 13 fix: 64 karakterden kısa ama 72 bayttan uzun şifre (Türkçe harfler 2 bayt) 500 değil 400. */
+    @Test
+    void yetmisIkiBaytiAsanSifre400() throws Exception {
+        String longTurkish = "Ş" + "ş".repeat(40) + ".1a"; // 44 karakter, 85 bayt
+        var response = register(newName(), longTurkish);
+
+        assertThat(response.statusCode()).isEqualTo(400);
+        List<String> violations = json(response, "$.errors.password");
+        assertThat(violations).containsExactly("En fazla 72 bayt (Türkçe harfler 2 bayt sayılır)");
+    }
+
+    @Test
+    void kilitliDenemeAuditte() throws Exception {
+        String username = newName();
+        for (int i = 0; i < 6; i++) {
+            login(username, "Yanlis.Sifre.2026");
+        }
+        List<String> actions = jdbc.queryForList("select action from audit_logs where principal = ? order by id",
+                String.class, username);
+        assertThat(actions).endsWith("LOGIN_LOCKED");
+        assertThat(actions).filteredOn("LOGIN_FAILURE"::equals).hasSize(5);
     }
 }
