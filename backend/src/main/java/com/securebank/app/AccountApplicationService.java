@@ -103,8 +103,10 @@ public class AccountApplicationService {
     }
 
     /** Gün 12: aylık özet (DB procedure'ü). Tutarlar hesabın para biriminde. */
-    public MonthlySummary monthlySummary(String iban, YearMonth month) {
+    public MonthlySummary monthlySummary(String iban, YearMonth requested) {
         Account account = ownedAccount(iban);
+        // Gün 12 denetimi: varsayılan ay Clock'tan (sabit saatli testte deterministik), controller saat dilimi bilmesin
+        YearMonth month = requested != null ? requested : YearMonth.from(dailyLimitPolicy.today());
         TransactionQueries.MonthlySummary raw = transactionQueries.monthlySummary(account.getIban(), month);
         Currency currency = account.getCurrency();
         return new MonthlySummary(account.getIban(), month,

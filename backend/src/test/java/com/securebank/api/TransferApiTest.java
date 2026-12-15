@@ -334,4 +334,18 @@ class TransferApiTest extends ApiTestSupport {
         assertThat(statuses).containsExactlyInAnyOrder(201, 422);
         assertThat(balanceOf(from)).isEqualTo("70000.00");
     }
+
+    /** Gün 12 denetimi: bloke hesaptan limit üstü transfer → "limit" değil "hesap aktif değil" (asıl engel). */
+    @Test
+    void blokeHesaptaLimittenOnceHesapDurumu() throws Exception {
+        Account from = myAccount(TRY, "100000.00");
+        from.freeze();
+        accounts.save(from);
+        Account to = someoneElsesAccount(TRY, "0.00");
+
+        var response = transfer(key(), from.getIban(), to.getIban(), "60000.00", "TRY");
+
+        assertThat(response.statusCode()).isEqualTo(423);
+        assertThat((String) json(response, "$.code")).isEqualTo("ACCOUNT_NOT_ACTIVE");
+    }
 }
