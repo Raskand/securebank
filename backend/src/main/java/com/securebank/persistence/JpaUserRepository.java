@@ -22,9 +22,9 @@ class JpaUserRepository implements UserRepository {
     @Override
     @Transactional
     public User save(User user) {
-        if (!users.existsById(user.getId())) {
-            users.save(UserEntity.from(user));
-        }
+        users.findById(user.getId()).ifPresentOrElse(
+                existing -> existing.copyCredentialsFrom(user), // Gün 13: şifre/rol değişikliği (dirty checking)
+                () -> users.save(UserEntity.from(user)));
         return user;
     }
 

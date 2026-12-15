@@ -10,9 +10,13 @@ export const UserSchema = z.object({
 });
 export type User = z.infer<typeof UserSchema>;
 
+/**
+ * Giriş: sadece boş olmasın. Şifre politikası GİRİŞTE uygulanmaz (politika değişse bile eski şifreyle girilebilmeli);
+ * kurallar kayıtta (`RegisterRequestSchema`).
+ */
 export const LoginRequestSchema = z.object({
-  username: z.string().min(3, 'Kullanıcı adı en az 3 karakter'),
-  password: z.string().min(8, 'Şifre en az 8 karakter'),
+  username: z.string().trim().min(1, 'Kullanıcı adını gir'),
+  password: z.string().min(1, 'Şifreni gir'),
 });
 export type LoginRequest = z.infer<typeof LoginRequestSchema>;
 
@@ -30,3 +34,15 @@ export const RefreshResponseSchema = z.object({
   expiresIn: z.number().int().positive(),
 });
 export type RefreshResponse = z.infer<typeof RefreshResponseSchema>;
+
+/** Gün 13: kayıt. Kullanıcı adı backend'deki `@Pattern` ile aynı; şifre kuralları `passwordPolicy.ts`. */
+export const USERNAME_PATTERN = /^[A-Za-z0-9._-]{3,50}$/;
+
+export const RegisterRequestSchema = z.object({
+  username: z
+    .string()
+    .trim()
+    .regex(USERNAME_PATTERN, '3–50 karakter; harf, rakam, nokta, tire, alt çizgi'),
+  password: z.string(),
+});
+export type RegisterRequest = z.infer<typeof RegisterRequestSchema>;

@@ -22,9 +22,12 @@ public class TransferApplicationService {
     private final AccountApplicationService accountService;
     private final IdempotencyStore idempotency;
     private final IdempotencyRecords records;
+    private final CurrentUserProvider currentUser;
 
     public TransferApplicationService(TransferExecutor executor, TransactionRepository transactions,
-            AccountApplicationService accountService, IdempotencyStore idempotency, IdempotencyRecords records) {
+            AccountApplicationService accountService, IdempotencyStore idempotency, IdempotencyRecords records,
+            CurrentUserProvider currentUser) {
+        this.currentUser = currentUser;
         this.executor = executor;
         this.transactions = transactions;
         this.accountService = accountService;
@@ -32,8 +35,11 @@ public class TransferApplicationService {
         this.records = records;
     }
 
-    public Transaction transfer(String idempotencyKey, TransferCommand command) {
+    public Transaction transfer(String clientKey, TransferCommand command) {
         String requestHash = command.fingerprint();
+        // Gün 13 (Gün 9 denetimi önerisi): anahtar kullanıcıyla kapsamlanır. İki kullanıcı tesadüfen (ya da kasten)
+        // aynı anahtarı gönderirse birinin sonucu diğerine dönmez / diğerini 422'ye düşürmez.
+        String idempotencyKey = currentUser.currentUser().getId() + ":" + clientKey;
         return idempotency.execute(idempotencyKey, requestHash, Transaction.class, () -> {
             // Kalıcı kayıt: uygulama yeniden başladıysa bellek boş, ama anahtar DB'de olabilir
             Optional<IdempotencyRecords.Stored> stored = records.find(idempotencyKey);

@@ -12,6 +12,8 @@ const seg = (value: string) => encodeURIComponent(value);
 export const Endpoints = {
   auth: {
     login: '/auth/login',
+    /** Gün 13 */
+    register: '/auth/register',
     logout: '/auth/logout',
     refresh: '/auth/refresh',
     me: '/auth/me',
@@ -46,6 +48,7 @@ export const Endpoints = {
  */
 export const NO_REFRESH_PATHS: ReadonlySet<string> = new Set([
   Endpoints.auth.login,
+  Endpoints.auth.register,
   Endpoints.auth.refresh,
   Endpoints.auth.logout,
 ]);

@@ -5,6 +5,14 @@ spring:
     password: ${DB_PASSWORD:securebank_dev}
   jpa:
     show-sql: false
+  flyway:
+    # Gün 13: demo kullanıcı sadece dev'de (Gün 10–12'de varsayılan profildeydi)
+    locations: classpath:db/migration,classpath:db/demo
+
+# Gün 13: dev'deki örnek kullanıcıların şifresi (sadece yerel geliştirme; DevDataSeeder BCrypt'leyip yazar)
+securebank:
+  dev:
+    demo-password: ${DEV_DEMO_PASSWORD:Demo.Sifre.2026}
 
 management:
   endpoint:

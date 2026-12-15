@@ -28,7 +28,8 @@ import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 @Tag(name = "Transferler")
 public class TransferController {
 
-    private static final int MAX_KEY_LENGTH = 100;
+    /** Gün 13: kullanıcı kimliğiyle (36 + 1) birlikte DB sütununa (100) sığsın. UUID 36 karakter. */
+    private static final int MAX_KEY_LENGTH = 60;
 
     private final TransferApplicationService transfers;
 
