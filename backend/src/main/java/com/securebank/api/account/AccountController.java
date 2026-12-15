@@ -8,7 +8,6 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.net.URI;
-import com.securebank.config.CoreConfig;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.List;
@@ -100,7 +99,7 @@ public class AccountController {
     public MonthlySummaryResponse monthlySummary(
             @PathVariable String iban,
             @RequestParam(required = false) @DateTimeFormat(pattern = "yyyy-MM") YearMonth month) {
-        var summary = accounts.monthlySummary(iban, month != null ? month : YearMonth.now(CoreConfig.BANK_ZONE));
+        var summary = accounts.monthlySummary(iban, month); // null → bu ay (servis, Clock ile)
         return new MonthlySummaryResponse(summary.iban(), summary.month().toString(),
                 MoneyResponse.from(summary.totalIncoming()), MoneyResponse.from(summary.totalOutgoing()),
                 summary.transactionCount());

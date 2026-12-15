@@ -90,10 +90,13 @@ export function useCreateTransfer() {
       request: CreateTransferRequest;
       idempotencyKey: string;
     }) => toTransferResult(transfers.create(request, idempotencyKey)),
-    onSuccess: (result) => {
+    onSuccess: (result, { request }) => {
       // Bakiyeler, toplamlar, ekstre değişti: hepsi accountKeys.all altında
       if (result.outcome === 'SUCCESS')
         void queryClient.invalidateQueries({ queryKey: accountKeys.all });
+      // Gün 12 denetimi: limit başka bir cihazdan tükendiyse çubuk eski kalmasın
+      if (result.outcome === 'FAILED' && result.reason === 'DAILY_LIMIT_EXCEEDED')
+        void queryClient.invalidateQueries({ queryKey: accountKeys.limits(request.fromIban) });
     },
   });
 }

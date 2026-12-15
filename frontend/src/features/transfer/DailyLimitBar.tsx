@@ -1,6 +1,7 @@
 import LinearProgress from '@mui/material/LinearProgress';
 import type { AccountLimits } from '../../domain/account';
 import { toMinorUnits } from '../../domain/decimal';
+import { formatMoney } from '../../domain/money';
 import { MoneyText } from '../../shared/ui/MoneyText';
 
 /**
@@ -27,7 +28,7 @@ export function DailyLimitBar({ limits }: { limits: AccountLimits }) {
         value={Math.min(percent, 100)}
         color={exhausted ? 'error' : percent >= 80 ? 'warning' : 'primary'}
         aria-labelledby="gunluk-limit-etiket"
-        aria-valuetext={`Bugün ${limits.usedToday.amount} ${limits.usedToday.currency} kullanıldı, ${limits.remainingToday.amount} ${limits.remainingToday.currency} kaldı`}
+        aria-valuetext={`Bugün ${formatMoney(limits.usedToday)} kullanıldı, ${formatMoney(limits.remainingToday)} kaldı`}
       />
       {exhausted && (
         <p className="text-xs text-red-700" role="status">

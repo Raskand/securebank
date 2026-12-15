@@ -49,8 +49,12 @@ public class TransferExecutor {
     public Transaction transfer(TransferCommand command, String idempotencyKey, String requestHash) {
         accounts.lockForUpdate(List.of(command.fromIban(), command.toIban()));
         // Gün 12: günlük limit KİLİT ALTINDA (aynı hesaptan eşzamanlı iki transfer birlikte limiti aşamasın).
-        // Para birimi uyuşmuyorsa ya da hesap yoksa alan servisi zaten reddeder; limit onlardan önce konuşmasın.
+        // Para birimi uyuşmuyorsa, hesap yoksa ya da taraflardan biri bloke/kapalıysa alan servisi zaten reddeder;
+        // limit onlardan önce konuşmasın (Gün 12 denetimi: bloke hesaba "yarın dene" demek yanlış yönlendirme).
+        boolean receiverActive = accounts.findById(command.toIban())
+                .map(to -> to.inactivity().isEmpty()).orElse(false);
         accounts.findById(command.fromIban())
+                .filter(from -> receiverActive && from.inactivity().isEmpty())
                 .filter(from -> from.getCurrency().equals(command.amount().currency()))
                 .ifPresent(from -> dailyLimit.check(from, command.amount()));
         Transaction done = transfers.transfer(command.fromIban(), command.toIban(), command.amount(),

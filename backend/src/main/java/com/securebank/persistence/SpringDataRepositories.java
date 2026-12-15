@@ -87,10 +87,6 @@ interface TransactionJpaRepository extends JpaRepository<TransactionEntity, UUID
 
     Optional<TransactionEntity> findByIdempotencyKey(String idempotencyKey);
 
-    /**
-     * Gün 12: veritabanı fonksiyonu native query ile. JPQL kullanıcı tanımlı fonksiyonu tanımaz (HQL'in
-     * {@code function('…')}'u da olurdu); native SQL'de doğrudan çağrılır. Dönüş NUMERIC → BigDecimal.
-     */
     /** Gün 12: ekstre toplamları; gelen ve giden tek taramada (PostgreSQL {@code FILTER}). */
     interface TotalsView {
         BigDecimal getTotalIncoming();
@@ -120,6 +116,10 @@ interface TransactionJpaRepository extends JpaRepository<TransactionEntity, UUID
     List<TransactionEntity> findTopCompleted(@Param("accountId") UUID accountId, @Param("from") Instant from,
             @Param("to") Instant to, Pageable pageable);
 
+    /**
+     * Gün 12: veritabanı fonksiyonu native query ile. JPQL kullanıcı tanımlı fonksiyonu tanımaz (HQL'in
+     * {@code function('…')}'u da olurdu); native SQL'de doğrudan çağrılır. Dönüş NUMERIC → BigDecimal.
+     */
     @Query(value = "select fn_daily_transfer_total(:accountId, :day)", nativeQuery = true)
     BigDecimal dailyTransferTotal(@Param("accountId") UUID accountId, @Param("day") LocalDate day);
 }
