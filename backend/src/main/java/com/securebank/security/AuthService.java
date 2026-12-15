@@ -42,7 +42,13 @@ public class AuthService {
         this.audit = audit;
     }
 
-    public record LoginResult(String accessToken, Duration expiresIn, User user) {}
+    public record LoginResult(String accessToken, Duration expiresIn, User user) {
+        /** Token log'a düşmesin (record'un otomatik toString'i alanların hepsini yazar). */
+        @Override
+        public String toString() {
+            return "LoginResult[user=" + user.getUsername() + ", accessToken=***]";
+        }
+    }
 
     /**
      * Kayıt: kullanıcı adı küçük harfe normalize edilir ("Aras" ile "aras" iki ayrı hesap olmasın), şifre politikası,
@@ -68,15 +74,16 @@ public class AuthService {
     }
 
     /**
-     * Giriş: (1) kilitli mi (Redis) → 423, şifreye hiç bakılmaz; (2) AuthenticationManager (UserDetailsService +
-     * BCrypt); (3) hata → sayaç +1, audit, 401 (hep AYNI mesaj); başarı → sayaç sıfır, audit, token.
+     * Giriş: (1) deneme hakkı ATOMİK ayrılır (Redis, BCrypt'ten önce); sınır aşıldıysa 423, şifreye hiç bakılmaz;
+     * (2) AuthenticationManager (UserDetailsService + BCrypt); (3) hata → audit, 401 (hep AYNI mesaj); başarı → sayaç
+     * sıfır, audit, token.
      */
     public LoginResult login(String username, String rawPassword, String clientIp) {
         String normalized = username.trim().toLowerCase(Locale.ROOT);
-        var locked = attempts.lockRemaining(normalized);
-        if (locked.isPresent()) {
+        long attempt = attempts.reserve(normalized);
+        if (attempts.isOverLimit(attempt)) {
             audit.record("LOGIN_LOCKED", normalized, "ip=" + clientIp);
-            throw new LoginLockedException(locked.get());
+            throw new LoginLockedException(attempts.lockRemaining(normalized));
         }
         SecureBankUserDetails details;
         try {
@@ -84,8 +91,8 @@ public class AuthService {
                     UsernamePasswordAuthenticationToken.unauthenticated(normalized, rawPassword));
             details = (SecureBankUserDetails) authentication.getPrincipal();
         } catch (AuthenticationException e) {
-            long failures = attempts.recordFailure(normalized);
-            audit.record("LOGIN_FAILURE", normalized, "ip=" + clientIp + ", deneme=" + failures);
+            attempts.failed(normalized, attempt);
+            audit.record("LOGIN_FAILURE", normalized, "ip=" + clientIp + ", deneme=" + attempt);
             throw new InvalidCredentialsException();
         }
         attempts.reset(normalized);

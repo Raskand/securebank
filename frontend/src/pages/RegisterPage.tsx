@@ -3,6 +3,7 @@ import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import TextField from '@mui/material/TextField';
 import { useMutation } from '@tanstack/react-query';
+import { useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { Link, useNavigate } from 'react-router';
 import { z } from 'zod';
@@ -36,6 +37,7 @@ type RegisterForm = z.infer<typeof RegisterFormSchema>;
 export function RegisterPage() {
   const auth = useService(Tokens.auth);
   const navigate = useNavigate();
+  const [unmapped, setUnmapped] = useState(false);
   const form = useForm<RegisterForm>({
     resolver: zodResolver(RegisterFormSchema),
     mode: 'onTouched',
@@ -60,17 +62,19 @@ export function RegisterPage() {
         );
         return;
       }
-      applyFieldErrors(error, form.setError, ['username', 'password']);
+      // Gün 13 fix: alana eşlenemeyen 400/409 da görünsün
+      setUnmapped(!applyFieldErrors(error, form.setError, ['username', 'password']));
     }
   });
 
   const generalError =
     register.isError &&
-    !(
-      isAppError(register.error) &&
-      register.error.kind === 'api' &&
-      [400, 409].includes(register.error.status)
-    )
+    (unmapped ||
+      !(
+        isAppError(register.error) &&
+        register.error.kind === 'api' &&
+        [400, 409].includes(register.error.status)
+      ))
       ? toastFor(register.error)?.message
       : undefined;
 

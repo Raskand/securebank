@@ -98,4 +98,14 @@ describe('şifre politikası sözleşmesi (Gün 13)', () => {
     const javaIds = [...source.matchAll(/new Rule\("([A-Z_]+)"/g)].map((m) => m[1]);
     expect(PASSWORD_RULES.map((r) => r.id)).toEqual(javaIds);
   });
+
+  it('ortak örnek tablosu (contract/examples/password-policy.json) backend ile aynı ihlalleri verir', () => {
+    const { cases } = example('password-policy.json') as {
+      cases: { username: string; password: string; violations: string[] }[];
+    };
+    for (const c of cases) {
+      const ids = PASSWORD_RULES.filter((r) => !r.test(c.password, c.username)).map((r) => r.id);
+      expect(ids, `${c.username} / ${c.password}`).toEqual(c.violations);
+    }
+  });
 });

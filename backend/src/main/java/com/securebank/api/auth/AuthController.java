@@ -39,9 +39,20 @@ public class AuthController {
     public record RegisterRequest(
             @NotBlank @Pattern(regexp = "^[A-Za-z0-9._-]{3,50}$",
                     message = "3–50 karakter; harf, rakam, nokta, tire, alt çizgi") String username,
-            @NotBlank @Size(max = 64) String password) {}
+            @NotBlank @Size(max = 64) String password) {
+        /** Şifre log'a düşmesin (record'un otomatik toString'i tüm alanları yazar). */
+        @Override
+        public String toString() {
+            return "RegisterRequest[username=" + username + ", password=***]";
+        }
+    }
 
-    public record LoginRequest(@NotBlank @Size(max = 50) String username, @NotBlank @Size(max = 64) String password) {}
+    public record LoginRequest(@NotBlank @Size(max = 50) String username, @NotBlank @Size(max = 64) String password) {
+        @Override
+        public String toString() {
+            return "LoginRequest[username=" + username + ", password=***]";
+        }
+    }
 
     /** Şifre özeti ASLA dışarı çıkmaz: entity değil, bu DTO. */
     public record UserResponse(UUID id, String username, String role) {
@@ -50,7 +61,12 @@ public class AuthController {
         }
     }
 
-    public record LoginResponse(String accessToken, long expiresIn, UserResponse user) {}
+    public record LoginResponse(String accessToken, long expiresIn, UserResponse user) {
+        @Override
+        public String toString() {
+            return "LoginResponse[user=" + user + ", accessToken=***]";
+        }
+    }
 
     @PostMapping("/register")
     @Operation(summary = "Kayıt ol", description = "Şifre politikası: 10–64 karakter, küçük/büyük harf, rakam, özel "
