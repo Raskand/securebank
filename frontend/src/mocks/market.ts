@@ -60,12 +60,19 @@ function walk(random: () => number, last: number, count: number, previous?: numb
 
 const POINTS = 22; // ~1 ay iş günü
 
-/** [base, quote, son kur × 10⁴, önceki kur × 10⁴] */
+/** [base, quote, son kur × 10⁴, önceki kur × 10⁴]. Sıra backend FxPair ile aynı. */
 const FX: readonly (readonly [string, string, number, number])[] = [
   ['USD', 'TRY', 512315, 512074],
   ['EUR', 'TRY', 550944, 554064],
-  ['USD', 'EUR', 9299, 9242],
+  ['GBP', 'TRY', 653941, 652100],
+  ['CHF', 'TRY', 587360, 588900],
   ['CNY', 'TRY', 76556, 76651],
+  ['JPY', 'TRY', 3291, 3302],
+  ['CAD', 'TRY', 370507, 369800],
+  ['EUR', 'USD', 10754, 10820],
+  ['USD', 'EUR', 9299, 9242],
+  ['GBP', 'USD', 12764, 12731],
+  ['USD', 'JPY', 1556800, 1549300],
   ['CNY', 'EUR', 1390, 1383],
 ];
 

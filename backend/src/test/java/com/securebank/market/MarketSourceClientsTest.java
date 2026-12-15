@@ -24,7 +24,7 @@ class MarketSourceClientsTest {
     void frankfurterZamanSerisi() {
         RestClient.Builder builder = RestClient.builder().baseUrl("https://fx.test/v1");
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
-        server.expect(requestTo("https://fx.test/v1/2026-12-10..2026-12-14?base=EUR&symbols=USD,TRY,CNY"))
+        server.expect(requestTo("https://fx.test/v1/2026-12-10..2026-12-14?base=EUR&symbols=" + FxPair.SOURCE_SYMBOLS))
                 .andRespond(withSuccess("""
                         {"amount":1.0,"base":"EUR","start_date":"2026-12-10","end_date":"2026-12-14",
                          "rates":{"2026-12-14":{"CNY":7.1966,"TRY":55.0944,"USD":1.0754},

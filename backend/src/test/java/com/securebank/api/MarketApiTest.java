@@ -13,6 +13,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -38,13 +39,24 @@ class MarketApiTest extends ApiTestSupport {
     private final MarketProperties props = new MarketProperties(false, null, null, 30, Duration.ZERO,
             Duration.ofSeconds(1), Duration.ofHours(3));
 
-    /** İki yayın günü: 3 gün önce ve bugün (ECB 11.12 ve 14.12 değerleri). */
+    /**
+     * İki yayın günü: 3 gün önce ve bugün. USD/TRY/CNY ECB'nin 11.12 ve 14.12 değerleri; GBP/CHF/JPY/CAD temsili
+     * (12 çiftin hepsi oluşsun).
+     */
     static FxRateSource ecb(LocalDate today) {
+        Map<String, BigDecimal> others = Map.of("GBP", new BigDecimal("0.8425"), "CHF", new BigDecimal("0.9380"),
+                "JPY", new BigDecimal("167.42"), "CAD", new BigDecimal("1.4870"));
         return (from, to) -> List.of(
-                new FxRateSource.EurRates(today.minusDays(3), Map.of("USD", new BigDecimal("1.0820"),
-                        "TRY", new BigDecimal("55.4064"), "CNY", new BigDecimal("7.2284"))),
-                new FxRateSource.EurRates(today, Map.of("USD", new BigDecimal("1.0754"),
-                        "TRY", new BigDecimal("55.0944"), "CNY", new BigDecimal("7.1966"))));
+                new FxRateSource.EurRates(today.minusDays(3), merge(others, Map.of("USD", new BigDecimal("1.0820"),
+                        "TRY", new BigDecimal("55.4064"), "CNY", new BigDecimal("7.2284")))),
+                new FxRateSource.EurRates(today, merge(others, Map.of("USD", new BigDecimal("1.0754"),
+                        "TRY", new BigDecimal("55.0944"), "CNY", new BigDecimal("7.1966")))));
+    }
+
+    private static Map<String, BigDecimal> merge(Map<String, BigDecimal> a, Map<String, BigDecimal> b) {
+        var all = new HashMap<>(a);
+        all.putAll(b);
+        return all;
     }
 
     /** Sadece THYAO ve ASELS gelir, diğer 98 sembol hata verir (kısmi başarı). */
@@ -76,8 +88,11 @@ class MarketApiTest extends ApiTestSupport {
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(response.headers().firstValue("Cache-Control")).hasValueSatisfying(
                 v -> assertThat(v).contains("max-age=60").contains("private"));
-        List<String> pairs = json(response, "$.pairs[*].base");
-        assertThat(pairs).containsExactly("USD", "EUR", "USD", "CNY", "CNY");
+        List<String> bases = json(response, "$.pairs[*].base");
+        List<String> quotes = json(response, "$.pairs[*].quote");
+        assertThat(bases).hasSize(12);
+        assertThat(bases.subList(0, 3)).containsExactly("USD", "EUR", "GBP");
+        assertThat(quotes).contains("TRY", "USD", "EUR", "JPY");
         assertThat(json(response, "$.pairs[0].quote").toString()).isEqualTo("TRY");
         assertThat(json(response, "$.pairs[0].rate").toString()).isEqualTo("51.2315");
         assertThat(json(response, "$.pairs[0].change").toString()).isEqualTo("0.0241");

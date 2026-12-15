@@ -4,7 +4,7 @@ import { lazy, Suspense, useState } from 'react';
 import { pairLabel } from '../../domain/market';
 import { ErrorState } from '../../shared/ui/ErrorState';
 import { formatDateTime } from './format';
-import { FxCard } from './FxCard';
+import { FxCarousel } from './FxCarousel';
 import { FxChart } from './FxChart';
 import { useFxBoard, useStockBoard } from './queries';
 
@@ -50,7 +50,7 @@ export function MarketsSection() {
 
   return (
     <>
-      <section aria-labelledby="doviz-kurlari" className="space-y-3">
+      <div className="space-y-3">
         <h2
           id="doviz-kurlari"
           className="text-sm font-semibold tracking-wide text-fg-muted uppercase"
@@ -70,26 +70,17 @@ export function MarketsSection() {
         {fx.isSuccess && (
           <>
             <UpdatedAt {...fx.data} />
-            <ul
-              className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5"
-              aria-label="Döviz kurları"
-            >
-              {pairs.map((pair) => (
-                <li key={pairLabel(pair)}>
-                  <FxCard
-                    pair={pair}
-                    selected={pair === active}
-                    onSelect={() => {
-                      setSelected(pairLabel(pair));
-                    }}
-                  />
-                </li>
-              ))}
-            </ul>
+            <FxCarousel
+              pairs={pairs}
+              selected={active}
+              onSelect={(pair) => {
+                setSelected(pairLabel(pair));
+              }}
+            />
             {active && <FxChart pair={active} />}
           </>
         )}
-      </section>
+      </div>
 
       <section aria-labelledby="bist-100" className="space-y-3">
         <h2 id="bist-100" className="text-sm font-semibold tracking-wide text-fg-muted uppercase">

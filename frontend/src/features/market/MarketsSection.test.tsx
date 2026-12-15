@@ -24,43 +24,40 @@ describe('Hesaplarım · piyasalar (ui-refactors-2)', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('beş kur kartı: son kur, değişim ve yön', async () => {
+  it('12 kur kartı slider içinde; ilk kart USD/TRY: son kur, değişim ve yön', async () => {
     renderRoute('/accounts');
-    const list = await screen.findByRole('list', { name: 'Döviz kurları' });
-    const cards = within(list).getAllByRole('button');
-    expect(cards.map((c) => c.textContent.slice(0, 7))).toEqual([
-      'USD/TRY',
-      'EUR/TRY',
-      'USD/EUR',
-      'CNY/TRY',
-      'CNY/EUR',
-    ]);
-    const usdTry = within(list).getByRole('button', { name: /USD\/TRY/ });
+    const carousel = await screen.findByRole('region', { name: 'Döviz kurları' });
+    const slides = within(carousel)
+      .getAllByRole('group', { hidden: true })
+      .filter((g) => g.getAttribute('aria-roledescription') === 'slide');
+    expect(slides).toHaveLength(12);
+    const usdTry = within(carousel).getByRole('button', { name: /USD\/TRY/ });
     expect(usdTry).toHaveTextContent('51,2315');
     expect(usdTry).toHaveTextContent('+%0,05');
     expect(usdTry).toHaveTextContent('+0,0241, önceki güne göre yükseldi');
-    expect(within(list).getByRole('button', { name: /EUR\/TRY/ })).toHaveTextContent('−%0,56');
   });
 
   it('kart seçilince alttaki grafik o çifti gösterir', async () => {
     renderRoute('/accounts');
-    const list = await screen.findByRole('list', { name: 'Döviz kurları' });
-    expect(within(list).getByRole('button', { name: /USD\/TRY/ })).toHaveAttribute(
+    const carousel = await screen.findByRole('region', { name: 'Döviz kurları' });
+    expect(within(carousel).getByRole('button', { name: /USD\/TRY/ })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
     expect(screen.getByRole('img', { name: /^USD\/TRY kuru/ })).toBeInTheDocument();
 
-    await userEvent.click(within(list).getByRole('button', { name: /CNY\/EUR/ }));
+    // jsdom'da ekranda 1 kart: elle sonrakine geç, görünen kartı seç
+    await userEvent.click(within(carousel).getByRole('button', { name: 'Sonraki kur' }));
+    await userEvent.click(within(carousel).getByRole('button', { name: /EUR\/TRY/ }));
 
-    expect(within(list).getByRole('button', { name: /CNY\/EUR/ })).toHaveAttribute(
+    expect(within(carousel).getByRole('button', { name: /EUR\/TRY/ })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
-    expect(screen.getByRole('img', { name: /^CNY\/EUR kuru/ })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: /^EUR\/TRY kuru/ })).toBeInTheDocument();
     // Grafiğin metin karşılığı: ekran okuyucu için günlük değer tablosu
-    expect(screen.getByRole('table', { name: 'CNY/EUR günlük kurlar' })).toHaveTextContent(
-      '0,1390',
+    expect(screen.getByRole('table', { name: 'EUR/TRY günlük kurlar' })).toHaveTextContent(
+      '55,0944',
     );
   });
 

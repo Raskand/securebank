@@ -3,8 +3,11 @@ package com.securebank.market;
 import java.math.BigDecimal;
 import java.math.MathContext;
 import java.math.RoundingMode;
+import java.util.Arrays;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Ekranda gösterilen kur çiftleri. Kaynak (ECB) kurları EUR bazında yayınlar: 1 EUR = x USD / y TRY / z CNY. Diğer
@@ -15,14 +18,29 @@ import java.util.Optional;
  * saklama ölçeğine (8 hane) yuvarla. HALF_EVEN ("banker's rounding"): çok sayıda yuvarlamada yukarı kayma birikmesin.
  */
 public enum FxPair {
+    // Ekran sırası: önce TL karşılıkları, sonra çapraz kurlar
     USD_TRY("USD", "TRY"),
     EUR_TRY("EUR", "TRY"),
-    USD_EUR("USD", "EUR"),
+    GBP_TRY("GBP", "TRY"),
+    CHF_TRY("CHF", "TRY"),
     CNY_TRY("CNY", "TRY"),
+    JPY_TRY("JPY", "TRY"),
+    CAD_TRY("CAD", "TRY"),
+    EUR_USD("EUR", "USD"),
+    USD_EUR("USD", "EUR"),
+    GBP_USD("GBP", "USD"),
+    USD_JPY("USD", "JPY"),
     CNY_EUR("CNY", "EUR");
 
-    /** Kaynaktan istenen para birimleri (EUR bazında). */
-    public static final String SOURCE_SYMBOLS = "USD,TRY,CNY";
+    /**
+     * Kaynaktan istenen para birimleri (EUR bazında), çiftlerden türetilir: yeni bir çift eklemek tek satır. Enum'da
+     * static alan sabitlerden SONRA ilklenir, bu yüzden {@code values()} burada güvenle çağrılır.
+     */
+    public static final String SOURCE_SYMBOLS = Arrays.stream(values())
+            .flatMap(p -> Stream.of(p.base, p.quote))
+            .filter(c -> !"EUR".equals(c))
+            .distinct()
+            .collect(Collectors.joining(","));
     public static final int STORED_SCALE = 8;
 
     private final String base;

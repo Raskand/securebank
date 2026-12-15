@@ -23,6 +23,13 @@ class FxPairTest {
     }
 
     @Test
+    void kaynaktanIstenenParaBirimleriCiftlerdenTuretilir() {
+        assertThat(FxPair.SOURCE_SYMBOLS).isEqualTo("USD,TRY,GBP,CHF,CNY,JPY,CAD");
+        assertThat(FxPair.values()).hasSize(12);
+        assertThat(FxPair.EUR_USD.rateFrom(ECB)).contains(new BigDecimal("1.07540000"));
+    }
+
+    @Test
     void eksikParaBirimindeBos() {
         assertThat(FxPair.CNY_TRY.rateFrom(Map.of("TRY", new BigDecimal("55.0944")))).isEmpty();
     }
