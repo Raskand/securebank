@@ -30,6 +30,11 @@ export const Endpoints = {
     limits: (iban: Iban) => `/accounts/${seg(iban)}/limits`,
     monthlySummary: (iban: Iban) => `/accounts/${seg(iban)}/monthly-summary`,
   },
+  /** ui-refactors-2: saatlik toplanan piyasa verisi (backend DB'den okur) */
+  markets: {
+    fx: '/markets/fx',
+    stocks: '/markets/stocks',
+  },
   transfers: {
     create: '/transfers',
     detail: (id: string) => `/transfers/${seg(id)}`,

@@ -4,10 +4,9 @@ import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import type { Account } from '../domain/account';
 import { AccountSwitcher } from '../features/accounts/AccountSwitcher';
-import { BalanceSummary } from '../features/accounts/BalanceSummary';
 import { OpenAccountDialog } from '../features/accounts/OpenAccountDialog';
-import { useAccountSummary, useAccounts } from '../features/accounts/queries';
-import { userMessage } from '../services/http/errors';
+import { useAccounts } from '../features/accounts/queries';
+import { MarketsSection } from '../features/market/MarketsSection';
 import { Plus, WalletMinimal } from 'lucide-react';
 import { maskIban } from '../shared/lib/format';
 import { useService } from '../services/container/useService';
@@ -30,7 +29,6 @@ function pickSelected(
 
 export function AccountsPage() {
   const accounts = useAccounts();
-  const summary = useAccountSummary();
   // Seçim URL'de (?hesap=<id>): sayfa yenilense de seçili hesap korunur. IBAN değil id taşınır.
   const [params, setParams] = useSearchParams();
   const [openingAccount, setOpeningAccount] = useState(false);
@@ -43,7 +41,6 @@ export function AccountsPage() {
     <section className="space-y-6">
       <PageHeader
         title="Hesaplarım"
-        description="Hesabını seç; bakiyeni gör, para gönder."
         actions={
           <Button
             variant="outlined"
@@ -70,21 +67,6 @@ export function AccountsPage() {
           });
         }}
       />
-
-      <section aria-labelledby="toplam-varliklar" className="space-y-3">
-        <h2
-          id="toplam-varliklar"
-          className="text-sm font-semibold tracking-wide text-fg-muted uppercase"
-        >
-          Toplam varlıklar
-        </h2>
-        <BalanceSummary
-          summary={summary.data}
-          loading={summary.isPending}
-          error={summary.isError ? userMessage(summary.error) : undefined}
-          onRetry={() => void summary.refetch()}
-        />
-      </section>
 
       {accounts.isPending && (
         <div className="max-w-2xl" aria-busy="true">
@@ -114,6 +96,9 @@ export function AccountsPage() {
             description="Hesap açıldığında burada görünecek."
           />
         ))}
+
+      {/* ui-refactors-2: piyasa verisi (backend saatlik toplar, DB'den okur) */}
+      <MarketsSection />
     </section>
   );
 }

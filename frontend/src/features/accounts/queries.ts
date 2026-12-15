@@ -46,15 +46,6 @@ export function useAccounts() {
   });
 }
 
-export function useAccountSummary() {
-  const accounts = useService(Tokens.accounts);
-  return useQuery({
-    queryKey: accountKeys.summary(),
-    queryFn: ({ signal }) => accounts.summary(signal),
-    staleTime: BALANCE_STALE_TIME,
-  });
-}
-
 export function useAccount(iban: Iban | undefined) {
   const accounts = useService(Tokens.accounts);
   return useQuery({

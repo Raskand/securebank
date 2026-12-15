@@ -11,6 +11,7 @@ import {
   AccountSummaryListSchema,
   MonthlySummarySchema,
 } from './account';
+import { FxBoardSchema, StockBoardSchema } from './market';
 import { CurrencySchema } from './money';
 import { StatementSchema } from './statement';
 import { TransactionPageSchema, TransactionStatusSchema } from './transaction';
@@ -79,6 +80,9 @@ describe('contract/examples ↔ zod şemaları', () => {
     ['problem-daily-limit.json', ProblemDetailSchema],
     ['problem-insufficient-balance.json', ProblemDetailSchema],
     ['problem-validation.json', ProblemDetailSchema],
+    // ui-refactors-2
+    ['markets-fx.json', FxBoardSchema],
+    ['markets-stocks.json', StockBoardSchema],
   ] as const)('%s', (file, schema) => {
     expect(schema.safeParse(example(file)).error).toBeUndefined();
   });
