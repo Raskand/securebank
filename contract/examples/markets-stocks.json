@@ -1,0 +1,19 @@
+{
+  "index": "BIST 100",
+  "source": "Yahoo Finance",
+  "updatedAt": "2026-12-15T11:05:41.902Z",
+  "stale": false,
+  "stocks": [
+    {
+      "symbol": "THYAO",
+      "name": "Türk Hava Yolları",
+      "currency": "TRY",
+      "price": "292.25",
+      "change": "3.75",
+      "changePct": "1.30",
+      "volume": "31250000",
+      "marketTime": "2026-12-14T12:00:00Z",
+      "history": ["288.50", "292.25"]
+    }
+  ]
+}

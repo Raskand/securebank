@@ -36,6 +36,18 @@ securebank:
       USD: 5000.00
       EUR: 5000.00
 
+  # ui-refactors-2 (JOB-107): piyasa verisi (kurlar + BIST 100). Saatlik toplanır, DB'ye yazılır, API DB'den okur.
+  # Testlerde kapalı (src/test/resources/config/application.yml): testler internete çıkmaz.
+  market:
+    enabled: ${MARKET_SYNC_ENABLED:true}
+    fx-url: https://api.frankfurter.dev/v1
+    stocks-url: https://query1.finance.yahoo.com
+    history-days: 30
+    request-pause: 300ms
+    timeout: 10s
+    stale-after: 3h
+    cron: "0 5 * * * *"
+
 server:
   # Hata yanıtlarında stack trace ve exception mesajı dışarı sızmasın
   error:
