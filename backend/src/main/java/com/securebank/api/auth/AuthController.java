@@ -2,6 +2,7 @@ package com.securebank.api.auth;
 
 import com.securebank.app.CurrentUserProvider;
 import com.securebank.core.model.User;
+import com.securebank.security.AuthExceptions.AuthUnavailableException;
 import com.securebank.security.AuthExceptions.RefreshInvalidException;
 import com.securebank.security.AuthProperties;
 import com.securebank.security.AuthService;
@@ -141,11 +142,23 @@ public class AuthController {
      */
     @PostMapping("/logout")
     @Operation(summary = "Çıkış", description = "Access token anında geçersiz (jti kara listede), refresh token silinir.")
-    public ResponseEntity<Void> logout(@CookieValue(name = REFRESH_COOKIE, required = false) String refreshToken) {
+    public ResponseEntity<?> logout(@CookieValue(name = REFRESH_COOKIE, required = false) String refreshToken) {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         JwtService.Claims access = authentication != null
                 && authentication.getDetails() instanceof JwtService.Claims claims ? claims : null;
-        auth.logout(access, refreshToken);
+        try {
+            auth.logout(access, refreshToken);
+        } catch (AuthUnavailableException e) {
+            // Gün 15 fix: sunucu tarafı iptal başarısız olsa da tarayıcıdaki cookie silinsin; yanıt yine 503
+            ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE,
+                    "Çıkış tamamlanamadı. Lütfen tekrar dene.");
+            problem.setTitle("Hizmet kullanılamıyor");
+            problem.setProperty("code", e.code());
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .header(HttpHeaders.SET_COOKIE, clearedCookie().toString())
+                    .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                    .body(problem);
+        }
         return ResponseEntity.noContent().header(HttpHeaders.SET_COOKIE, clearedCookie().toString()).build();
     }
 

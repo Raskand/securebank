@@ -123,7 +123,12 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
             problem.setProperty("dailyLimit", MoneyResponse.from(limit.limit()));
             problem.setProperty("remainingToday", MoneyResponse.from(limit.remaining()));
         }
-        log.info("İş kuralı reddi: {} {}", status.value(), e.code());
+        if (status.is5xxServerError()) {
+            // Gün 15 fix (Gün 14 denetimi): altyapı hatası iş kuralı reddi değil; asıl neden (cause) log'da, alarm ERROR'a
+            log.error("Altyapı hatası: {} {}", status.value(), e.code(), e);
+        } else {
+            log.info("İş kuralı reddi: {} {}", status.value(), e.code());
+        }
         return ResponseEntity.status(status).body(problem);
     }
 

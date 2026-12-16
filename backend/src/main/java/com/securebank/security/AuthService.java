@@ -104,7 +104,8 @@ public class AuthService {
             throw new AuthUnavailableException(redisDown);
         }
         if (attempts.isOverLimit(attempt)) {
-            audit.record("LOGIN_LOCKED", normalized, "ip=" + clientIp);
+            // Gün 15 fix (Gün 14 denetimi): kilit kararı Redis'ten geldi; DB kapalıyken audit 423'ü 500'e çevirmesin
+            auditQuietly("LOGIN_LOCKED", normalized, "ip=" + clientIp);
             throw new LoginLockedException(attempts.lockRemaining(normalized));
         }
         SecureBankUserDetails details;
@@ -132,11 +133,23 @@ public class AuthService {
      * daha önce kullanılmışsa 401 {@code REFRESH_INVALID}: önyüz "oturumun sona erdi" deyip girişe yönlendirir.
      */
     public LoginResult refresh(String refreshToken) {
-        User user = refreshTokens.consume(refreshToken)
-                .flatMap(users::findById)
-                .orElseThrow(RefreshInvalidException::new);
-        audit.record("TOKEN_REFRESH", user.getUsername(), "");
-        return tokensFor(user);
+        RefreshTokenService.Consumed consumed;
+        try {
+            consumed = refreshTokens.consume(refreshToken).orElseThrow(RefreshInvalidException::new);
+        } catch (DataAccessException redisDown) {
+            throw new AuthUnavailableException(redisDown);
+        }
+        // Gün 15 fix: token tüketildi. Buradan sonraki bir ALTYAPI hatasında token geri konur (oturum kesinti yüzünden
+        // yanmasın, tekrar deneme çalışsın); yanıt 503. Kullanıcı yoksa (silinmiş) token geri konmaz: 401.
+        try {
+            User user = users.findById(consumed.userId()).orElseThrow(RefreshInvalidException::new);
+            LoginResult result = tokensFor(user);
+            auditQuietly("TOKEN_REFRESH", user.getUsername(), "");
+            return result;
+        } catch (DataAccessException infrastructure) {
+            restoreQuietly(consumed);
+            throw new AuthUnavailableException(infrastructure);
+        }
     }
 
     /**
@@ -144,10 +157,34 @@ public class AuthService {
      * Redis'ten silinir. İkisi de verilmeyebilir (süresi dolmuş oturumdan çıkış): eldekiler iptal edilir.
      */
     public void logout(JwtService.Claims access, String refreshToken) {
+        // Gün 15 fix: iki iptal BİRBİRİNDEN BAĞIMSIZ denenir; biri hata verse diğeri yine yapılır. Biri bile başarısızsa
+        // 503: önyüz "çıkış tamamlanamadı" der, başarılı gibi davranmaz (ortak bilgisayarda oturum açık kalmasın).
+        boolean ok = true;
         if (access != null) {
-            blacklist.revoke(access.jti(), access.expiresAt());
+            try {
+                blacklist.revoke(access.jti(), access.expiresAt());
+            } catch (RuntimeException e) {
+                log.error("Çıkış: access token kara listeye yazılamadı", e);
+                ok = false;
+            }
         }
-        refreshTokens.revoke(refreshToken);
+        try {
+            refreshTokens.revoke(refreshToken);
+        } catch (RuntimeException e) {
+            log.error("Çıkış: refresh token silinemedi", e);
+            ok = false;
+        }
+        if (!ok) {
+            throw new AuthUnavailableException(null);
+        }
+    }
+
+    private void restoreQuietly(RefreshTokenService.Consumed consumed) {
+        try {
+            refreshTokens.restore(consumed);
+        } catch (RuntimeException e) {
+            log.error("Refresh token geri konamadı (kullanıcı yeniden giriş yapmalı)", e);
+        }
     }
 
     /**

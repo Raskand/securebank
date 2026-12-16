@@ -14,6 +14,11 @@ import com.securebank.core.repository.UserRepository;
 import com.securebank.persistence.AuthAuditLog;
 import com.securebank.security.AuthExceptions.AuthUnavailableException;
 import com.securebank.security.AuthExceptions.InvalidCredentialsException;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -109,5 +114,48 @@ class AuthServiceTest {
 
         verify(attempts).failed("aras", 2L);
         verify(attempts, never()).release(anyString());
+    }
+
+    // ---- Gün 15 fix ----
+
+    @Test
+    void kilitliyseAuditYazilamasaBile423() {
+        when(attempts.reserve("aras")).thenReturn(6L);
+        when(attempts.isOverLimit(6L)).thenReturn(true);
+        doThrow(new CannotCreateTransactionException("DB kapalı")).when(audit)
+                .record(eq("LOGIN_LOCKED"), anyString(), anyString());
+
+        assertThatThrownBy(() -> auth.login("aras", "x", "127.0.0.1"))
+                .isInstanceOf(AuthExceptions.LoginLockedException.class);
+    }
+
+    @Test
+    void refreshSonrasiDbHatasindaTokenGeriKonur503() {
+        var consumed = new RefreshTokenService.Consumed("eski", UUID.randomUUID(), Duration.ofDays(6));
+        when(refreshTokens.consume("eski")).thenReturn(Optional.of(consumed));
+        when(users.findById(consumed.userId())).thenThrow(new CannotCreateTransactionException("DB kapalı"));
+
+        assertThatThrownBy(() -> auth.refresh("eski")).isInstanceOf(AuthUnavailableException.class);
+
+        verify(refreshTokens).restore(consumed);
+    }
+
+    @Test
+    void refreshKullanilmisToken401GeriKonmaz() {
+        when(refreshTokens.consume("eski")).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> auth.refresh("eski")).isInstanceOf(AuthExceptions.RefreshInvalidException.class);
+
+        verify(refreshTokens, never()).restore(any());
+    }
+
+    @Test
+    void cikistaKaraListeHatasiRefreshIptaliniEngellemez() {
+        var access = new JwtService.Claims(UUID.randomUUID(), "jti-1", Instant.now().plusSeconds(600), List.of());
+        doThrow(new RedisConnectionFailureException("Redis yok")).when(blacklist).revoke(anyString(), any());
+
+        assertThatThrownBy(() -> auth.logout(access, "refresh")).isInstanceOf(AuthUnavailableException.class);
+
+        verify(refreshTokens).revoke("refresh"); // diğer iptal yine denendi
     }
 }
