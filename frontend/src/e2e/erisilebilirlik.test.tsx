@@ -1,5 +1,6 @@
 import { screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import { IBANS } from '../mocks/data';
 import { a11yViolations } from '../test/axe';
 import { createHttpTestContainer, renderRoute } from '../test/renderRoute';
 
@@ -13,6 +14,12 @@ describe('Erişilebilirlik (axe-core)', () => {
     ['Kayıt', '/register', () => screen.findByRole('button', { name: 'Kayıt ol' })],
     ['Hesaplarım', '/accounts', () => screen.findByRole('grid', { name: 'BIST 100 hisseleri' })],
     ['Transfer', '/transfer', () => screen.findByRole('form', { name: 'Transfer formu' })],
+    // Gün 14 fix (denetim önerisi): DataGrid ve sekmeler
+    [
+      'Hesap detayı',
+      `/accounts/${IBANS.TRY}`,
+      () => screen.findByRole('tab', { name: 'Aylık özet' }),
+    ],
   ] as const)('%s ekranında ihlal yok', async (_name, path, ready) => {
     renderRoute(path, { container: createHttpTestContainer() });
     await ready();
