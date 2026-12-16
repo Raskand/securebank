@@ -7,6 +7,18 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 PORT="${PORT:-8080}"
+
+# Gün 14 fix (denetim önerisi): yerel DB/Redis verisini SORMADAN silmesin. CI'da (CI=true) onay gerekmez.
+if [ "${CI:-}" != "true" ] && [ "${1:-}" != "--evet" ]; then
+  echo "Bu betik 'docker compose down -v' ile yerel PostgreSQL ve Redis verisini SİLER."
+  echo "Devam etmek için: scripts/kurulum-smoke.sh --evet"
+  exit 2
+fi
+# 8080'de eski bir uygulama çalışıyorsa sağlık kontrolünü o yanıtlardı
+if curl -fsS "http://localhost:$PORT/actuator/health" >/dev/null 2>&1; then
+  echo "::error::localhost:$PORT zaten kullanımda (eski bir uygulama mı açık?). Kapat ya da PORT=... ver."
+  exit 1
+fi
 export SPRING_PROFILES_ACTIVE=dev
 export MARKET_SYNC_ENABLED="${MARKET_SYNC_ENABLED:-false}"   # dış kaynaklara gitmesin
 DEMO_PASSWORD="${DEV_DEMO_PASSWORD:-Demo.Sifre.2026}"         # application-dev.yml varsayılanı (sadece yerel)

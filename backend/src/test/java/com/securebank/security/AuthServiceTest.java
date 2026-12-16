@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -18,10 +19,12 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.InternalAuthenticationServiceException;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.CannotCreateTransactionException;
 
 /**
  * Gün 14 (Gün 13 fix denetimi): giriş sırasındaki ALTYAPI hatası (DB kesintisi) "şifre hatalı" sayılmamalı. Bunu
@@ -68,6 +71,31 @@ class AuthServiceTest {
         verify(attempts).release("aras");
         verify(attempts, never()).failed(anyString(), anyLong());
         verify(audit).record(eq("LOGIN_ERROR"), eq("aras"), anyString());
+    }
+
+    /** Gün 14 fix: DB kapalıyken audit de yazamaz; o hata 503'ün önüne geçip 500 üretmemeli. */
+    @Test
+    void auditYazilamasaBile503() {
+        when(attempts.reserve("aras")).thenReturn(1L);
+        when(attempts.isOverLimit(1L)).thenReturn(false);
+        when(authenticationManager.authenticate(any()))
+                .thenThrow(new InternalAuthenticationServiceException("DB bağlantısı yok"));
+        doThrow(new CannotCreateTransactionException("DB kapalı")).when(audit)
+                .record(eq("LOGIN_ERROR"), anyString(), anyString());
+
+        assertThatThrownBy(() -> auth.login("aras", "Herhangi.Sifre.1", "127.0.0.1"))
+                .isInstanceOf(AuthUnavailableException.class);
+        verify(attempts).release("aras");
+    }
+
+    /** Gün 14 fix: Redis (deneme sayacı) kapalıysa giriş açık bırakılmaz: 503, şifreye bakılmaz. */
+    @Test
+    void redisKapaliysa503SifreyeBakilmaz() {
+        when(attempts.reserve("aras")).thenThrow(new RedisConnectionFailureException("Redis yok"));
+
+        assertThatThrownBy(() -> auth.login("aras", "Herhangi.Sifre.1", "127.0.0.1"))
+                .isInstanceOf(AuthUnavailableException.class);
+        verify(authenticationManager, never()).authenticate(any());
     }
 
     @Test
