@@ -60,7 +60,8 @@ public final class AuthExceptions {
     /**
      * 503: giriş altyapısı (DB, Redis) şu an çalışmıyor. Gün 14 (Gün 13 denetimi): Spring, {@code UserDetailsService}
      * içindeki bir DB hatasını {@code InternalAuthenticationServiceException} olarak sarar; o da bir
-     * {@code AuthenticationException} olduğu için önce "şifre hatalı" sayılıyor, kullanıcı hak kaybediyordu.
+     * {@code AuthenticationException} olduğu için önce "şifre hatalı" sayılıyor, kullanıcı hak kaybediyordu. Redis
+     * (deneme sayacı) kapalıyken de 503: brute-force koruması olmadan giriş açık bırakılmaz (fail-closed).
      */
     public static final class AuthUnavailableException extends BankingException {
         private static final long serialVersionUID = 1L;
