@@ -58,5 +58,5 @@ describe('Uçtan uca: kayıt → giriş → hesap aç → transfer → ekstre (G
       const firstRow = within(grid).getAllByRole('row')[1];
       expect(firstRow).toHaveTextContent(/125,50/);
     });
-  });
+  }, 30_000); // Beş ekran + iki lazy chunk (DataGrid): CI'da varsayılan 5 sn yetmiyor
 });

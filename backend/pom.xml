@@ -73,11 +73,13 @@
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-security</artifactId>
     </dependency>
-    <!-- Gün 15: JWT (imzalama/doğrulama). Spring Security'nin kendi JWT desteğinin de kullandığı kütüphane; sürümü
-         Spring Boot BOM yönetir. Filtreyi kendimiz yazıyoruz (JwtAuthenticationFilter), resource-server starter'ı yok. -->
+    <!-- Gün 15: JWT (imzalama/doğrulama). Spring Security'nin kendi JWT desteğinin de kullandığı kütüphane.
+         Boot 4 BOM'u bu kütüphanenin sürümünü yönetmiyor (resource-server starter'ının içinde gelir), sürüm açıkça.
+         Filtreyi kendimiz yazıyoruz (JwtAuthenticationFilter), resource-server starter'ı yok. -->
     <dependency>
       <groupId>com.nimbusds</groupId>
       <artifactId>nimbus-jose-jwt</artifactId>
+      <version>10.3</version>
     </dependency>
     <!-- Actuator: /actuator/health (DB + Redis bağlantısını da kontrol eder) -->
     <dependency>
