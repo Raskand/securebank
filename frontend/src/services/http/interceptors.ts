@@ -45,7 +45,7 @@ export function refreshOn401Interceptor(options: {
   /** Yeni bir token yazılınca (login, refresh) "oturum düştü" bayrağı sıfırlanır. */
   tokens?: TokenStore | undefined;
 }): HttpInterceptor {
-  let inFlight: Promise<boolean> | null = null;
+  let inFlight: Promise<boolean | 'error'> | null = null;
   /**
    * Oturum düştü olayı bir "patlamada" TEK kez yayınlanır. Aynı anda 5 istek 401 alıp refresh de başarısız olursa
    * 5 kez değil 1 kez login'e yönlendirilir ve tek bildirim gösterilir.
@@ -63,12 +63,13 @@ export function refreshOn401Interceptor(options: {
     options.events.emit('session:expired', { reason });
   };
 
-  const refreshOnce = (): Promise<boolean> => {
+  /** Gün 15 fix: 'error' = refresh yapılamadı (ağ, 5xx); oturum bitti DEĞİL, kullanıcı girişe atılmaz. */
+  const refreshOnce = (): Promise<boolean | 'error'> => {
     inFlight ??= options
       .refresh()
-      .catch(() => false)
+      .catch((): 'error' => 'error')
       .then((ok) => {
-        if (ok) expiredAnnounced = false;
+        if (ok === true) expiredAnnounced = false;
         return ok;
       })
       .finally(() => {
@@ -89,7 +90,9 @@ export function refreshOn401Interceptor(options: {
       }
 
       const refreshed = await refreshOnce();
-      if (refreshed) return 'retry';
+      if (refreshed === true) return 'retry';
+      // Geçici kesinti: asıl 401 çağırana gider (ekrandaki "tekrar dene"), oturum kapatılmaz
+      if (refreshed === 'error') return 'continue';
       announceExpired('refresh-failed');
       return 'continue';
     },

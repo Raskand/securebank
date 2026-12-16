@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it } from 'vitest';
 import { IBANS } from '../../mocks/data';
 import { mockAuth } from '../../mocks/handlers';
@@ -160,5 +161,95 @@ describe('Roller (Gün 15)', () => {
     await user.click(screen.getByRole('button', { name: 'Dondur' }));
 
     expect(await screen.findByText(/hesabı donduruldu/)).toHaveTextContent('TR56 ****');
+  });
+});
+
+describe('Gün 15 fix: refresh yarışı ve kesintiler', () => {
+  it('StrictMode (dev) açılışta effect iki kez çalışsa da TEK refresh gider, oturum düşmez', async () => {
+    mockAuth.enforced = true;
+    const refreshes = countRefreshes();
+
+    renderRoute('/accounts', { container: createHttpTestContainer(), strict: true });
+
+    expect(await screen.findByRole('button', { name: /Hesap seç/ })).toBeInTheDocument();
+    expect(refreshes).toHaveLength(1);
+    expect(mockSession.get()).not.toBeNull(); // rotasyonda kaybeden istek cookie'yi silmedi
+  });
+
+  it('aynı anda iki refresh çağrısı (açılış + 401) tek isteği paylaşır', async () => {
+    mockSession.set({ id: '0a6f1b2c-3d4e-4f50-8a1b-2c3d4e5f6a7b', username: 'aras', role: 'CUSTOMER' });
+    const container = createHttpTestContainer();
+    const refreshes = countRefreshes();
+    const auth = container.resolve(Tokens.auth);
+
+    const results = await Promise.all([auth.refresh(), auth.refresh()]);
+
+    expect(results).toEqual([true, true]);
+    expect(refreshes).toHaveLength(1);
+  });
+
+  it('açılışta sunucuya ulaşılamazsa girişe atmaz: "Tekrar dene" ile oturum geri gelir', async () => {
+    let calls = 0;
+    server.use(
+      http.post('*/api/auth/refresh', () => {
+        calls += 1;
+        return calls === 1
+          ? HttpResponse.json(
+              { status: 503, title: 'Hizmet kullanılamıyor' },
+              { status: 503, headers: { 'Content-Type': 'application/problem+json' } },
+            )
+          : undefined; // asıl handler
+      }),
+    );
+    const user = userEvent.setup();
+    const { router } = renderRoute('/accounts', { container: createHttpTestContainer() });
+
+    expect(await screen.findByText('Sunucuya ulaşılamıyor')).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/accounts');
+    await user.click(screen.getByRole('button', { name: 'Tekrar dene' }));
+
+    expect(await screen.findByRole('button', { name: /Hesap seç/ })).toBeInTheDocument();
+  });
+
+  it('401 sonrası refresh 5xx dönerse oturum kapatılmaz, girişe atılmaz', async () => {
+    mockAuth.enforced = true;
+    const { router } = renderRoute('/accounts', { container: createHttpTestContainer() });
+    await screen.findByRole('button', { name: /Hesap seç/ });
+    server.use(
+      http.post('*/api/auth/refresh', () =>
+        HttpResponse.json(
+          { status: 503, title: 'Hizmet kullanılamıyor' },
+          { status: 503, headers: { 'Content-Type': 'application/problem+json' } },
+        ),
+      ),
+    );
+
+    mockAuth.validTokens.clear();
+    await router.navigate(`/accounts/${IBANS.TRY}`);
+
+    // Hata ekranı/uyarısı olabilir ama oturum bitti denmez
+    await waitFor(() => {
+      expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+    });
+    expect(router.state.location.pathname).toBe(`/accounts/${IBANS.TRY}`);
+    expect(screen.queryByText(/Oturumunuz sona erdi/)).not.toBeInTheDocument();
+  });
+
+  it('çıkış başarısızsa kullanıcıya söylenir, oturum açık kalır', async () => {
+    server.use(
+      http.post('*/api/auth/logout', () =>
+        HttpResponse.json(
+          { status: 503, title: 'Hizmet kullanılamıyor', code: 'AUTH_UNAVAILABLE' },
+          { status: 503, headers: { 'Content-Type': 'application/problem+json' } },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    const { router } = renderRoute('/accounts', { container: createHttpTestContainer() });
+    await user.click(await screen.findByRole('button', { name: 'Kullanıcı menüsü' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Çıkış yap' }));
+
+    expect(await screen.findByText(/Çıkış tamamlanamadı/)).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/accounts');
   });
 });

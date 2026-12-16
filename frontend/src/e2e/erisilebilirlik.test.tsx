@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { IBANS } from '../mocks/data';
 import { a11yViolations } from '../test/axe';
@@ -15,10 +15,17 @@ describe('Erişilebilirlik (axe-core)', () => {
     ['Hesaplarım', '/accounts', () => screen.findByRole('grid', { name: 'BIST 100 hisseleri' })],
     ['Transfer', '/transfer', () => screen.findByRole('form', { name: 'Transfer formu' })],
     // Gün 14 fix (denetim önerisi): DataGrid ve sekmeler
+    // Gün 15 fix: sekmeler hesap yüklenmeden de çizilir; DataGrid'in VERİYLE gelmesini bekle
     [
       'Hesap detayı',
       `/accounts/${IBANS.TRY}`,
-      () => screen.findByRole('tab', { name: 'Aylık özet' }),
+      async () => {
+        const grid = await screen.findByRole('grid', { name: 'Hesap hareketleri' });
+        await waitFor(() => {
+          expect(within(grid).getAllByRole('row')[1]).toHaveTextContent(/₺/);
+        });
+        return grid;
+      },
     ],
   ] as const)('%s ekranında ihlal yok', async (_name, path, ready) => {
     renderRoute(path, { container: createHttpTestContainer() });
