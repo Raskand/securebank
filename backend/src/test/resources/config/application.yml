@@ -1,0 +1,5 @@
+# ui-refactors-2: testler dış kaynaklara (Frankfurter, Yahoo) istek atmasın. Spring Boot classpath:/config/application.yml'ı
+# classpath:/application.yml'ın ÜSTÜNE yükler; bu dosya sadece test classpath'inde olduğu için sadece testleri etkiler.
+securebank:
+  market:
+    enabled: false

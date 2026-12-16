@@ -4,13 +4,21 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.jayway.jsonpath.JsonPath;
 import com.securebank.core.model.Account;
+import com.securebank.market.MarketDataCollector;
+import com.securebank.market.MarketDataStore;
+import com.securebank.market.MarketProperties;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 
 /**
  * Gün 9: sözleşme testi (backend tarafı). {@code contract/examples/*.json} önyüzün zod şemalarından da geçiyor
@@ -18,6 +26,9 @@ import org.junit.jupiter.api.Test;
  * edilir: aynı alan adları, aynı JSON tipleri (tutar string, tarih string, sayaç number). Değerler önemli değil.
  */
 class ContractExamplesTest extends ApiTestSupport {
+
+    @Autowired
+    MarketDataStore marketStore;
 
     private static final Path EXAMPLES = Path.of("..", "contract", "examples");
 
@@ -55,6 +66,19 @@ class ContractExamplesTest extends ApiTestSupport {
         // Gün 11: sayfalı hareketler
         assertSameShape("transactions-page.json", get("/api/accounts/" + from.getIban() + "/transactions").body(),
                 false);
+    }
+
+    /** ui-refactors-2: piyasa uçları (kaynaklar sahte, MarketApiTest ile aynı veri). */
+    @Test
+    void piyasalar() throws Exception {
+        LocalDate today = LocalDate.now(ZoneId.of("Europe/Istanbul"));
+        var props = new MarketProperties(false, null, null, 30, Duration.ZERO, Duration.ofSeconds(1),
+                Duration.ofHours(3));
+        new MarketDataCollector(MarketApiTest.ecb(today), MarketApiTest.twoStocks(today), marketStore, props,
+                Clock.systemUTC()).collectAll();
+
+        assertSameShape("markets-fx.json", get("/api/markets/fx").body(), false);
+        assertSameShape("markets-stocks.json", get("/api/markets/stocks").body(), false);
     }
 
     @Test

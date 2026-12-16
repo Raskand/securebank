@@ -14,6 +14,7 @@ import { buildStatement } from './statement';
 import { fromCents, toCents } from './decimal';
 import { generateTrIban } from './iban';
 import { pageTransactions } from './transactionPage';
+import { buildFxBoard, buildStockBoard } from './market';
 import { computeLimits, computeMonthlySummary, istanbulToday } from './limits';
 
 /**
@@ -318,6 +319,15 @@ export const handlers = [
   http.get(`${API}/accounts/:iban/statement`, requireAuth(getStatement)),
   http.get(`${API}/accounts/:iban/limits`, requireAuth(getLimits)),
   http.get(`${API}/accounts/:iban/monthly-summary`, requireAuth(getMonthlySummary)),
+  // ui-refactors-2: piyasa verisi (backend: saatlik toplanır, DB'den okunur)
+  http.get(
+    `${API}/markets/fx`,
+    requireAuth(() => HttpResponse.json(buildFxBoard())),
+  ),
+  http.get(
+    `${API}/markets/stocks`,
+    requireAuth(() => HttpResponse.json(buildStockBoard())),
+  ),
   http.post(`${API}/transfers`, requireAuth(createTransfer)),
   http.get(`${API}/transfers/:id`, requireAuth(getTransfer)),
 

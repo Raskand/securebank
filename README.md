@@ -177,6 +177,18 @@ Okuma: hesap eşitliği ve gün aralığı **index koşulu** (Index Cond), yani 
 - Her giriş denemesi `audit_logs`'ta (`LOGIN_SUCCESS` / `LOGIN_FAILURE` / `LOGIN_LOCKED`, `REQUIRES_NEW`); şifre asla.
 - Dev: `aras` kullanıcısı, şifre `securebank.dev.demo-password` (varsayılan `Demo.Sifre.2026`).
 
+## Piyasa verisi (ui-refactors-2, JOB-107)
+
+Hesaplarım ekranının altında döviz kurları (USD/TRY, EUR/TRY, USD/EUR, CNY/TRY, CNY/EUR) ve BIST 100 tablosu var.
+
+- **Toplama:** `MarketDataCollector`, her saatin 5. dakikasında (İstanbul saati) ve uygulama açılırken bir kez çalışır.
+  - Kurlar: [Frankfurter](https://frankfurter.dev) (ECB referans kurları). Tek istekte son 30 gün çekilir, çapraz kurlar `BigDecimal` ile hesaplanır. ECB günde bir yayınlar, bu yüzden grafik günlük noktalardan oluşur.
+  - Hisseler: Yahoo Finance chart API (`THYAO.IS`). Anahtarsız ama resmi değil. Bir sembolün hatası diğerlerini durdurmaz.
+- **Saklama:** `V4__market_data.sql` (`fx_rates`, `stock_quotes`, `stock_daily_closes`, `market_sync_status`). Yazmalar upsert: aynı veriyi tekrar toplamak satır çoğaltmaz.
+- **Okuma:** `GET /api/markets/fx` ve `/api/markets/stocks` sadece DB'den okur. Kaynak çökse de son veri görünür; son başarılı toplama 3 saatten eskiyse ekranda uyarı çıkar.
+- **BIST 100 listesi:** `stock_symbols` tablosunda (2026 4. çeyrek). Endeks üç ayda bir değişir; güncelleme yeni bir migration ile yapılır.
+- **Ayarlar:** `securebank.market.*` (`application.yml`). Kapatmak için `MARKET_SYNC_ENABLED=false`. Testlerde kapalı (`src/test/resources/config/application.yml`), testler internete çıkmaz.
+
 ## 🌿 Branch akışı
 
 Detaylar için: [CONTRIBUTING.md](CONTRIBUTING.md)

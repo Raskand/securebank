@@ -1,0 +1,19 @@
+{
+  "source": "ECB (Frankfurter)",
+  "updatedAt": "2026-12-15T11:05:02.318Z",
+  "stale": false,
+  "pairs": [
+    {
+      "base": "USD",
+      "quote": "TRY",
+      "rate": "51.2315",
+      "change": "0.0241",
+      "changePct": "0.05",
+      "rateDate": "2026-12-14",
+      "history": [
+        { "date": "2026-12-11", "rate": "51.2074" },
+        { "date": "2026-12-14", "rate": "51.2315" }
+      ]
+    }
+  ]
+}

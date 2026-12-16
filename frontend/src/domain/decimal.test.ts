@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseUserAmount, toMinorUnits } from './decimal';
+import { compareDecimal, parseUserAmount, toMinorUnits } from './decimal';
 
 describe('toMinorUnits', () => {
   it.each([
@@ -32,5 +32,18 @@ describe('parseUserAmount', () => {
 
   it.each(['', 'abc', '1,234', '12.345,6.7', '1.23,45', '-5', '1,'])('tanınmaz: %s', (input) => {
     expect(parseUserAmount(input)).toBeNull();
+  });
+});
+
+describe('compareDecimal', () => {
+  it.each([
+    ['1.5', '1.50', 0],
+    ['-1.25', '0.10', -1],
+    ['-0.50', '-1.00', 1],
+    ['10845.32', '9999.99', 1],
+    ['14820000000', '9870000000', 1], // hacim: string sıralaması "9…" > "1…" derdi
+    ['0.1662', '0.16625', -1],
+  ])('%s ? %s → %i', (a, b, expected) => {
+    expect(compareDecimal(a, b)).toBe(expected);
   });
 });
