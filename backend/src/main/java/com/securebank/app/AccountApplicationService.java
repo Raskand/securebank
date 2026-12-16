@@ -5,8 +5,6 @@ import com.securebank.core.model.Account;
 import com.securebank.core.model.Transaction;
 import com.securebank.core.money.Money;
 import com.securebank.core.repository.AccountRepository;
-import com.securebank.config.CoreConfig;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.Comparator;
@@ -37,22 +35,23 @@ public class AccountApplicationService {
 
     private static final int MAX_IBAN_ATTEMPTS = 5;
     private static final int TOP_LIMIT = 5;
-    private static final Instant FAR_FUTURE = Instant.parse("9999-12-31T00:00:00Z");
 
     private final AccountRepository accounts;
     private final TransactionQueries transactionQueries;
     private final IbanGenerator ibanGenerator;
     private final CurrentUserProvider currentUser;
     private final DailyLimitPolicy dailyLimitPolicy;
+    private final BankCalendar calendar;
 
     public AccountApplicationService(AccountRepository accounts, TransactionQueries transactionQueries,
-            IbanGenerator ibanGenerator, CurrentUserProvider currentUser,
-            DailyLimitPolicy dailyLimitPolicy) {
-        this.dailyLimitPolicy = dailyLimitPolicy;
+            IbanGenerator ibanGenerator, CurrentUserProvider currentUser, DailyLimitPolicy dailyLimitPolicy,
+            BankCalendar calendar) {
         this.accounts = accounts;
         this.transactionQueries = transactionQueries;
         this.ibanGenerator = ibanGenerator;
         this.currentUser = currentUser;
+        this.dailyLimitPolicy = dailyLimitPolicy;
+        this.calendar = calendar;
     }
 
     @Transactional
@@ -90,11 +89,9 @@ public class AccountApplicationService {
      * saatine göre) → [from 00:00, to+1 00:00) anları.
      */
     public Page<Transaction> transactions(String iban, LocalDate from, LocalDate to, Pageable pageable) {
-        requireValidRange(from, to);
+        BankCalendar.InstantRange range = calendar.days(from, to);
         Account account = ownedAccount(iban);
-        Instant start = from != null ? from.atStartOfDay(CoreConfig.BANK_ZONE).toInstant() : Instant.EPOCH;
-        Instant end = to != null ? to.plusDays(1).atStartOfDay(CoreConfig.BANK_ZONE).toInstant() : FAR_FUTURE;
-        return transactionQueries.pageByIban(account.getIban(), start, end, pageable);
+        return transactionQueries.pageByIban(account.getIban(), range.start(), range.endExclusive(), pageable);
     }
 
     /** Gün 12: hesabın bugünkü limit durumu. */
@@ -105,13 +102,12 @@ public class AccountApplicationService {
     /** Gün 12: aylık özet (DB procedure'ü). Tutarlar hesabın para biriminde. */
     public MonthlySummary monthlySummary(String iban, YearMonth requested) {
         Account account = ownedAccount(iban);
-        // Gün 12 denetimi: varsayılan ay Clock'tan (sabit saatli testte deterministik), controller saat dilimi bilmesin
-        YearMonth month = requested != null ? requested : YearMonth.from(dailyLimitPolicy.today());
+        // Varsayılan ay bankacılık takviminden (Clock + Türkiye saati); controller saat dilimi bilmez
+        YearMonth month = requested != null ? requested : calendar.currentMonth();
         TransactionQueries.MonthlySummary raw = transactionQueries.monthlySummary(account.getIban(), month);
         Currency currency = account.getCurrency();
-        return new MonthlySummary(account.getIban(), month,
-                Money.of(raw.totalIncoming().setScale(2).toPlainString(), currency),
-                Money.of(raw.totalOutgoing().setScale(2).toPlainString(), currency), raw.transactionCount());
+        return new MonthlySummary(account.getIban(), month, Amounts.money(raw.totalIncoming(), currency),
+                Amounts.money(raw.totalOutgoing(), currency), raw.transactionCount());
     }
 
     public record MonthlySummary(String iban, YearMonth month, Money totalIncoming, Money totalOutgoing,
@@ -122,26 +118,18 @@ public class AccountApplicationService {
      * işlem listesi yanıtta yok (sayfalı {@link #transactions}). Kural aynı: sadece COMPLETED (Gün 4).
      */
     public StatementSummary statement(String iban, LocalDate from, LocalDate to) {
-        requireValidRange(from, to);
+        BankCalendar.InstantRange range = calendar.days(from, to);
         Account account = ownedAccount(iban);
-        Instant start = from.atStartOfDay(CoreConfig.BANK_ZONE).toInstant();
-        Instant end = to.plusDays(1).atStartOfDay(CoreConfig.BANK_ZONE).toInstant();
-        TransactionQueries.StatementTotals totals = transactionQueries.statementTotals(account.getIban(), start, end);
+        TransactionQueries.StatementTotals totals = transactionQueries.statementTotals(account.getIban(),
+                range.start(), range.endExclusive());
         Currency currency = account.getCurrency();
-        return new StatementSummary(account.getIban(), from, to,
-                Money.of(totals.totalIncoming().setScale(2).toPlainString(), currency),
-                Money.of(totals.totalOutgoing().setScale(2).toPlainString(), currency),
-                transactionQueries.topTransactions(account.getIban(), start, end, TOP_LIMIT));
+        return new StatementSummary(account.getIban(), from, to, Amounts.money(totals.totalIncoming(), currency),
+                Amounts.money(totals.totalOutgoing(), currency),
+                transactionQueries.topTransactions(account.getIban(), range.start(), range.endExclusive(), TOP_LIMIT));
     }
 
     public record StatementSummary(String iban, LocalDate from, LocalDate to, Money totalIncoming,
             Money totalOutgoing, List<Transaction> topTransactions) {}
-
-    private static void requireValidRange(LocalDate from, LocalDate to) {
-        if (from != null && to != null && from.isAfter(to)) {
-            throw new InvalidDateRangeException();
-        }
-    }
 
     Account ownedAccount(String iban) {
         return accounts.findById(Account.canonicalIban(iban))

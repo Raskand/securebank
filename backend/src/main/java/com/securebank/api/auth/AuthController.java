@@ -69,8 +69,8 @@ public class AuthController {
     }
 
     @PostMapping("/register")
-    @Operation(summary = "Kayıt ol", description = "Şifre politikası: 10–64 karakter, küçük/büyük harf, rakam, özel "
-            + "karakter, kullanıcı adını içermez. Rol her zaman CUSTOMER.")
+    @Operation(summary = "Kayıt ol", description = "Şifre politikası: 10–64 karakter ve en fazla 72 bayt (UTF-8; Türkçe "
+            + "harfler 2 bayt), küçük/büyük harf, rakam, özel karakter, kullanıcı adını içermez. Rol her zaman CUSTOMER.")
     public ResponseEntity<UserResponse> register(@Valid @RequestBody RegisterRequest request) {
         User user = auth.register(request.username(), request.password());
         return ResponseEntity.created(URI.create("/api/auth/me")).body(UserResponse.from(user));

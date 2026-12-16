@@ -1,12 +1,10 @@
 package com.securebank.app;
 
-import com.securebank.config.CoreConfig;
 import com.securebank.config.TransferLimitsProperties;
 import com.securebank.core.exception.DailyLimitExceededException;
 import com.securebank.core.model.Account;
 import com.securebank.core.money.Money;
 import java.math.BigDecimal;
-import java.time.Clock;
 import java.time.LocalDate;
 import org.springframework.stereotype.Service;
 
@@ -23,29 +21,26 @@ public class DailyLimitPolicy {
 
     private final TransactionQueries queries;
     private final TransferLimitsProperties limits;
-    private final Clock clock;
+    private final BankCalendar calendar;
 
-    public DailyLimitPolicy(TransactionQueries queries, TransferLimitsProperties limits, Clock clock) {
+    public DailyLimitPolicy(TransactionQueries queries, TransferLimitsProperties limits, BankCalendar calendar) {
         this.queries = queries;
         this.limits = limits;
-        this.clock = clock;
+        this.calendar = calendar;
     }
 
     public record DailyLimit(LocalDate day, Money limit, Money used, Money remaining) {}
 
-    /** Bankacılık günü: Türkiye saatine göre bugün. */
-    public LocalDate today() {
-        return LocalDate.now(clock.withZone(CoreConfig.BANK_ZONE));
-    }
-
     public DailyLimit limitFor(Account account) {
-        LocalDate day = today();
-        String currency = account.getCurrency().getCurrencyCode();
-        BigDecimal limit = limits.dailyFor(currency)
-                .orElseThrow(() -> new IllegalStateException("Günlük limit tanımlı değil: " + currency));
+        LocalDate day = calendar.today();
+        String code = account.getCurrency().getCurrencyCode();
+        BigDecimal limit = limits.dailyFor(code)
+                .orElseThrow(() -> new IllegalStateException("Günlük limit tanımlı değil: " + code));
         BigDecimal used = queries.dailyOutgoingTotal(account.getIban(), day);
         BigDecimal remaining = limit.subtract(used).max(BigDecimal.ZERO);
-        return new DailyLimit(day, money(limit, account), money(used, account), money(remaining, account));
+        var currency = account.getCurrency();
+        return new DailyLimit(day, Amounts.money(limit, currency), Amounts.money(used, currency),
+                Amounts.money(remaining, currency));
     }
 
     /** @throws DailyLimitExceededException bugün gönderilen + bu tutar limiti aşıyorsa */
@@ -54,9 +49,5 @@ public class DailyLimitPolicy {
         if (amount.amount().compareTo(daily.remaining().amount()) > 0) {
             throw new DailyLimitExceededException(from.getIban(), daily.limit(), daily.remaining());
         }
-    }
-
-    private static Money money(BigDecimal value, Account account) {
-        return Money.of(value.setScale(2).toPlainString(), account.getCurrency());
     }
 }
