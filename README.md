@@ -1,7 +1,7 @@
 # 🏦 SecureBank
 
 Hesaptan hesaba para transferi yapan, güvenliği ön planda tutan full stack bir bankacılık uygulaması.
-**Java 17 + Spring Boot** backend ve **React + TypeScript + MUI** önyüz, 20 günlük bir bootcamp boyunca adım adım geliştiriliyor.
+**Java 21 + Spring Boot 4** backend ve **React + TypeScript + MUI** önyüz, 20 günlük bir bootcamp boyunca adım adım geliştiriliyor.
 
 > Her gün ayrı bir branch'te geliştirilir, Pull Request ile `main`'e alınır ve her PR bir
 > yapay zekâ mentor ajanı tarafından o günün hedeflerine göre incelenir.
@@ -26,7 +26,7 @@ Hesaptan hesaba para transferi yapan, güvenliği ön planda tutan full stack bi
 **Önyüz:** React · TypeScript · Vite · MUI + MUI X DataGrid · React Router · TanStack Query ·
 React Hook Form + Zod · MSW · Vitest + React Testing Library · Playwright · nginx
 
-**Backend:** Java 17 · Spring Boot · Spring Security · Spring Data JPA / Hibernate · PostgreSQL · Flyway ·
+**Backend:** Java 21 · Spring Boot 4 · Spring Security · Spring Data JPA / Hibernate · PostgreSQL · Flyway ·
 Redis · Kafka · Spring-WS (SOAP) · Spring Cloud Gateway · Resilience4j ·
 JUnit 5 · Mockito · Testcontainers · Docker Compose · GitHub Actions
 
@@ -91,13 +91,14 @@ docker compose down -v
 cp .env.example .env
 docker compose up -d --wait
 
-# 2. Backend (dev profili: şifre varsayılanları docker-compose ile aynı)
+# 2. Backend (dev profili: şifre ve JWT anahtarı varsayılanları sadece yerel). Bu terminal meşgul kalır.
 cd backend
 SPRING_PROFILES_ACTIVE=dev mvn spring-boot:run
+# başka bir terminalde:
 curl localhost:8080/actuator/health         # {"status":"UP", ...}
-mvn verify                                  # birim + Spring Boot testleri (PostgreSQL ve Redis açık olmalı)
+(cd backend && mvn verify)                  # birim + Spring Boot testleri (PostgreSQL ve Redis açık olmalı)
 
-# 3. Önyüz
+# 3. Önyüz: YENİ bir terminalde, repo kökünden
 cd frontend
 npm install
 npm run dev                                 # http://localhost:3000, sahte backend (MSW)
@@ -109,7 +110,7 @@ Ortam değişkenleri (`.env.example`): `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `
 `MARKET_SYNC_ENABLED` (piyasa verisi toplama, varsayılan açık). Varsayılan profilde `DB_PASSWORD` zorunludur (şifrenin
 kodda varsayılanı yok); `dev` profili yerel Docker şifresini kullanır.
 
-**Sıfırdan kurulum testi (Gün 14):** yukarıdaki adımlar `scripts/kurulum-smoke.sh` ile uçtan uca denenir: `down -v` →
+**Sıfırdan kurulum testi (Gün 14):** yukarıdaki adımlar `scripts/kurulum-smoke.sh --evet` ile (yerel verileri siler; onaysız çalışmaz) uçtan uca denenir: `down -v` →
 `up --wait` → uygulama (dev) → health `UP` → demo kullanıcıyla (`aras`) giriş → hesap listesi. CI'daki `kurulum` işi
 her PR'da bunu çalıştırır; böylece "bende çalışıyordu" kurulum hataları (eksik migration, profil ayarı) merge'den önce
 yakalanır. Dev profilinde Flyway `db/demo` klasörünü de yükler, `DevDataSeeder` demo kullanıcıların şifresini
@@ -127,7 +128,11 @@ Swagger UI: http://localhost:8080/swagger-ui.html · OpenAPI: `/v3/api-docs`
 | `GET /api/accounts` · `/summary` · `/{iban}` | 200 | 404 `ACCOUNT_NOT_FOUND` (başkasının hesabı da 404) |
 | `GET /api/accounts/{iban}/transactions?from=&to=` | 200 | 400 `INVALID_DATE_RANGE` |
 | `GET /api/accounts/{iban}/statement?from=&to=` | 200 | 400, 404 |
-| `POST /api/transfers` + `Idempotency-Key` | 201 + `Location` | 400 `VALIDATION_FAILED` / `IDEMPOTENCY_KEY_REQUIRED`, 404, 409 `INSUFFICIENT_BALANCE`, 422 `SAME_ACCOUNT` / `CURRENCY_MISMATCH` / `IDEMPOTENCY_KEY_REUSED`, 423 `ACCOUNT_NOT_ACTIVE` |
+| `GET /api/accounts/{iban}/limits` · `/monthly-summary?month=` (Gün 12) | 200 | 404 |
+| `GET /api/markets/fx` · `/stocks` (ui-refactors-2) | 200 | 401 |
+| `POST /api/auth/register` · `/login` · `/refresh` · `/logout`, `GET /api/auth/me` (Gün 13, 15) | 201 / 200 / 204 | 400 `WEAK_PASSWORD`, 409 `USERNAME_TAKEN`, 401 `INVALID_CREDENTIALS` / `REFRESH_INVALID`, 423 `LOGIN_LOCKED`, 503 `AUTH_UNAVAILABLE` |
+| `POST /api/admin/accounts/{iban}/freeze` · `/unfreeze` (Gün 15, ADMIN) | 200 | 403 `FORBIDDEN`, 404 |
+| `POST /api/transfers` + `Idempotency-Key` | 201 + `Location` | 400 `VALIDATION_FAILED` / `IDEMPOTENCY_KEY_REQUIRED`, 404, 409 `INSUFFICIENT_BALANCE`, 422 `SAME_ACCOUNT` / `CURRENCY_MISMATCH` / `IDEMPOTENCY_KEY_REUSED` / `DAILY_LIMIT_EXCEEDED`, 423 `ACCOUNT_NOT_ACTIVE` |
 | `GET /api/transfers/{id}` | 200 | 404 `TRANSFER_NOT_FOUND` |
 
 - **DTO'lar record**, entity dışarı çıkmıyor. Tutarlar JSON'da **string** (`"125430.75"`), tarihler ISO-8601.
@@ -178,13 +183,14 @@ Okuma: hesap eşitliği ve gün aralığı **index koşulu** (Index Cond), yani 
 
 ## Kimlik doğrulama (Gün 13)
 
-- `POST /api/auth/register` (BCrypt + şifre politikası: 10–64 karakter, küçük/büyük harf, rakam, özel karakter, kullanıcı adını içermez), `POST /api/auth/login` (`AuthenticationManager` + kendi `UserDetailsService`'imiz), `GET /api/auth/me`, `POST /api/auth/logout`.
+- `POST /api/auth/register` (BCrypt + şifre politikası: 10–64 karakter ve en fazla 72 bayt, küçük/büyük harf, rakam, özel karakter, kullanıcı adını içermez), `POST /api/auth/login` (`AuthenticationManager` + kendi `UserDetailsService`'imiz), `GET /api/auth/me`, `POST /api/auth/logout`.
 - **Geçici `permitAll()` kalktı:** açık olanlar sadece kayıt, giriş, `/actuator/health`, Swagger. Gerisi `Authorization: Bearer <token>` ister; yoksa `401` ProblemDetail.
 - **Token (Gün 13):** Redis'te opak referans token. Gün 15'te JWT'ye geçti (aşağıda); önyüz sözleşmesi (`accessToken`, `expiresIn`, `user`) değişmedi.
 - **Brute-force:** Redis `login:fail:<ad>`. Her deneme şifre kontrolünden (BCrypt) **önce** bir Lua betiğiyle atomik `INCR` (+ ilk denemede `EXPIRE 900`) yaparak hak ayırır; 5'i aşan deneme şifreye bakılmadan `423` + `Retry-After` alır. 5. hatada TTL 15 dk'ya yenilenir (kilit her zaman tam 15 dk). Başarıda sıfırlanır. Olmayan kullanıcı adı da kilitlenir. *Gün 13 fix:* ilk sürüm önce okuyup sonra artırıyordu (check-then-act); 20 paralel istek hepsi şifre deneyebiliyordu (`paralelDenemelerSinirAsamaz`).
 - **Şifre 72 bayt:** BCrypt yalnızca ilk 72 baytı kullanır; 64 karakter sınırı Türkçe harflerle bunu aşabilir (`ş` = 2 bayt). `MAX_BYTES` kuralı backend ve önyüzde (`TextEncoder`); iki taraf `contract/examples/password-policy.json` tablosunu çalıştırır.
 - **Sızıntı yok:** kullanıcı yok / şifre yanlış aynı yanıt (durum, kod, metin); `DaoAuthenticationProvider` kullanıcı yokken de sahte karşılaştırma yapar (zamanlama farkı yok).
-- Her giriş denemesi `audit_logs`'ta (`LOGIN_SUCCESS` / `LOGIN_FAILURE` / `LOGIN_LOCKED`, `REQUIRES_NEW`); şifre asla.
+- Her giriş denemesi `audit_logs`'ta (`LOGIN_SUCCESS` / `LOGIN_FAILURE` / `LOGIN_LOCKED` / `LOGIN_ERROR`, `REQUIRES_NEW`); şifre asla.
+- **Altyapı hatası (Gün 14):** giriş sırasında DB ya da Redis kesintisi "şifre hatalı" sayılmaz: `503 AUTH_UNAVAILABLE`, ayrılan deneme hakkı geri verilir. Audit yazılamasa bile (DB kapalıyken o da yazamaz) yanıt 503 kalır; audit hatası log'a düşer.
 - Dev: `aras` (CUSTOMER) ve `admin` (ADMIN) kullanıcıları, şifre `securebank.dev.demo-password` (varsayılan `Demo.Sifre.2026`).
 
 ### JWT oturumu (Gün 15)

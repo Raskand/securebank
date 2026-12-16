@@ -13,6 +13,9 @@ import com.securebank.security.AuthExceptions.WeakPasswordException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.InternalAuthenticationServiceException;
@@ -24,6 +27,8 @@ import org.springframework.stereotype.Service;
 /** Gün 13: kayıt ve giriş. */
 @Service
 public class AuthService {
+
+    private static final Logger log = LoggerFactory.getLogger(AuthService.class);
 
     private final UserRepository users;
     private final PasswordEncoder encoder;
@@ -91,7 +96,13 @@ public class AuthService {
      */
     public LoginResult login(String username, String rawPassword, String clientIp) {
         String normalized = username.trim().toLowerCase(Locale.ROOT);
-        long attempt = attempts.reserve(normalized);
+        long attempt;
+        try {
+            attempt = attempts.reserve(normalized);
+        } catch (DataAccessException redisDown) {
+            // Gün 14 fix: Redis yoksa brute-force koruması da yok; girişi açık bırakmak (fail-open) yerine 503
+            throw new AuthUnavailableException(redisDown);
+        }
         if (attempts.isOverLimit(attempt)) {
             audit.record("LOGIN_LOCKED", normalized, "ip=" + clientIp);
             throw new LoginLockedException(attempts.lockRemaining(normalized));
@@ -103,8 +114,8 @@ public class AuthService {
             details = (SecureBankUserDetails) authentication.getPrincipal();
         } catch (InternalAuthenticationServiceException infrastructure) {
             // Önce bu: altyapı hatası "şifre hatalı" değil. Ayrılan hak geri verilir, kullanıcı kesinti yüzünden kilitlenmez
-            attempts.release(normalized);
-            audit.record("LOGIN_ERROR", normalized, "ip=" + clientIp + ", " + infrastructure.getClass().getSimpleName());
+            releaseQuietly(normalized);
+            auditQuietly("LOGIN_ERROR", normalized, "ip=" + clientIp + ", " + infrastructure.getClass().getSimpleName());
             throw new AuthUnavailableException(infrastructure);
         } catch (AuthenticationException e) {
             attempts.failed(normalized, attempt);
@@ -137,6 +148,27 @@ public class AuthService {
             blacklist.revoke(access.jti(), access.expiresAt());
         }
         refreshTokens.revoke(refreshToken);
+    }
+
+    /**
+     * Gün 14 fix: altyapı hatası dalında audit de aynı DB'ye ({@code REQUIRES_NEW}) yazıyor; DB kapalıysa o da hata
+     * verir ve asıl istisnanın (503) önüne geçip 500 üretirdi. Bu dalda audit "olursa yazılsın": hata log'a düşer.
+     */
+    private void auditQuietly(String action, String username, String detail) {
+        try {
+            audit.record(action, username, detail);
+        } catch (RuntimeException auditFailure) {
+            log.warn("{} audit kaydı yazılamadı: {}", action, auditFailure.toString());
+        }
+    }
+
+    /** Hak iadesi de Redis'e gider; Redis de kapalıysa iade yapılamaz ama yanıt yine 503 olmalı. */
+    private void releaseQuietly(String username) {
+        try {
+            attempts.release(username);
+        } catch (RuntimeException redisFailure) {
+            log.warn("Deneme hakkı geri verilemedi: {}", redisFailure.toString());
+        }
     }
 
     private LoginResult tokensFor(User user) {
