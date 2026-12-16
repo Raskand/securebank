@@ -7,6 +7,7 @@ import com.securebank.persistence.AuthAuditLog;
 import com.securebank.security.AuthExceptions.AuthUnavailableException;
 import com.securebank.security.AuthExceptions.InvalidCredentialsException;
 import com.securebank.security.AuthExceptions.LoginLockedException;
+import com.securebank.security.AuthExceptions.RefreshInvalidException;
 import com.securebank.security.AuthExceptions.UsernameTakenException;
 import com.securebank.security.AuthExceptions.WeakPasswordException;
 import java.time.Duration;
@@ -29,26 +30,34 @@ public class AuthService {
     private final PasswordPolicy policy;
     private final AuthenticationManager authenticationManager;
     private final LoginAttemptService attempts;
-    private final AccessTokenService tokens;
+    private final JwtService jwt;
+    private final RefreshTokenService refreshTokens;
+    private final TokenBlacklist blacklist;
     private final AuthAuditLog audit;
+    private final Duration accessTtl;
 
     public AuthService(UserRepository users, PasswordEncoder encoder, PasswordPolicy policy,
-            AuthenticationManager authenticationManager, LoginAttemptService attempts, AccessTokenService tokens,
-            AuthAuditLog audit) {
+            AuthenticationManager authenticationManager, LoginAttemptService attempts, JwtService jwt,
+            RefreshTokenService refreshTokens, TokenBlacklist blacklist, AuthAuditLog audit,
+            AuthProperties properties) {
         this.users = users;
         this.encoder = encoder;
         this.policy = policy;
         this.authenticationManager = authenticationManager;
         this.attempts = attempts;
-        this.tokens = tokens;
+        this.jwt = jwt;
+        this.refreshTokens = refreshTokens;
+        this.blacklist = blacklist;
         this.audit = audit;
+        this.accessTtl = properties.accessTtl();
     }
 
-    public record LoginResult(String accessToken, Duration expiresIn, User user) {
-        /** Token log'a düşmesin (record'un otomatik toString'i alanların hepsini yazar). */
+    /** Gün 15: access (JWT, 15 dk, yanıt gövdesinde) + refresh (opak, 7 gün, HttpOnly cookie'de). */
+    public record LoginResult(String accessToken, Duration expiresIn, User user, String refreshToken) {
+        /** Token'lar log'a düşmesin (record'un otomatik toString'i alanların hepsini yazar). */
         @Override
         public String toString() {
-            return "LoginResult[user=" + user.getUsername() + ", accessToken=***]";
+            return "LoginResult[user=" + user.getUsername() + ", accessToken=***, refreshToken=***]";
         }
     }
 
@@ -104,10 +113,34 @@ public class AuthService {
         }
         attempts.reset(normalized);
         audit.record("LOGIN_SUCCESS", normalized, "ip=" + clientIp);
-        return new LoginResult(tokens.issue(details.user().getId()), AccessTokenService.TTL, details.user());
+        return tokensFor(details.user());
     }
 
-    public void logout(String token) {
-        tokens.revoke(token);
+    /**
+     * Gün 15: refresh token'ı TÜKETİR (tek kullanımlık) ve yeni bir çift verir (rotasyon). Geçersiz, süresi dolmuş ya da
+     * daha önce kullanılmışsa 401 {@code REFRESH_INVALID}: önyüz "oturumun sona erdi" deyip girişe yönlendirir.
+     */
+    public LoginResult refresh(String refreshToken) {
+        User user = refreshTokens.consume(refreshToken)
+                .flatMap(users::findById)
+                .orElseThrow(RefreshInvalidException::new);
+        audit.record("TOKEN_REFRESH", user.getUsername(), "");
+        return tokensFor(user);
+    }
+
+    /**
+     * Gün 15: çıkış. Erişim token'ının {@code jti}'si kalan ömrü kadar kara listeye (anında geçersiz), refresh token
+     * Redis'ten silinir. İkisi de verilmeyebilir (süresi dolmuş oturumdan çıkış): eldekiler iptal edilir.
+     */
+    public void logout(JwtService.Claims access, String refreshToken) {
+        if (access != null) {
+            blacklist.revoke(access.jti(), access.expiresAt());
+        }
+        refreshTokens.revoke(refreshToken);
+    }
+
+    private LoginResult tokensFor(User user) {
+        JwtService.AccessToken access = jwt.issue(user);
+        return new LoginResult(access.token(), accessTtl, user, refreshTokens.issue(user.getId()));
     }
 }

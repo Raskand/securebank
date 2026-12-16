@@ -42,9 +42,15 @@ class AuthServiceTest {
     @Mock
     LoginAttemptService attempts;
     @Mock
-    AccessTokenService tokens;
+    JwtService jwt;
+    @Mock
+    RefreshTokenService refreshTokens;
+    @Mock
+    TokenBlacklist blacklist;
     @Mock
     AuthAuditLog audit;
+    @Mock
+    AuthProperties properties;
     @InjectMocks
     AuthService auth;
 

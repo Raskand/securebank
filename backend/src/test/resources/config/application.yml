@@ -3,3 +3,7 @@
 securebank:
   market:
     enabled: false
+  # Gün 15: testlere özel JWT anahtarı (gerçek bir sır değil)
+  auth:
+    jwt-secret: test-only-jwt-secret-0123456789-abcdefghij
+    allowed-origins: http://localhost:3000

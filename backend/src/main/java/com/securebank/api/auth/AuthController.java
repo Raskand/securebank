@@ -2,7 +2,10 @@ package com.securebank.api.auth;
 
 import com.securebank.app.CurrentUserProvider;
 import com.securebank.core.model.User;
+import com.securebank.security.AuthExceptions.RefreshInvalidException;
+import com.securebank.security.AuthProperties;
 import com.securebank.security.AuthService;
+import com.securebank.security.JwtService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
@@ -11,29 +14,55 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.net.URI;
+import java.time.Duration;
 import java.util.UUID;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Gün 13: kayıt, giriş, çıkış, oturumdaki kullanıcı. Önyüz sözleşmesi: {@code frontend/src/domain/auth.ts}. */
+/**
+ * Gün 13: kayıt, giriş, çıkış, oturumdaki kullanıcı. Gün 15: JWT access + HttpOnly refresh cookie, {@code /refresh}.
+ * Önyüz sözleşmesi: {@code frontend/src/domain/auth.ts}.
+ *
+ * <p><b>Refresh token neden cookie'de?</b> HttpOnly: JavaScript okuyamaz, XSS ile çalınamaz. Access token kısa ömürlü
+ * ve bellekte (önyüz), refresh ise tarayıcının cookie kasasında. Sayfa yenilenince önyüz {@code /refresh} ile yeni
+ * access token alır, kullanıcı yeniden giriş yapmaz.
+ *
+ * <p><b>Cookie'nin getirdiği CSRF riski</b> (tarayıcı cookie'yi kendiliğinden ekler) üç katmanla kapatılır:
+ * {@code SameSite=Strict} (başka siteden gelen istekte cookie gönderilmez), {@code Path=/api/auth} (cookie sadece
+ * buraya gider, para transferi uçlarına hiç gitmez) ve {@value #REFRESH_HEADER} başlığı zorunlu (HTML formu özel başlık
+ * ekleyemez; başka bir origin'den {@code fetch} eklemek isterse CORS ön kontrolü reddeder).
+ */
 @RestController
 @RequestMapping("/api/auth")
 @Tag(name = "Kimlik doğrulama")
 public class AuthController {
 
+    public static final String REFRESH_COOKIE = "sb_refresh";
+    public static final String REFRESH_HEADER = "X-SecureBank-Refresh";
+    private static final String COOKIE_PATH = "/api/auth";
+
     private final AuthService auth;
     private final CurrentUserProvider currentUser;
+    private final AuthProperties properties;
 
-    public AuthController(AuthService auth, CurrentUserProvider currentUser) {
+    public AuthController(AuthService auth, CurrentUserProvider currentUser, AuthProperties properties) {
         this.auth = auth;
         this.currentUser = currentUser;
+        this.properties = properties;
     }
 
     public record RegisterRequest(
@@ -77,18 +106,71 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    @Operation(summary = "Giriş yap", description = "Hatalı kimlik bilgisinde 401 (kullanıcı var mı yok mu belli "
-            + "değil). 5 hatalı denemeden sonra 15 dk 423 + Retry-After.")
-    public LoginResponse login(@Valid @RequestBody LoginRequest request, HttpServletRequest http) {
-        var result = auth.login(request.username(), request.password(), http.getRemoteAddr());
-        return new LoginResponse(result.accessToken(), result.expiresIn().toSeconds(), UserResponse.from(result.user()));
+    @Operation(summary = "Giriş yap", description = "Gövdede 15 dk'lık JWT (accessToken), HttpOnly cookie'de 7 günlük "
+            + "refresh token. Hatalı kimlik bilgisinde 401 (kullanıcı var mı yok mu belli değil). 5 hatalı denemeden "
+            + "sonra 15 dk 423 + Retry-After.")
+    public ResponseEntity<LoginResponse> login(@Valid @RequestBody LoginRequest request, HttpServletRequest http) {
+        return withSession(auth.login(request.username(), request.password(), http.getRemoteAddr()));
     }
 
+    /**
+     * Gün 15: yeni access token (ve yeni refresh cookie'si; eskisi artık geçersiz). Geçersizse 401 REFRESH_INVALID ve
+     * cookie silinir: önyüz "oturumun sona erdi" der.
+     */
+    @PostMapping("/refresh")
+    @Operation(summary = "Oturumu yenile", description = "HttpOnly refresh cookie'si ve " + REFRESH_HEADER
+            + " başlığı gerekir. Refresh token tek kullanımlıktır (rotasyon).")
+    public ResponseEntity<?> refresh(@CookieValue(name = REFRESH_COOKIE, required = false) String refreshToken,
+            @RequestHeader(REFRESH_HEADER) String marker) {
+        try {
+            return withSession(auth.refresh(refreshToken));
+        } catch (RefreshInvalidException e) {
+            ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, e.getMessage());
+            problem.setTitle("Kimlik doğrulama gerekli");
+            problem.setProperty("code", e.code());
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .header(HttpHeaders.SET_COOKIE, clearedCookie().toString())
+                    .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                    .body(problem);
+        }
+    }
+
+    /**
+     * Çıkış: erişim token'ı (varsa) kara listeye, refresh token (varsa) silinir, cookie temizlenir. Kimlik İSTEMEZ:
+     * access token'ı süresi dolmuş bir oturum da çıkış yapıp refresh cookie'sini iptal edebilmeli.
+     */
     @PostMapping("/logout")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    @Operation(summary = "Çıkış", description = "Token anında geçersiz olur (Redis'ten silinir).")
-    public void logout(@RequestHeader("Authorization") String authorization) {
-        auth.logout(authorization.replaceFirst("^Bearer ", "").trim());
+    @Operation(summary = "Çıkış", description = "Access token anında geçersiz (jti kara listede), refresh token silinir.")
+    public ResponseEntity<Void> logout(@CookieValue(name = REFRESH_COOKIE, required = false) String refreshToken) {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        JwtService.Claims access = authentication != null
+                && authentication.getDetails() instanceof JwtService.Claims claims ? claims : null;
+        auth.logout(access, refreshToken);
+        return ResponseEntity.noContent().header(HttpHeaders.SET_COOKIE, clearedCookie().toString()).build();
+    }
+
+    private ResponseEntity<LoginResponse> withSession(AuthService.LoginResult result) {
+        ResponseCookie cookie = refreshCookie(result.refreshToken(), properties.refreshTtl());
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, cookie.toString())
+                // Token içeren yanıt hiçbir ara katmanda saklanmasın
+                .cacheControl(CacheControl.noStore())
+                .body(new LoginResponse(result.accessToken(), result.expiresIn().toSeconds(),
+                        UserResponse.from(result.user())));
+    }
+
+    private ResponseCookie refreshCookie(String value, Duration maxAge) {
+        return ResponseCookie.from(REFRESH_COOKIE, value)
+                .httpOnly(true)
+                .secure(properties.refreshCookieSecure())
+                .sameSite("Strict")
+                .path(COOKIE_PATH)
+                .maxAge(maxAge)
+                .build();
+    }
+
+    private ResponseCookie clearedCookie() {
+        return refreshCookie("", Duration.ZERO);
     }
 
     @GetMapping("/me")
