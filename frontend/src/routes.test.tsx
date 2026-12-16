@@ -22,13 +22,14 @@ describe('route iskeleti', () => {
 
     const nav = screen.getByRole('navigation', { name: 'Ana menü' });
     expect(nav).toHaveTextContent('Para Transferi');
-    expect(nav).toHaveTextContent('Admin');
+    // Gün 15: Admin menüsü sadece ADMIN rolüne
+    expect(nav).not.toHaveTextContent('Admin');
   });
 
   it('menüden Para Transferi ekranına geçilir', async () => {
     const { router } = renderRoute('/accounts');
 
-    await userEvent.click(screen.getByRole('link', { name: 'Para Transferi' }));
+    await userEvent.click(await screen.findByRole('link', { name: 'Para Transferi' }));
 
     expect(await screen.findByRole('heading', { name: 'Para Transferi' })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/transfer');
@@ -124,7 +125,12 @@ describe('route iskeleti', () => {
 
     expect(await screen.findByRole('heading', { name: 'Giriş yap' })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/login');
-    expect(await screen.findByText('Oturumun sona erdi, tekrar giriş yap.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Oturumunuz sona erdi, tekrar giriş yapın.'),
+    ).toBeInTheDocument();
+    expect(router.state.location.state).toEqual({ from: '/accounts', reason: 'expired' });
+    // Gün 15: giriş ekranında kalıcı uyarı (toast kaybolabilir)
+    expect(screen.getByText(/Oturumunuz sona erdi\. Devam etmek için/)).toBeInTheDocument();
   });
 
   it('503 olayı servis bandını açar, düzelince kapatır', async () => {

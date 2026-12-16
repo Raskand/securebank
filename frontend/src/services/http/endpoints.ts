@@ -9,6 +9,12 @@ import type { Iban } from '../../domain/iban';
  */
 const seg = (value: string) => encodeURIComponent(value);
 
+/**
+ * Gün 15: refresh uç noktası cookie'yle çalıştığı için backend bu başlığı ister (CSRF: HTML formu özel başlık
+ * ekleyemez, başka origin'den fetch CORS ön kontrolüne takılır). Değerin anlamı yok, varlığı yeterli.
+ */
+export const REFRESH_HEADER = { 'X-SecureBank-Refresh': '1' } as const;
+
 export const Endpoints = {
   auth: {
     login: '/auth/login',
@@ -31,6 +37,11 @@ export const Endpoints = {
     monthlySummary: (iban: Iban) => `/accounts/${seg(iban)}/monthly-summary`,
   },
   /** ui-refactors-2: saatlik toplanan piyasa verisi (backend DB'den okur) */
+  /** Gün 15: yönetici (ADMIN) */
+  admin: {
+    freeze: (iban: string) => `/admin/accounts/${encodeURIComponent(iban)}/freeze`,
+    unfreeze: (iban: string) => `/admin/accounts/${encodeURIComponent(iban)}/unfreeze`,
+  },
   markets: {
     fx: '/markets/fx',
     stocks: '/markets/stocks',

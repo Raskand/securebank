@@ -87,6 +87,7 @@ export class FetchHttpClient implements HttpClient {
       const headers = new Headers({ Accept: accept });
       if (options.idempotencyKey) headers.set('Idempotency-Key', options.idempotencyKey);
       if (options.body !== undefined) headers.set('Content-Type', 'application/json');
+      for (const [name, value] of Object.entries(options.headers ?? {})) headers.set(name, value);
 
       const outgoing: OutgoingRequest = { id, method, path, url, headers, attempt };
       for (const interceptor of this.#interceptors) interceptor.beforeRequest?.(outgoing);

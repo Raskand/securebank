@@ -454,6 +454,23 @@ Kural: `pages` → `features` → `shared` / `domain` / `services` yönünde imp
 `aria-label`, renk tek başına anlam taşımaz (`StatusChip` etiketi, `MoneyText` yön adı), transfer formu sadece
 klavyeyle tamamlanabilir (testli: `TransferPage.test.tsx` → "sadece klavye").
 
+### Oturum stratejisi (Gün 15)
+
+**Access token bellekte, refresh token HttpOnly cookie'de.** Neden?
+
+| Seçenek | XSS ile çalınır mı? | Sayfa yenilenince | CSRF riski |
+|---|---|---|---|
+| Access token `localStorage`'da | **Evet** (her script okur) | Kalır | Yok |
+| Access token bellekte, refresh yok | Hayır | Oturum gider, yeniden giriş | Yok |
+| **Access bellekte + refresh HttpOnly cookie (seçilen)** | Hayır (JS cookie'yi göremez) | `/auth/refresh` ile geri gelir | `SameSite=Strict` + `Path=/api/auth` + özel başlık ile kapalı |
+
+- **`AuthProvider` (Context):** açılışta bir kez `/auth/refresh` → `/auth/me`; durum `checking` → `authenticated` / `anonymous`. `useAuth()` ile `user`, `login`, `logout`, `hasRole`.
+- **401 → tek refresh + kuyruk:** HTTP katmanında (`refreshOn401Interceptor`): aynı anda düşen istekler tek bir refresh'i bekler (single-flight; refresh token rotasyonunda ikinci refresh ilkinin token'ını geçersiz kılardı), sonra her biri yeni token'la BİR kez tekrarlanır.
+- **Refresh başarısız →** `session:expired` → `AuthProvider` `anonymous` (sebep: süre doldu) → `ProtectedRoute` girişe; giriş ekranında "Oturumunuz sona erdi", girişten sonra aynı sayfaya dönülür.
+- **`ProtectedRoute`, `RoleRoute` (ADMIN):** yetkisiz → 403 sayfası. Menü ve route'ta gizlemek kullanıcı deneyimi; asıl kontrol backend'de (`@PreAuthorize`), testte müşterinin yönetici ucunu doğrudan çağırıp 403 aldığı da doğrulanır.
+- **Çıkış:** backend'e `POST /auth/logout` (jti kara listeye, refresh cookie silinir) + önbellek ve oturuma bağlı istemci verisi temizliği.
+- **Sahte modda** (MSW) refresh cookie'sini `sessionStorage` taklit eder (`mocks/session.ts`); gerçek modda tarayıcı deposuna hiçbir token yazılmaz.
+
 ### Uçtan uca manuel senaryo (Gün 14)
 
 Gerçek backend'le (`docker compose up -d --wait`, `SPRING_PROFILES_ACTIVE=dev mvn spring-boot:run`,

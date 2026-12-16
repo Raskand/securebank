@@ -1,6 +1,7 @@
 import { UserSchema, type LoginRequest, type RegisterRequest, type User } from '../../domain/auth';
 import { passwordViolations } from '../../domain/passwordPolicy';
 import { ApiError } from '../http/errors';
+import { mockSession } from '../../mocks/session';
 import { delay } from '../mock/delay';
 import type { AuthService } from './AuthService';
 import type { TokenStore } from './TokenStore';
@@ -22,7 +23,6 @@ const DEMO_USERS: Readonly<Record<string, User>> = {
 export class InMemoryAuthService implements AuthService {
   readonly #tokens: TokenStore;
   readonly #latencyMs: number;
-  #current: User | null = null;
 
   constructor(tokens: TokenStore, options: { latencyMs?: number } = {}) {
     this.#tokens = tokens;
@@ -39,7 +39,7 @@ export class InMemoryAuthService implements AuthService {
         code: 'INVALID_CREDENTIALS',
       });
     }
-    this.#current = user;
+    mockSession.set(user); // Gün 15: refresh cookie'sinin sahte karşılığı (sayfa yenilenince oturum kalır)
     this.#tokens.set(`mock-token-${user.id}`);
     return user;
   }
@@ -65,20 +65,25 @@ export class InMemoryAuthService implements AuthService {
 
   async logout(): Promise<void> {
     await delay(this.#latencyMs);
-    this.#current = null;
+    mockSession.set(null);
     this.#tokens.set(null);
   }
 
   async currentUser(signal?: AbortSignal): Promise<User> {
     await delay(this.#latencyMs, signal);
-    if (!this.#current) throw new ApiError(401, { title: 'Oturum açılmamış' });
-    return this.#current;
+    const current = mockSession.get();
+    if (!current || !this.#tokens.get()) throw new ApiError(401, { title: 'Oturum açılmamış' });
+    return current;
   }
 
   async refresh(): Promise<boolean> {
     await delay(this.#latencyMs);
-    if (!this.#current) return false;
-    this.#tokens.set(`mock-token-${this.#current.id}-${String(Date.now())}`);
+    const current = mockSession.get();
+    if (!current) {
+      this.#tokens.set(null);
+      return false;
+    }
+    this.#tokens.set(`mock-token-${current.id}-${String(Date.now())}`);
     return true;
   }
 }

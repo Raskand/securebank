@@ -8,16 +8,21 @@ import { useForm, useWatch } from 'react-hook-form';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { z } from 'zod';
 import { LoginRequestSchema, type LoginRequest } from '../domain/auth';
+import { useAuth } from '../features/auth/authContext';
 import { PasswordField } from '../features/auth/PasswordField';
 import { formatMmSs, useCountdown, type Lock } from '../features/auth/useCountdown';
-import { useService } from '../services/container/useService';
 import { isAppError, userMessage } from '../services/http/errors';
-import { Tokens } from '../services/tokens';
 
 /** Yönlendirmeden gelen durum: kayıt sonrası kullanıcı adı, korumalı sayfadan gelindiyse dönüş adresi. */
 const LoginStateSchema = z.object({
   registered: z.string().optional(),
-  from: z.string().startsWith('/').optional(),
+  // '//kotu.site' gibi protokolsüz bir adres açık yönlendirme olurdu: tek '/' ile başlamalı
+  from: z
+    .string()
+    .regex(/^\/(?!\/)/)
+    .optional(),
+  /** Gün 15: oturum düştü (refresh başarısız) */
+  reason: z.literal('expired').optional(),
 });
 
 /** Kullanıcıya gösterilen TEK mesaj: kullanıcı yok mu, şifre mi yanlış, söylenmez (backend de söylemez). */
@@ -30,7 +35,7 @@ const INVALID_CREDENTIALS = 'Kullanıcı adı veya şifre hatalı.';
  * - `autocomplete`: `username` / `current-password` (parola yöneticileri doğru alanı doldursun).
  */
 export function LoginPage() {
-  const auth = useService(Tokens.auth);
+  const { login: signIn } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const state = LoginStateSchema.safeParse(location.state).data;
@@ -47,7 +52,7 @@ export function LoginPage() {
     lock !== null && remaining > 0 && lock.username === typedUsername.trim().toLowerCase();
   const login = useMutation({
     meta: { errorHandling: 'local' },
-    mutationFn: (request: LoginRequest) => auth.login(request),
+    mutationFn: (request: LoginRequest) => signIn(request),
   });
 
   const submit = form.handleSubmit(async (values) => {
@@ -85,6 +90,9 @@ export function LoginPage() {
       <h1 id="giris-baslik" className="text-2xl font-semibold text-fg">
         Giriş yap
       </h1>
+      {state?.reason === 'expired' && !login.isError && !login.isSuccess && (
+        <Alert severity="info">Oturumunuz sona erdi. Devam etmek için tekrar giriş yapın.</Alert>
+      )}
       {state?.registered && !login.isError && (
         <Alert severity="success">Kaydın tamamlandı. Şimdi giriş yapabilirsin.</Alert>
       )}

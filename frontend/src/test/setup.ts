@@ -18,6 +18,7 @@ afterEach(() => {
   mockAuth.validTokens.clear();
   mockAuth.registeredUsers.length = 0; // Gün 13
   mockAuth.loginFailures.clear();
+  mockAuth.logoutCalls = 0; // Gün 15
   sessionStorage.clear(); // belirsiz transfer anahtarı (useIdempotencyKey) testler arası sızmasın
 });
 afterAll(() => server.close());
