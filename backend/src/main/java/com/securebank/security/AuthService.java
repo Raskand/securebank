@@ -17,6 +17,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.transaction.TransactionException;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.InternalAuthenticationServiceException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -146,7 +147,9 @@ public class AuthService {
             LoginResult result = tokensFor(user);
             auditQuietly("TOKEN_REFRESH", user.getUsername(), "");
             return result;
-        } catch (DataAccessException infrastructure) {
+        } catch (DataAccessException | TransactionException infrastructure) {
+            // TransactionException: DB kapalıyken transaction hiç açılamazsa (CannotCreateTransactionException);
+            // DataAccessException'ın alt sınıfı DEĞİL, ayrıca yakalanmalı
             restoreQuietly(consumed);
             throw new AuthUnavailableException(infrastructure);
         }
