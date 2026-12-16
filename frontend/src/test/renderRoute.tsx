@@ -1,4 +1,5 @@
 import { render } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { AppProviders } from '../AppProviders';
 import { createQueryClient } from '../shared/lib/queryClient';
@@ -43,6 +44,8 @@ type Options = {
    * sayfalar doğrudan açılır. `null`: oturum yok (ProtectedRoute girişe yönlendirir). 'admin': yönetici.
    */
   session?: keyof typeof SESSION_USERS | null;
+  /** Gün 15 fix: React.StrictMode altında (dev'deki gibi effect'ler iki kez çalışır) */
+  strict?: boolean;
 };
 
 const SESSION_USERS = {
@@ -53,19 +56,20 @@ const SESSION_USERS = {
 /** Verilen adresi gerçek route ağacıyla, tarayıcı olmadan ve temiz bir önbellekle render eder. */
 export function renderRoute(
   path: string,
-  { container = createTestContainer(), session = 'aras' }: Options = {},
+  { container = createTestContainer(), session = 'aras', strict = false }: Options = {},
 ) {
   const seed = session === null ? null : SESSION_USERS[session];
   mockSession.set(seed ? { id: seed.id, username: seed.username, role: seed.role } : null);
   const router = createMemoryRouter(routes, { initialEntries: [path] });
   const queryClient = createQueryClient();
+  const tree = (
+    <AppProviders container={container} queryClient={queryClient}>
+      <RouterProvider router={router} />
+    </AppProviders>
+  );
   return {
     router,
     services: container,
-    ...render(
-      <AppProviders container={container} queryClient={queryClient}>
-        <RouterProvider router={router} />
-      </AppProviders>,
-    ),
+    ...render(strict ? <StrictMode>{tree}</StrictMode> : tree),
   };
 }

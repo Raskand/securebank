@@ -17,6 +17,8 @@ import { NavLink, Outlet, useNavigate } from 'react-router';
 import { BrandLogo } from '../shared/ui/BrandLogo';
 import { useAuth } from '../features/auth/authContext';
 import { navItems } from './navItems';
+import { useService } from '../services/container/useService';
+import { Tokens } from '../services/tokens';
 import { SessionWatcher } from '../shared/system/SessionWatcher';
 
 const DRAWER_WIDTH = 260;
@@ -24,6 +26,7 @@ const DRAWER_WIDTH = 260;
 export function AppLayout() {
   const navigate = useNavigate();
   const { user, logout, hasRole } = useAuth();
+  const events = useService(Tokens.events);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [userMenuAnchor, setUserMenuAnchor] = useState<HTMLElement | null>(null);
 
@@ -32,8 +35,17 @@ export function AppLayout() {
 
   const handleLogout = async () => {
     closeUserMenu();
-    // Gün 15: backend çağrısı (jti kara listeye, refresh cookie silinir) + önbellek temizliği AuthProvider'da
-    await logout();
+    // Gün 15: backend çağrısı (jti kara listeye, refresh cookie silinir) + önbellek temizliği AuthProvider'da.
+    // Gün 15 fix: başarısızsa çıkılmış gibi yapılmaz; kullanıcıya söylenir, oturum açık kalır
+    try {
+      await logout();
+    } catch {
+      events.emit('notify', {
+        severity: 'error',
+        message: 'Çıkış tamamlanamadı. Bağlantını kontrol edip tekrar dene.',
+      });
+      return;
+    }
     await navigate('/login', { replace: true });
   };
 

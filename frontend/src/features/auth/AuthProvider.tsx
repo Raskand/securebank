@@ -24,6 +24,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const auth = useService(Tokens.auth);
   const queryClient = useQueryClient();
   const [state, setState] = useState<AuthState>({ status: 'checking' });
+  // "Tekrar dene" açılıştaki kontrolü yeniden çalıştırır (effect bağımlılığı)
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const run = { cancelled: false };
@@ -35,14 +37,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (!run.cancelled)
           setState(user ? { status: 'authenticated', user } : { status: 'anonymous' });
       } catch {
-        if (!run.cancelled) setState({ status: 'anonymous' });
+        // Gün 15 fix: ağ/5xx "oturum yok" değil; cookie hâlâ geçerli olabilir. Girişe atmak yerine "tekrar dene"
+        if (!run.cancelled) setState({ status: 'unavailable' });
       }
     })();
     return () => {
       run.cancelled = true;
       controller.abort();
     };
-  }, [auth]);
+  }, [auth, attempt]);
+
+  const retry = useCallback(() => {
+    setState({ status: 'checking' });
+    setAttempt((n) => n + 1);
+  }, []);
 
   useAppEvent('session:expired', () => {
     setState({ status: 'anonymous', reason: 'expired' });
@@ -59,20 +67,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [auth, queryClient],
   );
 
+  /**
+   * Gün 15 fix: çıkış başarısızsa HATA FIRLATIR ve oturum açık kalır; çağıran ("Çıkış yap" menüsü) kullanıcıya söyler.
+   * Önceden hata yutulup çıkılmış gibi davranılıyordu: HttpOnly cookie tarayıcıda kalırsa, ortak bilgisayarda sonraki
+   * kişi sayfayı yenileyince önceki kullanıcının oturumu açılırdı.
+   */
   const logout = useCallback(async () => {
-    try {
-      await auth.logout(); // backend: jti kara listeye, refresh cookie silinir
-    } catch {
-      // Sunucu çıkışı başarısız olsa da istemcide oturum kapanır (token bellekten silindi)
-    }
+    await auth.logout(); // backend: jti kara listeye, refresh cookie silinir
     clearClientSession(queryClient);
     setState({ status: 'anonymous' });
   }, [auth, queryClient]);
 
   const value = useMemo<AuthContextValue>(() => {
     const user = state.status === 'authenticated' ? state.user : null;
-    return { state, user, login, logout, hasRole: (role) => user?.role === role };
-  }, [state, login, logout]);
+    return { state, user, login, logout, retry, hasRole: (role) => user?.role === role };
+  }, [state, login, logout, retry]);
 
   return <AuthContext value={value}>{children}</AuthContext>;
 }

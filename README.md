@@ -469,7 +469,10 @@ klavyeyle tamamlanabilir (testli: `TransferPage.test.tsx` → "sadece klavye").
 - **Refresh başarısız →** `session:expired` → `AuthProvider` `anonymous` (sebep: süre doldu) → `ProtectedRoute` girişe; giriş ekranında "Oturumunuz sona erdi", girişten sonra aynı sayfaya dönülür.
 - **`ProtectedRoute`, `RoleRoute` (ADMIN):** yetkisiz → 403 sayfası. Menü ve route'ta gizlemek kullanıcı deneyimi; asıl kontrol backend'de (`@PreAuthorize`), testte müşterinin yönetici ucunu doğrudan çağırıp 403 aldığı da doğrulanır.
 - **Çıkış:** backend'e `POST /auth/logout` (jti kara listeye, refresh cookie silinir) + önbellek ve oturuma bağlı istemci verisi temizliği.
-- **Sahte modda** (MSW) refresh cookie'sini `sessionStorage` taklit eder (`mocks/session.ts`); gerçek modda tarayıcı deposuna hiçbir token yazılmaz.
+- **Sahte modda** (MSW) refresh cookie'sini `sessionStorage` taklit eder (`mocks/session.ts`); gerçek modda tarayıcı deposuna hiçbir token yazılmaz. MSW, backend'deki tek kullanımlık refresh'i de taklit eder: aynı anda gelen ikinci refresh kaybeder ve oturumu düşürür.
+- **Refresh yarışı (Gün 15 fix):** refresh token tek kullanımlık olduğu için aynı anda iki refresh oturumu düşürürdü (dev'de `StrictMode` açılış effect'ini iki kez çalıştırır; iki sekme aynı anda yenilenebilir). Tek uçuş artık `AuthService.refresh`'te (açılış ve 401 aynı Promise'i bekler), sekmeler arası Web Locks (`navigator.locks`, yoksa kilitsiz). Test `StrictMode` altında koşuyor.
+- **Kesinti ≠ oturum bitti:** refresh yalnızca `401`'de "oturum bitti" sayılır; ağ hatası, zaman aşımı ve `5xx`'te giriş ekranına atılmaz (açılışta "Sunucuya ulaşılamıyor · Tekrar dene").
+- **Çıkış başarısızsa** çıkılmış gibi yapılmaz: "Çıkış tamamlanamadı" bildirimi, oturum açık kalır (HttpOnly cookie'yi JavaScript silemez).
 
 ### Uçtan uca manuel senaryo (Gün 14)
 

@@ -1,4 +1,4 @@
-import { http, HttpResponse, type HttpResponseResolver } from 'msw';
+import { delay, http, HttpResponse, type HttpResponseResolver } from 'msw';
 import { AccountSchema, OpenAccountRequestSchema, type Account } from '../domain/account';
 import { RegisterRequestSchema } from '../domain/auth';
 import { passwordViolations } from '../domain/passwordPolicy';
@@ -304,6 +304,9 @@ const getTransfer: HttpResponseResolver = ({ params }) => {
     : problem(404, 'Transfer bulunamadı', { code: 'TRANSFER_NOT_FOUND' });
 };
 
+/** Gün 15 fix: eşzamanlı refresh sayısı (rotasyon yarışı taklidi) */
+let refreshesInFlight = 0;
+
 export const handlers = [
   http.get(
     `${API}/accounts`,
@@ -416,10 +419,24 @@ export const handlers = [
       user: { id: user.id, username: user.username, role: user.role },
     });
   }),
-  // Gün 15: backend gibi CSRF başlığı zorunlu; oturum (refresh cookie'si) mockSession'da
-  http.post(`${API}/auth/refresh`, ({ request }) => {
+  // Gün 15: backend gibi CSRF başlığı zorunlu; oturum (refresh cookie'si) mockSession'da.
+  // Gün 15 fix: ROTASYON taklidi. Backend refresh token'ı GETDEL ile tüketir: aynı cookie'yle AYNI ANDA gelen ikinci
+  // istek 401 alır ve yanıtı cookie'yi siler. Burada da öyle: eşzamanlı ikinci istek kaybeder ve oturumu düşürür.
+  // Böylece istemcideki çift refresh (StrictMode, iki sekme) testte görünür olur.
+  http.post(`${API}/auth/refresh`, async ({ request }) => {
     if (request.headers.get('X-SecureBank-Refresh') !== '1') {
       return problem(400, 'Geçersiz istek', { code: 'HTTP_400' });
+    }
+    refreshesInFlight += 1;
+    const loser = refreshesInFlight > 1;
+    try {
+      await delay(5);
+      if (loser) {
+        mockSession.set(null); // kaybedenin yanıtı cookie'yi siler (Set-Cookie Max-Age=0)
+        return problem(401, 'Kimlik doğrulama gerekli', { code: 'REFRESH_INVALID' });
+      }
+    } finally {
+      refreshesInFlight -= 1;
     }
     const session = mockSession.get();
     if (!session) {
