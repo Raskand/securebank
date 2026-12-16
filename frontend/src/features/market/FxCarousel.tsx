@@ -159,8 +159,9 @@ export function FxCarousel({ pairs, selected, onSelect }: Props) {
           >
             <ChevronLeft size={18} aria-hidden />
           </IconButton>
-          <div className="flex items-center gap-1.5" role="group" aria-label="Konum seç">
+          <div className="flex items-center" role="group" aria-label="Konum seç">
             {Array.from({ length: positions }, (_, i) => (
+              // Gün 14 (Lighthouse "target-size"): görünen nokta 8px, dokunma alanı 24×24px (WCAG 2.5.8)
               <button
                 key={i}
                 type="button"
@@ -169,10 +170,15 @@ export function FxCarousel({ pairs, selected, onSelect }: Props) {
                 }}
                 aria-label={`${String(i + 1)}. konuma git`}
                 aria-current={i === index ? 'true' : undefined}
-                className={`h-2 rounded-full transition-all ${
-                  i === index ? 'w-6 bg-primary' : 'w-2 bg-fg-muted/40 hover:bg-fg-muted'
-                }`}
-              />
+                className="group flex h-6 min-w-6 items-center justify-center"
+              >
+                <span
+                  aria-hidden
+                  className={`block h-2 rounded-full transition-all ${
+                    i === index ? 'w-6 bg-primary' : 'w-2 bg-fg-muted/40 group-hover:bg-fg-muted'
+                  }`}
+                />
+              </button>
             ))}
           </div>
           <IconButton

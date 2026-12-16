@@ -50,6 +50,8 @@ export function RegisterPage() {
   });
 
   const submit = form.handleSubmit(async (values) => {
+    // Gün 14 (Gün 13 fix denetimi): önceki denemenin genel hatası yeni gönderimde asılı kalmasın
+    setUnmapped(false);
     try {
       const user = await register.mutateAsync(values);
       await navigate('/login', { replace: true, state: { registered: user.username } });

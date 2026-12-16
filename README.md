@@ -429,3 +429,27 @@ Kural: `pages` → `features` → `shared` / `domain` / `services` yönünde imp
 **Erişilebilirlik:** her sayfada tek `h1`, form alanlarında görünür label, ikon düğmelerde
 `aria-label`, renk tek başına anlam taşımaz (`StatusChip` etiketi, `MoneyText` yön adı), transfer formu sadece
 klavyeyle tamamlanabilir (testli: `TransferPage.test.tsx` → "sadece klavye").
+
+### Uçtan uca manuel senaryo (Gün 14)
+
+Gerçek backend'le (`docker compose up -d --wait`, `SPRING_PROFILES_ACTIVE=dev mvn spring-boot:run`,
+`VITE_USE_MOCKS=false npm run dev`), her sürümden önce:
+
+1. **Kayıt** `/register`: zayıf şifrede kurallar kırmızı, gönderilmez; geçerli şifreyle kayıt → giriş ekranı, ad dolu.
+2. **Giriş**: yanlış şifrede genel mesaj; 5 yanlıştan sonra kilit ve geri sayım; doğru şifreyle Hesaplarım.
+3. **Hesap aç**: "Hesap aç" → EUR → yeni hesap seçili, bakiye €0,00; IBAN maskeli.
+4. **Transfer**: TRY hesabından başka bir IBAN'a tutar → onay özeti (maskeli IBAN) → Onayla → dekont. "Onayla"ya iki
+   kez hızlı basınca tek transfer.
+5. **Ekstre**: hesap detayında yeni işlem en üstte; tarih filtresi ve sıralama; "Aylık özet" sekmesinde toplamlar.
+
+Aynı akış MSW ile otomatik olarak `src/e2e/uctanUca.test.tsx`'te koşar (her PR'da CI).
+
+### Erişilebilirlik (Gün 14)
+
+- **Her PR'da:** `src/e2e/erisilebilirlik.test.tsx`, Giriş, Kayıt, Hesaplarım ve Transfer ekranlarını axe-core ile
+  denetler (Lighthouse'un erişilebilirlik puanının motoru); hedef 0 ihlal. jsdom'da çizim olmadığı için renk kontrastı
+  orada ölçülmez.
+- **Lighthouse (gerçek Chrome, 16.12.2026):** Giriş **100**, Hesaplarım **100**. İlk ölçümde Hesaplarım 97'ydi: kur
+  slider'ının konum noktaları 8px'ti (`target-size`); dokunma alanı 24px'e çıkarıldı. axe ayrıca menüde `<nav>` içinde
+  sahipsiz bir `<li>` (MUI `ListSubheader`) buldu, düzeltildi.
+
