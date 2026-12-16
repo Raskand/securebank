@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { IBANS } from '../mocks/data';
+import { mockAuth } from '../mocks/handlers';
 import { createHttpTestContainer, renderRoute } from '../test/renderRoute';
 
 /**
@@ -16,6 +17,8 @@ import { createHttpTestContainer, renderRoute } from '../test/renderRoute';
  */
 describe('Uçtan uca: kayıt → giriş → hesap aç → transfer → ekstre (Gün 14)', () => {
   it('tüm akış', async () => {
+    // Gün 14 fix: token'sız istek 401 alsın; sonraki adımlar girişin gerçekten işe yaradığını da sınar
+    mockAuth.enforced = true;
     const user = userEvent.setup();
     const { router } = renderRoute('/register', { container: createHttpTestContainer() });
 
@@ -40,7 +43,16 @@ describe('Uçtan uca: kayıt → giriş → hesap aç → transfer → ekstre (G
     await user.click(within(dialog).getByRole('button', { name: 'Hesap aç' }));
     expect(await screen.findByText(/EUR hesabın açıldı/)).toBeInTheDocument();
 
-    // 4. Transfer: TRY hesabından Elif'e 125,50 TL
+    // 4. Gün 14 fix: transferden ÖNCE hesap hareketlerini aç → önbellekte ESKİ liste olsun. Yoksa (ilk açılış)
+    // useCreateTransfer'daki invalidateQueries silinse de test geçerdi.
+    await router.navigate(`/accounts/${IBANS.TRY}`);
+    const before = await screen.findByRole('grid');
+    await waitFor(() => {
+      expect(within(before).getAllByRole('row').length).toBeGreaterThan(1);
+    });
+    expect(within(before).getAllByRole('row')[1]).not.toHaveTextContent(/125,50/);
+
+    // 5. Transfer: TRY hesabından Elif'e 125,50 TL
     await router.navigate(`/transfer?hesap=${IBANS.TRY}`);
     await screen.findByRole('form', { name: 'Transfer formu' });
     await user.type(screen.getByLabelText('Alıcı IBAN'), IBANS.ELIF);
@@ -51,7 +63,7 @@ describe('Uçtan uca: kayıt → giriş → hesap aç → transfer → ekstre (G
     await user.click(within(confirm).getByRole('button', { name: 'Onayla' }));
     expect(await screen.findByRole('heading', { name: 'Dekont' })).toBeInTheDocument();
 
-    // 5. Ekstre: gönderen hesabın hareketlerinde yeni transfer en üstte (önbellek tazelenmiş)
+    // 6. Ekstre: gönderen hesabın hareketlerinde yeni transfer en üstte (önbellek tazelenmiş)
     await router.navigate(`/accounts/${IBANS.TRY}`);
     const grid = await screen.findByRole('grid');
     await waitFor(() => {
