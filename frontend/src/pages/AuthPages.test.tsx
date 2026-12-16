@@ -1,7 +1,9 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
+import { http, HttpResponse } from 'msw';
 import { mockAuth } from '../mocks/handlers';
+import { server } from '../mocks/node';
 import { createHttpTestContainer, renderRoute } from '../test/renderRoute';
 
 /** Gün 13: giriş ve kayıt ekranları, gerçek HTTP katmanı + MSW (backend ile aynı kurallar). */
@@ -137,5 +139,45 @@ describe('Kayıt (Gün 13)', () => {
     await user.click(screen.getByRole('button', { name: 'Kayıt ol' }));
 
     expect(await screen.findByText('Bu kullanıcı adı kullanılamıyor.')).toBeInTheDocument();
+  });
+
+  it('alana eşlenemeyen hata üstte görünür; sonraki gönderimde asılı kalmaz (Gün 14)', async () => {
+    let calls = 0;
+    server.use(
+      http.post('*/api/auth/register', () => {
+        calls += 1;
+        return calls === 1
+          ? HttpResponse.json(
+              {
+                status: 400,
+                title: 'Geçersiz istek',
+                detail: 'Davet kodu gerekli.',
+                code: 'INVITE_REQUIRED',
+                errors: { inviteCode: ['Zorunlu'] },
+              },
+              { status: 400, headers: { 'Content-Type': 'application/problem+json' } },
+            )
+          : HttpResponse.json(
+              {
+                status: 409,
+                title: 'Çakışma',
+                detail: 'Bu kullanıcı adı kullanılamıyor.',
+                code: 'USERNAME_TAKEN',
+              },
+              { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+            );
+      }),
+    );
+    const { user } = render('/register');
+    await user.type(await screen.findByLabelText('Kullanıcı adı'), 'yeni.kullanici');
+    await user.type(screen.getByLabelText('Şifre'), 'Guclu.Sifre.2026');
+    await user.type(screen.getByLabelText('Şifre (tekrar)'), 'Guclu.Sifre.2026');
+    await user.click(screen.getByRole('button', { name: 'Kayıt ol' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Davet kodu gerekli.');
+
+    await user.click(screen.getByRole('button', { name: 'Kayıt ol' }));
+
+    expect(await screen.findByText('Bu kullanıcı adı kullanılamıyor.')).toBeInTheDocument();
+    expect(screen.queryByText('Davet kodu gerekli.')).not.toBeInTheDocument();
   });
 });

@@ -54,7 +54,9 @@ export function AppLayout() {
         aria-label="Ana menü"
         sx={{ px: 1.5, py: 2 }}
         subheader={
+          // Gün 14 (axe "listitem"): ListSubheader varsayılan <li>; liste <nav> olduğu için <li> sahipsiz kalıyordu
           <ListSubheader
+            component="div"
             disableSticky
             sx={{
               bgcolor: 'transparent',
