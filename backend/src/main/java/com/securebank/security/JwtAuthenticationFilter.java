@@ -6,6 +6,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import org.springframework.dao.DataAccessException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -47,8 +48,23 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
         String header = request.getHeader("Authorization");
         if (header != null && header.startsWith(PREFIX)) {
-            jwt.verify(header.substring(PREFIX.length()).trim())
-                    .filter(claims -> !blacklist.isRevoked(claims.jti()))
+            var verified = jwt.verify(header.substring(PREFIX.length()).trim());
+            boolean revoked;
+            try {
+                revoked = verified.isPresent() && blacklist.isRevoked(verified.get().jti());
+            } catch (DataAccessException redisDown) {
+                // Gün 15 fix: kara liste okunamıyorsa token'a güvenilmez (çıkış yapılmış olabilir): 503, istek işlenmez.
+                // Hata ProblemDetail sözleşmesinde; aksi halde sözleşme dışı bir 500 dönerdi.
+                logger.error("Kara liste okunamadı (Redis)", redisDown);
+                response.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+                response.setContentType("application/problem+json");
+                response.setCharacterEncoding("UTF-8");
+                response.getWriter().write("{\"title\":\"Hizmet kullanılamıyor\",\"status\":503,"
+                        + "\"detail\":\"Oturum doğrulanamıyor. Lütfen biraz sonra tekrar dene.\","
+                        + "\"code\":\"AUTH_UNAVAILABLE\"}");
+                return;
+            }
+            verified.filter(claims -> !revoked)
                     .ifPresent(claims -> users.findById(claims.userId()).ifPresent(user -> {
                         var details = new SecureBankUserDetails(user);
                         var authentication = UsernamePasswordAuthenticationToken.authenticated(details, null,

@@ -2,6 +2,7 @@ package com.securebank.app;
 
 import com.securebank.core.exception.AccountNotFoundException;
 import com.securebank.core.model.Account;
+import com.securebank.core.model.IbanMask;
 import com.securebank.core.repository.AccountRepository;
 import com.securebank.persistence.AuthAuditLog;
 import java.util.List;
@@ -32,7 +33,9 @@ public class AdminAccountService {
     public Account freeze(String iban) {
         Account account = locked(iban);
         account.freeze();
-        audit.record("ACCOUNT_FREEZE", currentUser.currentUser().getUsername(), Account.canonicalIban(iban));
+        // audit_logs.detail kuralı: IBAN MASKELİ (V1 şeması); log/denetim kaydı kişisel veri deposu olmasın
+        audit.recordInTransaction("ACCOUNT_FREEZE", currentUser.currentUser().getUsername(),
+                IbanMask.mask(account.getIban()));
         return accounts.save(account);
     }
 
@@ -40,7 +43,8 @@ public class AdminAccountService {
     public Account unfreeze(String iban) {
         Account account = locked(iban);
         account.activate();
-        audit.record("ACCOUNT_UNFREEZE", currentUser.currentUser().getUsername(), Account.canonicalIban(iban));
+        audit.recordInTransaction("ACCOUNT_UNFREEZE", currentUser.currentUser().getUsername(),
+                IbanMask.mask(account.getIban()));
         return accounts.save(account);
     }
 
