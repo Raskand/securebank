@@ -68,7 +68,9 @@ public final class AuthExceptions {
 
         public AuthUnavailableException(Throwable cause) {
             super("AUTH_UNAVAILABLE", "Giriş şu an yapılamıyor. Lütfen biraz sonra tekrar dene.");
-            initCause(cause);
+            if (cause != null) {
+                initCause(cause);
+            }
         }
     }
 

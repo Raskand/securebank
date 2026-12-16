@@ -337,6 +337,10 @@ class AuthApiTest extends ApiTestSupport {
 
         assertThat(logout.statusCode()).isEqualTo(204);
         assertThat(logout.headers().allValues("Set-Cookie")).anyMatch(c -> c.contains("Max-Age=0"));
+        // Gün 15 fix: kara liste anahtarı token'ın KALAN ömrü kadar yaşar (≤ 15 dk), sonsuza dek değil
+        String jti = com.jayway.jsonpath.JsonPath.read(new String(java.util.Base64.getUrlDecoder()
+                .decode(access.split("\\.")[1]), java.nio.charset.StandardCharsets.UTF_8), "$.jti");
+        assertThat(redis.getExpire("auth:revoked:" + jti)).isBetween(800L, 900L);
         assertThat(send(HttpRequest.newBuilder(uri("/api/auth/me"))
                 .header("Authorization", "Bearer " + access).GET().build()).statusCode()).isEqualTo(401);
         assertThat(refresh(cookie, true).statusCode()).isEqualTo(401);

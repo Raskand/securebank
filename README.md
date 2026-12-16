@@ -210,6 +210,7 @@ Okuma: hesap eşitliği ve gün aralığı **index koşulu** (Index Cond), yani 
 - **IDOR:** transfer, hesap, hareket, limit, ekstre: sadece kendi hesabın. Başkasının hesabı **404** (403 değil, bilinçli): 403 "böyle bir hesap var ama senin değil" demek olur ve IBAN taramasına izin verir (OWASP önerisi). Testler: `baskasininHesabindanGonderilemez404`, `baskaKullanicininHesabiGorulmez`.
 - **CORS:** `securebank.auth.allowed-origins` (dev: `http://localhost:3000`), `allowCredentials` (cookie için; bu yüzden `*` kullanılamaz). Vite proxy'siyle (aynı origin) CORS'a gerek kalmaz.
 - **Anahtar:** `JWT_SECRET` ortam değişkeni, en az 32 bayt; yoksa uygulama açılmaz. Sadece `dev` profilinde yerel bir varsayılan var.
+- **Kesintide davranış (Gün 15 fix):** refresh token tüketildikten sonra DB/Redis hatası olursa token geri konur (kalan ömrüyle) ve yanıt `503`: geçerli oturum bir kesinti yüzünden yanmaz. Çıkışta iki iptal (kara liste, refresh) birbirinden bağımsız denenir; biri başarısızsa `503` ama cookie yine silinir, önyüz "çıkış tamamlanamadı" der. Kara liste okunamıyorsa (Redis) istek `503` ile reddedilir: çıkış yapılmış bir token'a güvenilmez.
 
 ## Piyasa verisi (ui-refactors-2, JOB-107)
 
