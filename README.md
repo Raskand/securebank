@@ -235,6 +235,10 @@ Her günün kabul kriterleri: [docs/gunluk-hedefler.md](docs/gunluk-hedefler.md)
 
 ---
 
+### Koruma kontrolleri
+
+`main` korumalı: PR olmadan push yok, `hygiene`, `build`, `frontend` ve `guard` geçmeden ve branch `main`'in son halini içermeden merge yok. `guard` (`scripts/guard.sh`) ayrıca çalışmış Flyway migration'larının değişmesini ve `.github/korunan-dosyalar.txt`'teki dosyaların silinmesini engeller. Yerelde: `scripts/guard.sh origin/main`.
+
 ## 🤖 Mentor ajanı (her gece 23:00)
 
 Her gece **23:00'te** Claude'da zamanlanmış bir mentor görevi çalışır ve:

@@ -26,6 +26,24 @@ jobs:
             exit 1
           fi
 
+  # ui-refactors-2 sonrası: yeni geliştirmeler önceki düzeltmeleri ezmesin (bkz. scripts/guard.sh).
+  # PR'ın KENDİ commit'i alınır (GitHub'ın varsayılan birleştirme commit'i değil): güncellik kontrolü ancak öyle anlamlı.
+  guard:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - name: Branch güncel, migration'lar değişmemiş, korunan dosyalar yerinde
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          ALLOW_PROTECTED: ${{ contains(github.event.pull_request.labels.*.name, 'korumali-degisiklik') }}
+        run: |
+          git fetch --no-tags origin "$BASE_REF"
+          scripts/guard.sh "origin/$BASE_REF"
+
   build:
     runs-on: ubuntu-latest
     # Gün 8: Spring Boot testleri gerçek PostgreSQL ve Redis'e bağlanır (docker-compose.yml ile aynı sürümler).

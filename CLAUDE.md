@@ -78,6 +78,15 @@ Kabul kriterleri tablosunda önyüz kriterlerini `FE-1`, `FE-2` ... diye numaral
 Tek cümle: ne düzeltilmeli ya da yarına ne taşınmalı.
 ```
 
+## Korunan değişiklikler
+
+- `main`'e girmiş düzeltmeler sonraki PR'larla geri alınmamalı. CI'daki `guard` işi (`scripts/guard.sh`) şunları kırar:
+  branch'in `main`'in son halini içermemesi, çalışmış bir Flyway migration'ının değişmesi, `.github/korunan-dosyalar.txt`
+  listesindeki bir dosyanın silinmesi/taşınması (bilinçliyse `korumali-degisiklik` etiketi).
+- İncelemede, PR'ın korunan bir davranışı (ör. Hesaplarım'daki kur slider'ı ve BIST 100 tablosu, `/api/markets/*`)
+  geri alıp almadığını da kontrol et; geri alıyorsa bu bir **bug**'dır.
+- Her yeni gün branch'i güncel `origin/main`'den açılır (`scripts/yeni-gun.sh` bunu yapar).
+
 ## Kapsam dışı
 
 - Değerlendirme günlerinde (7, 14, 20) refactor ve README odaklı incele; yeni özellik bekleme.
