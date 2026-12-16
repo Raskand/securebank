@@ -36,6 +36,11 @@ public class LoginAttemptService {
             if n == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
             return n""", Long.class);
 
+    private static final DefaultRedisScript<Long> DECREMENT_IF_POSITIVE = new DefaultRedisScript<>("""
+            local n = tonumber(redis.call('GET', KEYS[1]) or '0')
+            if n > 0 then return redis.call('DECR', KEYS[1]) end
+            return 0""", Long.class);
+
     private final StringRedisTemplate redis;
 
     public LoginAttemptService(StringRedisTemplate redis) {
@@ -66,6 +71,14 @@ public class LoginAttemptService {
     public Duration lockRemaining(String username) {
         Long ttl = redis.getExpire(key(username));
         return ttl == null || ttl < 1 ? Duration.ofSeconds(1) : Duration.ofSeconds(ttl);
+    }
+
+    /**
+     * Ayrılan hakkı geri ver (giriş altyapı hatası yüzünden yapılamadıysa). Sayaç 0'ın altına inmesin diye Lua: anahtar
+     * yoksa ya da 0'sa dokunma.
+     */
+    public void release(String username) {
+        redis.execute(DECREMENT_IF_POSITIVE, List.of(key(username)));
     }
 
     public void reset(String username) {

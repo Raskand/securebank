@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -13,6 +14,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
@@ -25,6 +27,8 @@ class AuthApiTest extends ApiTestSupport {
 
     @Autowired
     JdbcTemplate jdbc;
+    @Autowired
+    StringRedisTemplate redis;
 
     private static String newName() {
         return "u" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
@@ -201,8 +205,50 @@ class AuthApiTest extends ApiTestSupport {
             }
         }
 
-        assertThat(statuses.stream().filter(s -> s == 401).count()).isLessThanOrEqualTo(5);
+        // Gün 14 (Gün 13 fix denetimi): sayaç atomik, sonuç TAM 5. "≤ 5" hakkın fazla harcanmasını (ör. 3) yakalamazdı
+        assertThat(statuses.stream().filter(s -> s == 401).count()).isEqualTo(5);
         assertThat(statuses).containsOnly(401, 423);
+    }
+
+    /**
+     * Gün 14 (Gün 13 fix denetimi): 5. hatada kilit TAM 15 dk'ya yenilenir. Sayacın TTL'ini 4. hatadan sonra 60 sn'ye
+     * çekip 5. hatanın onu yeniden ~900'e taşıdığını doğrularız; yenileme silinse TTL 60 civarında kalırdı.
+     */
+    @Test
+    void besinciHatadaKilitSuresiYenilenir() throws Exception {
+        String username = newName();
+        register(username, STRONG);
+        for (int i = 0; i < 4; i++) {
+            login(username, "Yanlis.Sifre.2026");
+        }
+        String key = "login:fail:" + username;
+        redis.expire(key, Duration.ofSeconds(60));
+
+        login(username, "Yanlis.Sifre.2026"); // 5. hata
+
+        assertThat(redis.getExpire(key)).isBetween(890L, 900L);
+        var locked = login(username, STRONG);
+        assertThat(locked.statusCode()).isEqualTo(423);
+        assertThat(Long.parseLong(locked.headers().firstValue("Retry-After").orElseThrow())).isGreaterThan(800);
+    }
+
+    /** Gün 14 (Gün 13 denetimi): aynı adla EŞZAMANLI iki kayıt: biri 201, diğeri 409 (DB UNIQUE kısıtı son savunma). */
+    @Test
+    void ayniAdlaEszamanliKayitBiriKazanir() throws Exception {
+        String username = newName();
+        Callable<Integer> attempt = () -> register(username, STRONG).statusCode();
+
+        List<Integer> statuses = new ArrayList<>();
+        try (var pool = Executors.newFixedThreadPool(8)) {
+            for (var f : pool.invokeAll(Collections.nCopies(8, attempt))) {
+                statuses.add(f.get());
+            }
+        }
+
+        assertThat(statuses).containsOnly(201, 409);
+        assertThat(statuses.stream().filter(s -> s == 201).count()).isEqualTo(1);
+        Integer rows = jdbc.queryForObject("select count(*) from users where username = ?", Integer.class, username);
+        assertThat(rows).isEqualTo(1);
     }
 
     /** Gün 13 fix: 64 karakterden kısa ama 72 bayttan uzun şifre (Türkçe harfler 2 bayt) 500 değil 400. */

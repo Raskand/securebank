@@ -84,9 +84,12 @@ MSW (sahte API) ile geliştirilir, 9. günden itibaren her akşam o gün yazıla
 > Gün 8'den itibaren backend bir Spring Boot 4.0 uygulaması; PostgreSQL 16 ve Redis 7 Docker'da çalışır.
 
 ```bash
-# 1. Altyapı: PostgreSQL + Redis (ikisi de "healthy" olana kadar bekle)
+# 0. (İsteğe bağlı) Sıfırdan başlamak: konteynerler VE veriler (volume) silinir
+docker compose down -v
+
+# 1. Altyapı: PostgreSQL + Redis. --wait: ikisi de "healthy" olana kadar bekler
 cp .env.example .env
-docker compose up -d && docker compose ps
+docker compose up -d --wait
 
 # 2. Backend (dev profili: şifre varsayılanları docker-compose ile aynı)
 cd backend
@@ -102,8 +105,15 @@ VITE_USE_MOCKS=false npm run dev            # gerçek backend: /api → localhos
 npm run test
 ```
 
-Ortam değişkenleri (`.env.example`): `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `REDIS_HOST`, `REDIS_PORT`.
-Varsayılan profilde `DB_PASSWORD` zorunludur (şifrenin kodda varsayılanı yok); `dev` profili yerel Docker şifresini kullanır.
+Ortam değişkenleri (`.env.example`): `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `REDIS_HOST`, `REDIS_PORT`,
+`MARKET_SYNC_ENABLED` (piyasa verisi toplama, varsayılan açık). Varsayılan profilde `DB_PASSWORD` zorunludur (şifrenin
+kodda varsayılanı yok); `dev` profili yerel Docker şifresini kullanır.
+
+**Sıfırdan kurulum testi (Gün 14):** yukarıdaki adımlar `scripts/kurulum-smoke.sh` ile uçtan uca denenir: `down -v` →
+`up --wait` → uygulama (dev) → health `UP` → demo kullanıcıyla (`aras`) giriş → hesap listesi. CI'daki `kurulum` işi
+her PR'da bunu çalıştırır; böylece "bende çalışıyordu" kurulum hataları (eksik migration, profil ayarı) merge'den önce
+yakalanır. Dev profilinde Flyway `db/demo` klasörünü de yükler, `DevDataSeeder` demo kullanıcıların şifresini
+`DEV_DEMO_PASSWORD`'tan BCrypt'leyip yazar.
 
 ---
 
@@ -237,7 +247,7 @@ Her günün kabul kriterleri: [docs/gunluk-hedefler.md](docs/gunluk-hedefler.md)
 
 ### Koruma kontrolleri
 
-`main` korumalı: PR olmadan push yok, `hygiene`, `build`, `frontend` ve `guard` geçmeden ve branch `main`'in son halini içermeden merge yok. `guard` (`scripts/guard.sh`) ayrıca çalışmış Flyway migration'larının değişmesini ve `.github/korunan-dosyalar.txt`'teki dosyaların silinmesini engeller. Yerelde: `scripts/guard.sh origin/main`.
+`main` için önerilen GitHub branch koruması (Settings → Branches): PR zorunlu, `hygiene`, `build`, `kurulum`, `frontend` ve `guard` geçmeden ve branch `main`'in son halini içermeden merge yok, force push ve silme kapalı. `guard` (`scripts/guard.sh`) ayrıca çalışmış Flyway migration'larının değişmesini ve `.github/korunan-dosyalar.txt`'teki dosyaların silinmesini engeller. Yerelde: `scripts/guard.sh origin/main`.
 
 ## 🤖 Mentor ajanı (her gece 23:00)
 
@@ -349,6 +359,27 @@ coverage ~%91). Her günün ayrıntısı ve denetim sonuçları: [`docs/gunler/`
 3. Alıcı, gönderenden para çekilmeden ÖNCE kontrol edilir; yoksa para "havada kalır" (Gün 6).
 4. String sayılar alfabetik sıralanır: sayısal sıralama için BigInt karşılaştırma (UI refactor).
 5. Elle dikkat yerine makine kontrolü: conflict işareti ve üretilen dosyalar için CI `hygiene` işi (Gün 6).
+
+## 2. Hafta: Neler yapıldı (Gün 8–14)
+
+| Gün | Backend (Spring Boot 4) | Önyüz | PR'lar · son denetim |
+|---|---|---|---|
+| 8 | Spring Boot 4.0.9, Docker (PostgreSQL 16 + Redis 7), `CoreConfig` ile çekirdek bean'ler | Hesap açma modalı, `MutationErrorNotifier`, alan hatası eşleme | #32 · ✅ 8,5/10 |
+| 9 | REST controller'lar, `ProblemDetail` + `code`, idempotency, sözleşme testleri | zod ↔ `contract/examples` iki taraflı test | #33 · ✅ 9/10 |
+| 10 | Flyway + JPA, port/adapter, kalıcı idempotency (SHA-256 gövde özeti) | Hata sayfaları (403/404/503), error boundary, çevrimdışı bandı | #34 · ✅ 9/10 |
+| 11 | `@Transactional` ayrı bean, ID sıralı `PESSIMISTIC_WRITE`, `@Version`, N+1 (7 → 2 sorgu) | Sunucu tarafı DataGrid, 409 → tekrar dene | #35 · ✅ 9/10 |
+| 12 | `fn_daily_transfer_total`, `sp_monthly_statement`, bileşik index (EXPLAIN), kilit altında limit | Kalan limit çubuğu, aylık özet | #36, #38 · ✅ 9/10 |
+| 13 | Kayıt/giriş, BCrypt, Redis brute-force (Lua ile atomik), audit (`REQUIRES_NEW`) | Login/Register, canlı şifre kuralları, kilit geri sayımı | #37, #39 · ✅ 9/10 |
+| — | Saatlik kur + BIST 100 toplayıcı, `/api/markets/*` (ui-refactors-2) | Kur slider'ı, grafik, BIST 100 tablosu | #40, #41 |
+| 14 | Refactor (`BankCalendar`, `Amounts`), giriş altyapı hatası → 503, sıfırdan kurulum testi | Uçtan uca senaryo, a11y | bu hafta |
+
+**Bu haftanın 5 önemli dersi** (denetimlerde yakalananlar):
+1. **Check-then-act** her yerde: günlük limit kilit altında kontrol edilir (Gün 12); brute-force hakkı BCrypt'ten
+   ÖNCE atomik ayrılır, yoksa 20 paralel istek 20 şifre dener (Gün 13).
+2. `@Transactional` proxy ile çalışır: aynı sınıftan çağrı transaction açmaz, bu yüzden `TransferExecutor` ayrı bean (Gün 11).
+3. Sayfalamada N+1 sessizce gelir: sorgu sayısını test eden bir test (`NPlusOneTest`) olmadan fark edilmez (Gün 11–12).
+4. 64 karakter ≠ 72 bayt: BCrypt sınırı baytla; Türkçe harfler UTF-8'de 2 bayt (Gün 13).
+5. Saat dilimi: "bugün" ve "bu ay" Türkiye saatine göre, `Clock` üzerinden (testte sabitlenir) (Gün 12, 14).
 
 ## Önyüz
 

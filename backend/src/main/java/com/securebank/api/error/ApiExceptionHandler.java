@@ -21,6 +21,7 @@ import java.util.TreeMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import com.securebank.security.AuthExceptions.InvalidCredentialsException;
+import com.securebank.security.AuthExceptions.AuthUnavailableException;
 import com.securebank.security.AuthExceptions.LoginLockedException;
 import com.securebank.security.AuthExceptions.UsernameTakenException;
 import com.securebank.security.AuthExceptions.WeakPasswordException;
@@ -205,6 +206,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
             case UsernameTakenException x -> HttpStatus.CONFLICT;
             case InvalidCredentialsException x -> HttpStatus.UNAUTHORIZED;
             case LoginLockedException x -> HttpStatus.LOCKED;
+            case AuthUnavailableException x -> HttpStatus.SERVICE_UNAVAILABLE; // Gün 14
             case IdempotencyKeyReusedException x -> HttpStatus.UNPROCESSABLE_CONTENT;
             case InsufficientBalanceException x -> HttpStatus.CONFLICT;
             case DuplicateAccountException x -> HttpStatus.CONFLICT;
@@ -233,6 +235,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
             case 422 -> "İşlenemeyen istek";
             case 401 -> "Kimlik doğrulama gerekli";
             case 423 -> "Kilitli";
+            case 503 -> "Hizmet kullanılamıyor";
             default -> "Hata";
         };
     }

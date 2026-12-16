@@ -4,6 +4,7 @@ import com.securebank.core.model.Role;
 import com.securebank.core.model.User;
 import com.securebank.core.repository.UserRepository;
 import com.securebank.persistence.AuthAuditLog;
+import com.securebank.security.AuthExceptions.AuthUnavailableException;
 import com.securebank.security.AuthExceptions.InvalidCredentialsException;
 import com.securebank.security.AuthExceptions.LoginLockedException;
 import com.securebank.security.AuthExceptions.UsernameTakenException;
@@ -13,6 +14,7 @@ import java.util.List;
 import java.util.Locale;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.InternalAuthenticationServiceException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -90,6 +92,11 @@ public class AuthService {
             var authentication = authenticationManager.authenticate(
                     UsernamePasswordAuthenticationToken.unauthenticated(normalized, rawPassword));
             details = (SecureBankUserDetails) authentication.getPrincipal();
+        } catch (InternalAuthenticationServiceException infrastructure) {
+            // Önce bu: altyapı hatası "şifre hatalı" değil. Ayrılan hak geri verilir, kullanıcı kesinti yüzünden kilitlenmez
+            attempts.release(normalized);
+            audit.record("LOGIN_ERROR", normalized, "ip=" + clientIp + ", " + infrastructure.getClass().getSimpleName());
+            throw new AuthUnavailableException(infrastructure);
         } catch (AuthenticationException e) {
             attempts.failed(normalized, attempt);
             audit.record("LOGIN_FAILURE", normalized, "ip=" + clientIp + ", deneme=" + attempt);

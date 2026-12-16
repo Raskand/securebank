@@ -56,4 +56,18 @@ public final class AuthExceptions {
             return retryAfter;
         }
     }
+
+    /**
+     * 503: giriş altyapısı (DB, Redis) şu an çalışmıyor. Gün 14 (Gün 13 denetimi): Spring, {@code UserDetailsService}
+     * içindeki bir DB hatasını {@code InternalAuthenticationServiceException} olarak sarar; o da bir
+     * {@code AuthenticationException} olduğu için önce "şifre hatalı" sayılıyor, kullanıcı hak kaybediyordu.
+     */
+    public static final class AuthUnavailableException extends BankingException {
+        private static final long serialVersionUID = 1L;
+
+        public AuthUnavailableException(Throwable cause) {
+            super("AUTH_UNAVAILABLE", "Giriş şu an yapılamıyor. Lütfen biraz sonra tekrar dene.");
+            initCause(cause);
+        }
+    }
 }
