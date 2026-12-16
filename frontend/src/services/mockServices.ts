@@ -1,6 +1,7 @@
 import { InMemoryAccountService } from './accounts/InMemoryAccountService';
 import { InMemoryAuthService } from './auth/InMemoryAuthService';
 import type { ServiceContainer } from './container/ServiceContainer';
+import { InMemoryAdminService } from './admin/InMemoryAdminService';
 import { InMemoryMarketService } from './market/InMemoryMarketService';
 import { Tokens } from './tokens';
 import { InMemoryTransferService } from './transfers/InMemoryTransferService';
@@ -21,7 +22,8 @@ export function registerMockServices(
     )
     .register(Tokens.accounts, () => new InMemoryAccountService({ latencyMs }))
     .register(Tokens.transfers, () => new InMemoryTransferService({ latencyMs }))
-    .register(Tokens.markets, () => new InMemoryMarketService({ latencyMs }));
+    .register(Tokens.markets, () => new InMemoryMarketService({ latencyMs }))
+    .register(Tokens.admin, (r) => new InMemoryAdminService(r.resolve(Tokens.accounts)));
 }
 
 export type RegisterMockServices = typeof registerMockServices;

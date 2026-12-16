@@ -13,6 +13,8 @@ interface BaseRequestOptions {
   signal?: AbortSignal | undefined;
   /** Bu istek için zaman aşımı (ms); verilmezse istemcinin varsayılanı. */
   timeoutMs?: number | undefined;
+  /** Gün 15: isteğe özel ek başlıklar (ör. refresh'in CSRF başlığı). */
+  headers?: Readonly<Record<string, string>> | undefined;
 }
 
 export interface RequestOptions<T> extends BaseRequestOptions {

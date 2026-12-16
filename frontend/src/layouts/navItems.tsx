@@ -4,7 +4,7 @@ export type NavItem = {
   label: string;
   to: string;
   icon: LucideIcon;
-  /** İleride JWT'deki role ile filtrelenecek; yetki kontrolü yine backend'de yapılır. */
+  /** Gün 15: sadece ADMIN'e gösterilir (AppLayout); yetki kontrolü yine backend'de yapılır. */
   adminOnly?: boolean;
 };
 

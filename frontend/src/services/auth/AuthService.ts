@@ -7,7 +7,7 @@ import {
   type RegisterRequest,
   type User,
 } from '../../domain/auth';
-import { Endpoints } from '../http/endpoints';
+import { Endpoints, REFRESH_HEADER } from '../http/endpoints';
 import type { HttpClient } from '../http/HttpClient';
 import type { TokenStore } from './TokenStore';
 
@@ -66,6 +66,7 @@ export class HttpAuthService implements AuthService {
     try {
       const response = await this.#http.request('POST', Endpoints.auth.refresh, {
         schema: RefreshResponseSchema,
+        headers: REFRESH_HEADER,
       });
       this.#tokens.set(response.accessToken);
       return true;

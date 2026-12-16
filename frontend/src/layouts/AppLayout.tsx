@@ -11,23 +11,19 @@ import ListSubheader from '@mui/material/ListSubheader';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import Toolbar from '@mui/material/Toolbar';
-import { useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, LogOut, Menu as MenuIcon, UserRound } from 'lucide-react';
 import { useState, type MouseEvent } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router';
 import { BrandLogo } from '../shared/ui/BrandLogo';
+import { useAuth } from '../features/auth/authContext';
 import { navItems } from './navItems';
 import { SessionWatcher } from '../shared/system/SessionWatcher';
-import { clearClientSession } from '../shared/lib/clearClientSession';
-import { useService } from '../services/container/useService';
-import { Tokens } from '../services/tokens';
 
 const DRAWER_WIDTH = 260;
 
 export function AppLayout() {
   const navigate = useNavigate();
-  const auth = useService(Tokens.auth);
-  const queryClient = useQueryClient();
+  const { user, logout, hasRole } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [userMenuAnchor, setUserMenuAnchor] = useState<HTMLElement | null>(null);
 
@@ -36,12 +32,8 @@ export function AppLayout() {
 
   const handleLogout = async () => {
     closeUserMenu();
-    try {
-      await auth.logout(); // token bellekten silinir (sunucu hata verse bile)
-    } catch {
-      // Sunucu tarafı çıkış başarısız olsa da istemcide oturum kapandı; kullanıcıyı bekletme.
-    }
-    clearClientSession(queryClient);
+    // Gün 15: backend çağrısı (jti kara listeye, refresh cookie silinir) + önbellek temizliği AuthProvider'da
+    await logout();
     await navigate('/login', { replace: true });
   };
 
@@ -72,34 +64,37 @@ export function AppLayout() {
           </ListSubheader>
         }
       >
-        {navItems.map(({ to, label, icon: Icon }) => (
-          <ListItemButton
-            key={to}
-            component={NavLink}
-            to={to}
-            onClick={() => setMobileOpen(false)}
-            sx={{
-              borderRadius: 2,
-              px: 1.5,
-              py: 1,
-              mb: 0.5,
-              color: 'text.secondary',
-              '& .MuiListItemIcon-root': { minWidth: 36, color: 'inherit' },
-              '&:hover': { color: 'text.primary' },
-              // NavLink aktif route'ta aria-current="page" verir; seçili stili buna bağlıyoruz
-              '&[aria-current="page"]': {
-                bgcolor: 'rgba(var(--mui-palette-primary-mainChannel) / 0.08)',
-                color: 'primary.main',
-                '& .MuiListItemText-primary': { fontWeight: 600 },
-              },
-            }}
-          >
-            <ListItemIcon>
-              <Icon size={20} strokeWidth={1.75} aria-hidden />
-            </ListItemIcon>
-            <ListItemText primary={label} slotProps={{ primary: { sx: { fontSize: 14.5 } } }} />
-          </ListItemButton>
-        ))}
+        {/* Gün 15: Admin menüsü sadece ADMIN'e (gizlemek yetki değil; backend ayrıca 403 döner) */}
+        {navItems
+          .filter((item) => !item.adminOnly || hasRole('ADMIN'))
+          .map(({ to, label, icon: Icon }) => (
+            <ListItemButton
+              key={to}
+              component={NavLink}
+              to={to}
+              onClick={() => setMobileOpen(false)}
+              sx={{
+                borderRadius: 2,
+                px: 1.5,
+                py: 1,
+                mb: 0.5,
+                color: 'text.secondary',
+                '& .MuiListItemIcon-root': { minWidth: 36, color: 'inherit' },
+                '&:hover': { color: 'text.primary' },
+                // NavLink aktif route'ta aria-current="page" verir; seçili stili buna bağlıyoruz
+                '&[aria-current="page"]': {
+                  bgcolor: 'rgba(var(--mui-palette-primary-mainChannel) / 0.08)',
+                  color: 'primary.main',
+                  '& .MuiListItemText-primary': { fontWeight: 600 },
+                },
+              }}
+            >
+              <ListItemIcon>
+                <Icon size={20} strokeWidth={1.75} aria-hidden />
+              </ListItemIcon>
+              <ListItemText primary={label} slotProps={{ primary: { sx: { fontSize: 14.5 } } }} />
+            </ListItemButton>
+          ))}
       </List>
     </div>
   );
@@ -132,7 +127,9 @@ export function AppLayout() {
             <span className="grid size-8 place-items-center rounded-full bg-white/20">
               <UserRound size={18} aria-hidden />
             </span>
-            <span className="hidden text-sm font-medium sm:inline">Hesabım</span>
+            <span className="hidden text-sm font-medium sm:inline">
+              {user?.username ?? 'Hesabım'}
+            </span>
             <ChevronDown size={16} aria-hidden className="opacity-80" />
           </button>
           <Menu

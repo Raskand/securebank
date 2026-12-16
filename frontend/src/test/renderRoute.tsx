@@ -2,6 +2,8 @@ import { render } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { AppProviders } from '../AppProviders';
 import { createQueryClient } from '../shared/lib/queryClient';
+import { seedUsers } from '../mocks/data';
+import { mockSession } from '../mocks/session';
 import { routes } from '../routes';
 import type { ServiceContainer } from '../services/container/ServiceContainer';
 import { createAppContainer } from '../services/createAppContainer';
@@ -36,10 +38,25 @@ export function createHttpTestContainer(): ServiceContainer {
 type Options = {
   /** Belirli bir servisi değiştirmek için: createTestContainer().createScope().registerValue(...) */
   container?: ServiceContainer;
+  /**
+   * Gün 15: açılıştaki oturum (refresh cookie'sinin sahte karşılığı). Varsayılan demo müşteri 'aras': korumalı
+   * sayfalar doğrudan açılır. `null`: oturum yok (ProtectedRoute girişe yönlendirir). 'admin': yönetici.
+   */
+  session?: keyof typeof SESSION_USERS | null;
 };
 
+const SESSION_USERS = {
+  aras: seedUsers[0],
+  admin: seedUsers[1],
+} as const;
+
 /** Verilen adresi gerçek route ağacıyla, tarayıcı olmadan ve temiz bir önbellekle render eder. */
-export function renderRoute(path: string, { container = createTestContainer() }: Options = {}) {
+export function renderRoute(
+  path: string,
+  { container = createTestContainer(), session = 'aras' }: Options = {},
+) {
+  const seed = session === null ? null : SESSION_USERS[session];
+  mockSession.set(seed ? { id: seed.id, username: seed.username, role: seed.role } : null);
   const router = createMemoryRouter(routes, { initialEntries: [path] });
   const queryClient = createQueryClient();
   return {

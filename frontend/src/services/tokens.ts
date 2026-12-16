@@ -4,6 +4,7 @@ import type { AuthService } from './auth/AuthService';
 import type { TokenStore } from './auth/TokenStore';
 import { createToken } from './container/token';
 import type { AppEventBus } from './events/EventBus';
+import type { AdminService } from './admin/AdminService';
 import type { HttpClient } from './http/HttpClient';
 import type { MarketService } from './market/MarketService';
 import type { TransferService } from './transfers/TransferService';
@@ -18,4 +19,5 @@ export const Tokens = {
   accounts: createToken<AccountService>('AccountService'),
   transfers: createToken<TransferService>('TransferService'),
   markets: createToken<MarketService>('MarketService'),
+  admin: createToken<AdminService>('AdminService'),
 } as const;

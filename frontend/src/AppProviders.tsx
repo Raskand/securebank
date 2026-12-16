@@ -9,6 +9,7 @@ import { AvailabilityBanner } from './shared/system/AvailabilityBanner';
 import { MutationErrorNotifier } from './shared/system/MutationErrorNotifier';
 import { NotificationCenter } from './shared/system/NotificationCenter';
 import { ServiceContainerProvider } from './services/container/ServiceContainerProvider';
+import { AuthProvider } from './features/auth/AuthProvider';
 import { theme } from './theme';
 
 type Props = {
@@ -40,7 +41,10 @@ export function AppProviders({ container, queryClient, children }: Props) {
             <CssBaseline />
             <AvailabilityBanner />
             {/* Gün 10: route dışındaki render hataları (route içindekiler errorElement'te) */}
-            <AppErrorBoundary>{children}</AppErrorBoundary>
+            <AppErrorBoundary>
+              {/* Gün 15: oturum durumu (açılışta refresh ile geri yüklenir) */}
+              <AuthProvider>{children}</AuthProvider>
+            </AppErrorBoundary>
             <NotificationCenter />
             <MutationErrorNotifier />
           </ThemeProvider>

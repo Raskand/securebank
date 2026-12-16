@@ -15,6 +15,7 @@ import { fromCents, toCents } from './decimal';
 import { generateTrIban } from './iban';
 import { pageTransactions } from './transactionPage';
 import { buildFxBoard, buildStockBoard } from './market';
+import { mockSession } from './session';
 import { computeLimits, computeMonthlySummary, istanbulToday } from './limits';
 
 /**
@@ -60,6 +61,8 @@ export const mockAuth = {
   /** Gün 13: kayıt olan kullanıcılar (seed'e ek) ve brute-force sayaçları (backend: Redis). */
   registeredUsers: [] as { id: string; username: string; role: 'CUSTOMER'; password: string }[],
   loginFailures: new Map<string, { count: number; lockedUntil: number }>(),
+  /** Gün 15: çıkışta backend'e gidildi mi (testler sayar) */
+  logoutCalls: 0,
 };
 
 /** Backend ile aynı: 5 hatalı deneme → 15 dk kilit. */
@@ -301,8 +304,6 @@ const getTransfer: HttpResponseResolver = ({ params }) => {
     : problem(404, 'Transfer bulunamadı', { code: 'TRANSFER_NOT_FOUND' });
 };
 
-let session: { id: string; username: string; role: string } | null = null;
-
 export const handlers = [
   http.get(
     `${API}/accounts`,
@@ -406,29 +407,49 @@ export const handlers = [
       });
     }
     mockAuth.loginFailures.delete(name);
-    session = user;
+    mockSession.set({ id: user.id, username: user.username, role: user.role });
     const accessToken = `msw-token-${user.id}-${crypto.randomUUID()}`;
     mockAuth.validTokens.add(accessToken);
     return HttpResponse.json({
       accessToken,
-      expiresIn: 1800,
+      expiresIn: 900,
       user: { id: user.id, username: user.username, role: user.role },
     });
   }),
-  http.post(`${API}/auth/refresh`, () => {
-    if (!session) return problem(401, 'Oturum yok');
+  // Gün 15: backend gibi CSRF başlığı zorunlu; oturum (refresh cookie'si) mockSession'da
+  http.post(`${API}/auth/refresh`, ({ request }) => {
+    if (request.headers.get('X-SecureBank-Refresh') !== '1') {
+      return problem(400, 'Geçersiz istek', { code: 'HTTP_400' });
+    }
+    const session = mockSession.get();
+    if (!session) {
+      return problem(401, 'Kimlik doğrulama gerekli', {
+        code: 'REFRESH_INVALID',
+        detail: 'Oturumun sona erdi. Lütfen tekrar giriş yap.',
+      });
+    }
     const accessToken = `msw-token-${session.id}-${crypto.randomUUID()}`;
     mockAuth.validTokens.add(accessToken);
-    return HttpResponse.json({ accessToken, expiresIn: 900 });
+    return HttpResponse.json({ accessToken, expiresIn: 900, user: session });
   }),
-  http.get(`${API}/auth/me`, () =>
-    session
-      ? HttpResponse.json({ id: session.id, username: session.username, role: session.role })
-      : problem(401, 'Oturum yok'),
-  ),
+  http.get(`${API}/auth/me`, () => {
+    const session = mockSession.get();
+    return session ? HttpResponse.json(session) : problem(401, 'Oturum yok');
+  }),
   http.post(`${API}/auth/logout`, () => {
-    session = null;
+    mockSession.set(null);
     mockAuth.validTokens.clear();
+    mockAuth.logoutCalls += 1;
     return new HttpResponse(null, { status: 204 });
+  }),
+  // Gün 15: yönetici uçları (backend: @PreAuthorize ADMIN)
+  http.post(`${API}/admin/accounts/:iban/:action`, ({ params }) => {
+    if (mockSession.get()?.role !== 'ADMIN') {
+      return problem(403, 'Yetki yok', { code: 'FORBIDDEN', detail: 'Bu işlem için yetkin yok.' });
+    }
+    const account = findAccount(params.iban);
+    if (!account) return notFound(params.iban);
+    account.status = params.action === 'freeze' ? 'FROZEN' : 'ACTIVE';
+    return HttpResponse.json(account);
   }),
 ];

@@ -13,6 +13,7 @@ import {
   refreshOn401Interceptor,
   requestMetaInterceptor,
 } from './http/interceptors';
+import { HttpAdminService } from './admin/AdminService';
 import { HttpMarketService } from './market/MarketService';
 import { Tokens } from './tokens';
 import { HttpTransferService } from './transfers/TransferService';
@@ -72,7 +73,8 @@ export function createAppContainer(
         )
         .register(Tokens.accounts, (r) => new HttpAccountService(r.resolve(Tokens.http)))
         .register(Tokens.transfers, (r) => new HttpTransferService(r.resolve(Tokens.http)))
-        .register(Tokens.markets, (r) => new HttpMarketService(r.resolve(Tokens.http)));
+        .register(Tokens.markets, (r) => new HttpMarketService(r.resolve(Tokens.http)))
+        .register(Tokens.admin, (r) => new HttpAdminService(r.resolve(Tokens.http)));
 
     case 'mock': {
       if (!options.registerMock) {

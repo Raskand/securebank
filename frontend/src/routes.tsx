@@ -1,6 +1,7 @@
 import type { ComponentType } from 'react';
 import { Navigate, type RouteObject } from 'react-router';
 import { AppLayout } from './layouts/AppLayout';
+import { ProtectedRoute, RoleRoute } from './features/auth/RouteGuards';
 import { AuthLayout } from './layouts/AuthLayout';
 import { AccountsPage } from './pages/AccountsPage';
 import { NotFoundPage } from './pages/NotFoundPage';
@@ -29,26 +30,37 @@ export const routes: RouteObject[] = [
     ],
   },
   {
-    element: <AppLayout />,
+    // Gün 15: oturum yoksa girişe (ProtectedRoute), /admin sadece ADMIN (RoleRoute)
+    element: <ProtectedRoute />,
     errorElement: <RouteErrorPage />,
     children: [
-      { path: '/', element: <Navigate to="/accounts" replace /> },
-      { path: '/accounts', element: <AccountsPage /> },
       {
-        path: '/accounts/:iban',
-        // DataGrid (~600 kB) sadece bu ekranda
-        lazy: page(() => import('./pages/AccountDetailPage'), 'AccountDetailPage'),
+        element: <AppLayout />,
+        children: [
+          { path: '/', element: <Navigate to="/accounts" replace /> },
+          { path: '/accounts', element: <AccountsPage /> },
+          {
+            path: '/accounts/:iban',
+            // DataGrid (~600 kB) sadece bu ekranda
+            lazy: page(() => import('./pages/AccountDetailPage'), 'AccountDetailPage'),
+          },
+          { path: '/transfer', lazy: page(() => import('./pages/TransferPage'), 'TransferPage') },
+          {
+            path: '/transfer/:id/otp',
+            lazy: page(() => import('./pages/TransferOtpPage'), 'TransferOtpPage'),
+          },
+          {
+            path: '/transfer/:id/receipt',
+            lazy: page(() => import('./pages/TransferReceiptPage'), 'TransferReceiptPage'),
+          },
+          {
+            element: <RoleRoute role="ADMIN" />,
+            children: [
+              { path: '/admin', lazy: page(() => import('./pages/AdminPage'), 'AdminPage') },
+            ],
+          },
+        ],
       },
-      { path: '/transfer', lazy: page(() => import('./pages/TransferPage'), 'TransferPage') },
-      {
-        path: '/transfer/:id/otp',
-        lazy: page(() => import('./pages/TransferOtpPage'), 'TransferOtpPage'),
-      },
-      {
-        path: '/transfer/:id/receipt',
-        lazy: page(() => import('./pages/TransferReceiptPage'), 'TransferReceiptPage'),
-      },
-      { path: '/admin', lazy: page(() => import('./pages/AdminPage'), 'AdminPage') },
     ],
   },
   { path: '/forbidden', lazy: page(() => import('./pages/ForbiddenPage'), 'ForbiddenPage') },
