@@ -23,6 +23,7 @@ import org.slf4j.LoggerFactory;
 import com.securebank.security.AuthExceptions.InvalidCredentialsException;
 import com.securebank.security.AuthExceptions.AuthUnavailableException;
 import com.securebank.security.AuthExceptions.LoginLockedException;
+import com.securebank.security.AuthExceptions.RefreshInvalidException;
 import com.securebank.security.AuthExceptions.UsernameTakenException;
 import com.securebank.security.AuthExceptions.WeakPasswordException;
 import org.springframework.dao.ConcurrencyFailureException;
@@ -205,6 +206,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
             case WeakPasswordException x -> HttpStatus.BAD_REQUEST;
             case UsernameTakenException x -> HttpStatus.CONFLICT;
             case InvalidCredentialsException x -> HttpStatus.UNAUTHORIZED;
+            case RefreshInvalidException x -> HttpStatus.UNAUTHORIZED; // Gün 15
             case LoginLockedException x -> HttpStatus.LOCKED;
             case AuthUnavailableException x -> HttpStatus.SERVICE_UNAVAILABLE; // Gün 14
             case IdempotencyKeyReusedException x -> HttpStatus.UNPROCESSABLE_CONTENT;

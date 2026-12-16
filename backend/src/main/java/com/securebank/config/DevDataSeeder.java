@@ -49,20 +49,21 @@ class DevDataSeeder implements ApplicationRunner {
     @Override
     public void run(ApplicationArguments args) {
         // Gün 13: kullanıcılar HER açılışta (eski dev veritabanında demo kullanıcı kullanılamaz şifreyle duruyor olabilir)
-        User me = ensureUser("aras");
-        User elif = ensureUser("elif");
-        log.info("dev: giriş için kullanıcı 'aras' (şifre: securebank.dev.demo-password)");
+        User me = ensureUser("aras", Role.CUSTOMER);
+        User elif = ensureUser("elif", Role.CUSTOMER);
+        ensureUser("admin", Role.ADMIN); // Gün 15: yönetici ekranı ve /api/admin için
+        log.info("dev: giriş için kullanıcılar 'aras' ve 'admin' (şifre: securebank.dev.demo-password)");
         if (accounts.findAll().isEmpty()) {
             seed(me, elif);
         }
     }
 
     /** Demo kullanıcı (db/demo/V1_1) kullanılamaz bir şifreyle geliyor; dev şifresi BCrypt ile yazılır. */
-    private User ensureUser(String username) {
+    private User ensureUser(String username, Role role) {
         String hash = encoder.encode(demoPassword);
         return users.save(users.findByUsername(username)
-                .map(u -> new User(u.getId(), u.getUsername(), hash, u.getRole()))
-                .orElseGet(() -> User.create(username, hash, Role.CUSTOMER)));
+                .map(u -> new User(u.getId(), u.getUsername(), hash, role))
+                .orElseGet(() -> User.create(username, hash, role)));
     }
 
     private void seed(User me, User elif) {

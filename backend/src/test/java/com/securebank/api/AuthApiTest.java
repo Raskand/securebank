@@ -95,7 +95,7 @@ class AuthApiTest extends ApiTestSupport {
 
         assertThat(response.statusCode()).isEqualTo(200);
         String accessToken = json(response, "$.accessToken");
-        assertThat((Integer) json(response, "$.expiresIn")).isEqualTo(1800);
+        assertThat((Integer) json(response, "$.expiresIn")).isEqualTo(900); // Gün 15: JWT, 15 dk
         var me = send(HttpRequest.newBuilder(uri("/api/auth/me"))
                 .header("Authorization", "Bearer " + accessToken).GET().build());
         assertThat((String) json(me, "$.username")).isEqualTo(username);
@@ -104,7 +104,7 @@ class AuthApiTest extends ApiTestSupport {
                 .header("Authorization", "Bearer " + accessToken)
                 .POST(HttpRequest.BodyPublishers.noBody()).build());
         assertThat(logout.statusCode()).isEqualTo(204);
-        // Opak token: çıkışta ANINDA geçersiz
+        // Gün 15: JWT'nin jti'si kara listede: süresi dolmadan ANINDA geçersiz
         var after = send(HttpRequest.newBuilder(uri("/api/auth/me"))
                 .header("Authorization", "Bearer " + accessToken).GET().build());
         assertThat(after.statusCode()).isEqualTo(401);
@@ -249,6 +249,115 @@ class AuthApiTest extends ApiTestSupport {
         assertThat(statuses.stream().filter(s -> s == 201).count()).isEqualTo(1);
         Integer rows = jdbc.queryForObject("select count(*) from users where username = ?", Integer.class, username);
         assertThat(rows).isEqualTo(1);
+    }
+
+    // ---- Gün 15: JWT + refresh cookie ----
+
+    private static String refreshCookie(HttpResponse<String> response) {
+        String header = response.headers().allValues("Set-Cookie").stream()
+                .filter(c -> c.startsWith("sb_refresh=")).findFirst().orElseThrow();
+        return header.substring("sb_refresh=".length(), header.indexOf(';'));
+    }
+
+    private HttpResponse<String> refresh(String cookieValue, boolean withHeader) throws Exception {
+        var builder = HttpRequest.newBuilder(uri("/api/auth/refresh")).POST(HttpRequest.BodyPublishers.noBody());
+        if (cookieValue != null) {
+            builder.header("Cookie", "sb_refresh=" + cookieValue);
+        }
+        if (withHeader) {
+            builder.header("X-SecureBank-Refresh", "1");
+        }
+        return send(builder.build());
+    }
+
+    @Test
+    void girisJwtVeHttpOnlyRefreshCookieVerir() throws Exception {
+        String username = newName();
+        register(username, STRONG);
+
+        var response = login(username, STRONG);
+
+        String accessToken = json(response, "$.accessToken");
+        assertThat(accessToken.split("\\.")).hasSize(3); // header.payload.signature
+        String cookie = response.headers().allValues("Set-Cookie").stream()
+                .filter(c -> c.startsWith("sb_refresh=")).findFirst().orElseThrow();
+        assertThat(cookie).contains("HttpOnly", "SameSite=Strict", "Path=/api/auth", "Max-Age=604800");
+        assertThat(response.headers().firstValue("Cache-Control")).hasValueSatisfying(v -> assertThat(v)
+                .contains("no-store"));
+        assertThat(response.body()).doesNotContain(refreshCookie(response)); // refresh gövdede yok
+    }
+
+    @Test
+    void refreshYeniCiftVerirEskiRefreshTekKullanimlik() throws Exception {
+        String username = newName();
+        register(username, STRONG);
+        String first = refreshCookie(login(username, STRONG));
+
+        var refreshed = refresh(first, true);
+
+        assertThat(refreshed.statusCode()).isEqualTo(200);
+        String newAccess = json(refreshed, "$.accessToken");
+        var me = send(HttpRequest.newBuilder(uri("/api/auth/me"))
+                .header("Authorization", "Bearer " + newAccess).GET().build());
+        assertThat((String) json(me, "$.username")).isEqualTo(username);
+        String second = refreshCookie(refreshed);
+        assertThat(second).isNotEqualTo(first);
+        // Rotasyon: eski refresh token tekrar kullanılamaz (çalınmış token'ın tekrarı da böyle reddedilir)
+        var reused = refresh(first, true);
+        assertThat(reused.statusCode()).isEqualTo(401);
+        assertThat((String) json(reused, "$.code")).isEqualTo("REFRESH_INVALID");
+        assertThat(reused.headers().allValues("Set-Cookie")).anyMatch(c -> c.startsWith("sb_refresh=;")
+                && c.contains("Max-Age=0"));
+        assertThat(refresh(second, true).statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void refreshOzelBasliksizReddedilir() throws Exception {
+        String username = newName();
+        register(username, STRONG);
+        String cookie = refreshCookie(login(username, STRONG));
+
+        // CSRF savunması: başka bir sitenin formu cookie'yi gönderse bile özel başlığı ekleyemez
+        assertThat(refresh(cookie, false).statusCode()).isEqualTo(400);
+        assertThat(refresh(null, true).statusCode()).isEqualTo(401);
+    }
+
+    @Test
+    void logoutAccessVeRefreshIkisiniDeIptalEder() throws Exception {
+        String username = newName();
+        register(username, STRONG);
+        var login = login(username, STRONG);
+        String access = json(login, "$.accessToken");
+        String cookie = refreshCookie(login);
+
+        var logout = send(HttpRequest.newBuilder(uri("/api/auth/logout"))
+                .header("Authorization", "Bearer " + access)
+                .header("Cookie", "sb_refresh=" + cookie)
+                .POST(HttpRequest.BodyPublishers.noBody()).build());
+
+        assertThat(logout.statusCode()).isEqualTo(204);
+        assertThat(logout.headers().allValues("Set-Cookie")).anyMatch(c -> c.contains("Max-Age=0"));
+        assertThat(send(HttpRequest.newBuilder(uri("/api/auth/me"))
+                .header("Authorization", "Bearer " + access).GET().build()).statusCode()).isEqualTo(401);
+        assertThat(refresh(cookie, true).statusCode()).isEqualTo(401);
+    }
+
+    @Test
+    void bozukTokenZinciriBozmazAcikUcCalisir() throws Exception {
+        // Geçersiz Bearer ile açık uç (login) yine çalışır; korumalı uç 401 ProblemDetail
+        String username = newName();
+        register(username, STRONG);
+        var login = send(HttpRequest.newBuilder(uri("/api/auth/login"))
+                .header("Content-Type", "application/json")
+                .header("Authorization", "Bearer bozuk.token.degeri")
+                .POST(HttpRequest.BodyPublishers.ofString(
+                        "{\"username\":\"%s\",\"password\":\"%s\"}".formatted(username, STRONG)))
+                .build());
+        assertThat(login.statusCode()).isEqualTo(200);
+        var me = send(HttpRequest.newBuilder(uri("/api/auth/me"))
+                .header("Authorization", "Bearer bozuk.token.degeri").GET().build());
+        assertThat(me.statusCode()).isEqualTo(401);
+        assertThat((String) json(me, "$.code")).isEqualTo("UNAUTHORIZED");
     }
 
     /** Gün 13 fix: 64 karakterden kısa ama 72 bayttan uzun şifre (Türkçe harfler 2 bayt) 500 değil 400. */

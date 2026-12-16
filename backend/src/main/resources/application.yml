@@ -36,6 +36,14 @@ securebank:
       USD: 5000.00
       EUR: 5000.00
 
+  # Gün 15: JWT oturumu. JWT_SECRET kodda YOK (dev profili hariç): verilmezse uygulama açılmaz.
+  auth:
+    jwt-secret: ${JWT_SECRET:}
+    issuer: securebank
+    access-ttl: 15m
+    refresh-ttl: 7d
+    refresh-cookie-secure: true
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:}
   # ui-refactors-2 (JOB-107): piyasa verisi (kurlar + BIST 100). Saatlik toplanır, DB'ye yazılır, API DB'den okur.
   # Testlerde kapalı (src/test/resources/config/application.yml): testler internete çıkmaz.
   market:

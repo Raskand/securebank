@@ -1,17 +1,25 @@
 package com.securebank.config;
 
+import com.securebank.api.auth.AuthController;
 import com.securebank.core.repository.UserRepository;
-import com.securebank.security.AccessTokenService;
-import com.securebank.security.BearerTokenAuthenticationFilter;
+import com.securebank.security.AuthProperties;
+import com.securebank.security.JwtAuthenticationFilter;
+import com.securebank.security.JwtService;
+import com.securebank.security.TokenBlacklist;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.List;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
+import org.springframework.security.config.Customizer;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.userdetails.UserDetailsService;
@@ -19,38 +27,51 @@ import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 /**
  * Gün 13: güvenlik zinciri. Gün 8'deki geçici {@code permitAll()} KALDIRILDI: açık olanlar sadece kayıt, giriş,
  * sağlık kontrolü ve API belgesi; geri kalan her istek kimlik ister.
  *
- * <p>Filtre zinciri (sırayla, özet): ... → {@link BearerTokenAuthenticationFilter} (token → SecurityContext) →
+ * <p>Filtre zinciri (sırayla, özet): ... → {@code CorsFilter} (Gün 15) → {@link JwtAuthenticationFilter} (JWT →
+ * SecurityContext) →
  * {@code UsernamePasswordAuthenticationFilter} (form login, kapalı) → ... → {@code ExceptionTranslationFilter}
  * (kimliksiz → 401, yetkisiz → 403) → {@code AuthorizationFilter} (aşağıdaki kurallar).
  *
  * <p>CSRF kapalı ve bu bilinçli: kimlik bilgisi cookie'de değil {@code Authorization} header'ında; tarayıcı onu başka
  * bir siteden gelen isteğe kendiliğinden EKLEMEZ, CSRF saldırısının dayandığı şey tam olarak bu otomatik ekleme.
- * Gün 15'te refresh token HttpOnly cookie'ye girince o uç nokta için SameSite + CSRF yeniden konuşulacak.
+ * Gün 15: refresh token HttpOnly cookie'de, ama cookie sadece {@code /api/auth} yoluna, {@code SameSite=Strict} ile
+ * ve özel bir başlık zorunluluğuyla gider (bkz. {@link AuthController}); para hareketi yapan uçlar cookie görmez.
+ *
+ * <p><b>Gün 15, roller:</b> {@code @EnableMethodSecurity} ile metot seviyesinde {@code @PreAuthorize}
+ * ({@code AdminController}). URL kuralı ({@code /api/admin/**} → ADMIN) da var: biri unutulsa diğeri korur.
  */
 @Configuration(proxyBeanMethods = false)
+@EnableMethodSecurity
+@EnableConfigurationProperties(AuthProperties.class)
 public class SecurityConfig {
 
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http, AccessTokenService tokens, UserRepository users)
-            throws Exception {
+    SecurityFilterChain securityFilterChain(HttpSecurity http, JwtService jwt, TokenBlacklist blacklist,
+            UserRepository users) throws Exception {
         return http
+                .cors(Customizer.withDefaults()) // corsConfigurationSource bean'ini kullanır
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .httpBasic(basic -> basic.disable())
                 .formLogin(form -> form.disable())
                 .logout(logout -> logout.disable()) // kendi uç noktamız: POST /api/auth/logout
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login", "/api/auth/refresh",
+                                "/api/auth/logout").permitAll()
+                        .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
                         .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                         .requestMatchers("/error").permitAll()
                         .anyRequest().authenticated())
-                .addFilterBefore(new BearerTokenAuthenticationFilter(tokens, users),
+                .addFilterBefore(new JwtAuthenticationFilter(jwt, blacklist, users),
                         UsernamePasswordAuthenticationFilter.class)
                 .exceptionHandling(e -> e
                         .authenticationEntryPoint((request, response, ex) -> {
@@ -74,6 +95,27 @@ public class SecurityConfig {
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
         response.getWriter().write("{\"title\":\"%s\",\"status\":%d,\"detail\":\"%s\",\"code\":\"%s\"}"
                 .formatted(title, status, detail, code));
+    }
+
+    /**
+     * Gün 15: CORS. Tarayıcı, başka bir origin'deki sayfanın (ör. React dev sunucusu {@code localhost:3000}) bu API'yi
+     * çağırmasına ancak sunucu izin verirse olanak tanır. Sadece listelenen origin'ler; {@code allowCredentials}
+     * refresh cookie'si için şart ve bu yüzden {@code *} KULLANILAMAZ (tarayıcı reddeder; kullanılabilseydi her site
+     * kullanıcının cookie'siyle istek atabilirdi). Vite proxy'siyle (aynı origin) CORS'a hiç gerek kalmaz.
+     */
+    @Bean
+    CorsConfigurationSource corsConfigurationSource(AuthProperties properties) {
+        CorsConfiguration cors = new CorsConfiguration();
+        cors.setAllowedOrigins(properties.allowedOrigins());
+        cors.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE"));
+        cors.setAllowedHeaders(List.of("Authorization", "Content-Type", "Idempotency-Key",
+                AuthController.REFRESH_HEADER));
+        cors.setExposedHeaders(List.of("Location", "Retry-After"));
+        cors.setAllowCredentials(true);
+        cors.setMaxAge(Duration.ofHours(1));
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration("/api/**", cors);
+        return source;
     }
 
     /**

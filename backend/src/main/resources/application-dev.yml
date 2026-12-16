@@ -13,6 +13,11 @@ spring:
 securebank:
   dev:
     demo-password: ${DEV_DEMO_PASSWORD:Demo.Sifre.2026}
+  # Gün 15: SADECE yerel geliştirme anahtarı (gerçek ortamda JWT_SECRET zorunlu, varsayılanı yok)
+  auth:
+    jwt-secret: ${JWT_SECRET:dev-only-jwt-secret-not-for-production-use-0123456789}
+    refresh-cookie-secure: false   # http://localhost (Safari Secure cookie'yi http'de göndermez)
+    allowed-origins: http://localhost:3000,http://127.0.0.1:3000
 
 management:
   endpoint:

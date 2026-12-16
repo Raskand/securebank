@@ -17,7 +17,7 @@ public class OpenApiConfig {
         // Gün 13 denetimi: Swagger UI'da "Authorize" (Bearer token) düğmesi; korumalı uçlar oradan denenebilsin
         return new OpenAPI()
                 .components(new Components().addSecuritySchemes("bearer",
-                        new SecurityScheme().type(SecurityScheme.Type.HTTP).scheme("bearer")))
+                        new SecurityScheme().type(SecurityScheme.Type.HTTP).scheme("bearer").bearerFormat("JWT")))
                 .addSecurityItem(new SecurityRequirement().addList("bearer"))
                 .info(new Info()
                 .title("SecureBank API")

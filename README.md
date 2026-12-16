@@ -180,12 +180,30 @@ Okuma: hesap eşitliği ve gün aralığı **index koşulu** (Index Cond), yani 
 
 - `POST /api/auth/register` (BCrypt + şifre politikası: 10–64 karakter, küçük/büyük harf, rakam, özel karakter, kullanıcı adını içermez), `POST /api/auth/login` (`AuthenticationManager` + kendi `UserDetailsService`'imiz), `GET /api/auth/me`, `POST /api/auth/logout`.
 - **Geçici `permitAll()` kalktı:** açık olanlar sadece kayıt, giriş, `/actuator/health`, Swagger. Gerisi `Authorization: Bearer <token>` ister; yoksa `401` ProblemDetail.
-- **Token:** Redis'te opak referans token (30 dk; Redis'te özeti saklanır), çıkışta anında geçersiz. JWT + refresh Gün 15'te; önyüz sözleşmesi (`accessToken`, `expiresIn`) değişmeyecek. Header tabanlı olduğu için CSRF gerekmez.
+- **Token (Gün 13):** Redis'te opak referans token. Gün 15'te JWT'ye geçti (aşağıda); önyüz sözleşmesi (`accessToken`, `expiresIn`, `user`) değişmedi.
 - **Brute-force:** Redis `login:fail:<ad>`. Her deneme şifre kontrolünden (BCrypt) **önce** bir Lua betiğiyle atomik `INCR` (+ ilk denemede `EXPIRE 900`) yaparak hak ayırır; 5'i aşan deneme şifreye bakılmadan `423` + `Retry-After` alır. 5. hatada TTL 15 dk'ya yenilenir (kilit her zaman tam 15 dk). Başarıda sıfırlanır. Olmayan kullanıcı adı da kilitlenir. *Gün 13 fix:* ilk sürüm önce okuyup sonra artırıyordu (check-then-act); 20 paralel istek hepsi şifre deneyebiliyordu (`paralelDenemelerSinirAsamaz`).
 - **Şifre 72 bayt:** BCrypt yalnızca ilk 72 baytı kullanır; 64 karakter sınırı Türkçe harflerle bunu aşabilir (`ş` = 2 bayt). `MAX_BYTES` kuralı backend ve önyüzde (`TextEncoder`); iki taraf `contract/examples/password-policy.json` tablosunu çalıştırır.
 - **Sızıntı yok:** kullanıcı yok / şifre yanlış aynı yanıt (durum, kod, metin); `DaoAuthenticationProvider` kullanıcı yokken de sahte karşılaştırma yapar (zamanlama farkı yok).
 - Her giriş denemesi `audit_logs`'ta (`LOGIN_SUCCESS` / `LOGIN_FAILURE` / `LOGIN_LOCKED`, `REQUIRES_NEW`); şifre asla.
-- Dev: `aras` kullanıcısı, şifre `securebank.dev.demo-password` (varsayılan `Demo.Sifre.2026`).
+- Dev: `aras` (CUSTOMER) ve `admin` (ADMIN) kullanıcıları, şifre `securebank.dev.demo-password` (varsayılan `Demo.Sifre.2026`).
+
+### JWT oturumu (Gün 15)
+
+| | Access token | Refresh token |
+|---|---|---|
+| Biçim | JWT (HS256): `sub`=kullanıcı, `roles`, `jti`, `iss`, `exp` | Opak, 32 rastgele bayt |
+| Ömür | 15 dk | 7 gün |
+| Nerede | Yanıt gövdesinde → önyüzde **bellekte** | `sb_refresh` cookie: `HttpOnly; SameSite=Strict; Path=/api/auth; Secure` |
+| Doğrulama | İmza + `exp` + `iss` yerelde; `jti` kara listede mi (Redis) | Redis'te SHA-256 özeti; **tek kullanımlık** (`GETDEL`, rotasyon) |
+| Çıkış | `jti` kalan ömrü kadar kara listeye | Redis'ten silinir, cookie temizlenir |
+
+- **`JwtAuthenticationFilter extends OncePerRequestFilter`:** geçersiz/süresi dolmuş/kara listedeki token'da hiçbir şey yapmaz ve zinciri bozmadan devam eder; korumalı uçta `ExceptionTranslationFilter` 401 ProblemDetail döner, açık uçlar (login, refresh) çalışır. Algoritma sabit HS256: başlıktaki `alg`'a güvenilmez (`alg: none` testi var).
+- **`POST /api/auth/refresh`:** cookie + `X-SecureBank-Refresh` başlığı. Yeni access token ve yeni refresh cookie'si; eski refresh artık geçersiz (çalınan token'ın tekrar kullanımı da reddedilir). Geçersizse `401 REFRESH_INVALID` ve cookie silinir.
+- **CSRF:** refresh cookie'si (a) `SameSite=Strict` ile başka siteden gelen istekte gönderilmez, (b) `Path=/api/auth` ile para hareketi yapan uçlara hiç gitmez, (c) özel başlık şartı: HTML formu ekleyemez, başka origin'den `fetch` CORS ön kontrolüne takılır.
+- **Roller:** CUSTOMER / ADMIN. `POST /api/admin/accounts/{iban}/freeze` ve `/unfreeze`: `@PreAuthorize("hasRole('ADMIN')")` + URL kuralı (`/api/admin/**`); müşteri `403`. Kayıt her zaman CUSTOMER verir.
+- **IDOR:** transfer, hesap, hareket, limit, ekstre: sadece kendi hesabın. Başkasının hesabı **404** (403 değil, bilinçli): 403 "böyle bir hesap var ama senin değil" demek olur ve IBAN taramasına izin verir (OWASP önerisi). Testler: `baskasininHesabindanGonderilemez404`, `baskaKullanicininHesabiGorulmez`.
+- **CORS:** `securebank.auth.allowed-origins` (dev: `http://localhost:3000`), `allowCredentials` (cookie için; bu yüzden `*` kullanılamaz). Vite proxy'siyle (aynı origin) CORS'a gerek kalmaz.
+- **Anahtar:** `JWT_SECRET` ortam değişkeni, en az 32 bayt; yoksa uygulama açılmaz. Sadece `dev` profilinde yerel bir varsayılan var.
 
 ## Piyasa verisi (ui-refactors-2, JOB-107)
 

@@ -70,4 +70,13 @@ public final class AuthExceptions {
             initCause(cause);
         }
     }
+
+    /** 401: refresh token geçersiz, süresi dolmuş ya da zaten kullanılmış (Gün 15). */
+    public static final class RefreshInvalidException extends BankingException {
+        private static final long serialVersionUID = 1L;
+
+        public RefreshInvalidException() {
+            super("REFRESH_INVALID", "Oturumun sona erdi. Lütfen tekrar giriş yap.");
+        }
+    }
 }
