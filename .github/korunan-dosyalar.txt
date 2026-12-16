@@ -1,0 +1,15 @@
+# Korunan dosyalar (guard işi, scripts/guard.sh).
+# Bir PR bu desenlere uyan bir dosyayı SİLERSE ya da TAŞIRSA CI kırılır. Bilinçli bir değişiklikse PR'a
+# "korumali-degisiklik" etiketi eklenir ve nedeni PR açıklamasına yazılır.
+#
+# ui-refactors-2 (JOB-107, PR #40): Hesaplarım sadeleştirme, kur slider'ı, BIST 100 tablosu, saatlik toplayıcı
+frontend/src/features/market/*
+frontend/src/services/market/*
+frontend/src/mocks/market.ts
+frontend/src/domain/market.ts
+frontend/src/pages/AccountsPage.tsx
+backend/src/main/java/com/securebank/market/*
+backend/src/main/java/com/securebank/api/market/*
+backend/src/test/java/com/securebank/market/*
+backend/src/test/java/com/securebank/api/MarketApiTest.java
+contract/examples/markets-*.json
