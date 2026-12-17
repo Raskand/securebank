@@ -42,6 +42,12 @@ export class HttpAuthService implements AuthService {
    * kabul edilmez (başlıkta eski kullanıcı yazarken yeni kullanıcı adına işlem yapılmasın).
    */
   #userId: string | null = null;
+  /**
+   * Gün 15 fix-3 (denetim): oturum sürümü. Giriş, çıkış ve `forgetSession` artırır. Yoldaki bir refresh, başladığı
+   * sürüm artık geçerli değilse (arada başka sekmeden çıkış/giriş duyuruldu) token YAZMAZ. Kimlik karşılaştırması tek
+   * başına yetmiyordu: `forgetSession` `#userId`'yi null yapınca kontrol atlanıyordu.
+   */
+  #generation = 0;
 
   constructor(http: HttpClient, tokens: TokenStore) {
     this.#http = http;
@@ -49,6 +55,7 @@ export class HttpAuthService implements AuthService {
   }
 
   forgetSession(): void {
+    this.#generation += 1;
     this.#tokens.set(null);
     this.#userId = null;
   }
@@ -58,6 +65,7 @@ export class HttpAuthService implements AuthService {
       body: request,
       schema: LoginResponseSchema,
     });
+    this.#generation += 1;
     this.#tokens.set(response.accessToken);
     this.#userId = response.user.id;
     return response.user;
@@ -76,6 +84,7 @@ export class HttpAuthService implements AuthService {
    */
   async logout(): Promise<void> {
     await this.#http.request('POST', Endpoints.auth.logout, { schema: z.undefined() });
+    this.#generation += 1;
     this.#tokens.set(null);
     this.#userId = null;
   }
@@ -87,7 +96,7 @@ export class HttpAuthService implements AuthService {
   }
 
   /**
-   * Gün 15 fix: TEK UÇUŞ (single-flight), servis seviyesinde. Refresh token tek kullanımlık (backend GETDEL): aynı
+   * Gün 15 fix: TEK UÇUŞ (single-flight), servis seviyesinde. Refresh token tek kullanımlık (backend Lua: oku + sil, tek atomik adım): aynı
    * cookie'yle aynı anda giden iki istekten biri 401 alır ve yanıtı kazananın yeni cookie'sini silebilir. Bu çağrı
    * açılıştaki AuthProvider'dan (StrictMode'da dev'de İKİ kez) ve 401 interceptor'undan gelebilir; hepsi aynı Promise'i
    * bekler. Sekmeler arası: Web Locks (`navigator.locks`) ile sıraya girer, sıradaki sekme yeni cookie'yle gider.
@@ -101,12 +110,16 @@ export class HttpAuthService implements AuthService {
   }
 
   async #doRefresh(): Promise<boolean> {
+    // Yanıt GELMEDEN önceki durum: arada değişirse bu yanıt eski oturuma ait
+    const generation = this.#generation;
+    const expectedUser = this.#userId;
     try {
       const response = await this.#http.request('POST', Endpoints.auth.refresh, {
         schema: RefreshResponseSchema,
         headers: REFRESH_HEADER,
       });
-      if (this.#userId && response.user && response.user.id !== this.#userId) {
+      if (generation !== this.#generation) return false; // oturum bu sırada kapatıldı/değişti: token yazılmaz
+      if (expectedUser && response.user && response.user.id !== expectedUser) {
         // Cookie artık başka bir kullanıcının (başka sekmede çıkış + giriş). Bu sekmenin oturumu bitti.
         this.#tokens.set(null);
         this.#userId = null;
@@ -116,6 +129,7 @@ export class HttpAuthService implements AuthService {
       return true;
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
+        if (generation !== this.#generation) return false; // bu arada yeni oturum açıldıysa ona dokunma
         this.#tokens.set(null); // oturum gerçekten bitti
         this.#userId = null;
         return false;

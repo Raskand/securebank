@@ -90,3 +90,47 @@ describe('HttpAuthService: sekmeler arası kullanıcı değişimi (Gün 15 fix-2
     expect(tokens.get()).toBe('b');
   });
 });
+
+describe('HttpAuthService: yoldaki refresh ve oturum sürümü (Gün 15 fix-3)', () => {
+  const aras = {
+    id: '0a6f1b2c-3d4e-4f50-8a1b-2c3d4e5f6a7b',
+    username: 'aras',
+    role: 'CUSTOMER' as const,
+  };
+  const admin = {
+    id: '1b7f2c3d-4e5f-4a61-9b2c-3d4e5f6a7b8c',
+    username: 'admin',
+    role: 'ADMIN' as const,
+  };
+
+  it.each([
+    ['başka kullanıcının token’ı (başka sekmede çıkış + giriş)', admin],
+    ['aynı kullanıcının token’ı (başka sekmede yalnızca çıkış)', aras],
+  ])(
+    'refresh yoldayken oturum unutulursa gelen token YAZILMAZ: %s',
+    async (_case, responseUser) => {
+      let answer: (value: unknown) => void = () => undefined;
+      const calls: unknown[] = [{ accessToken: 'a', expiresIn: 900, user: aras }];
+      const http: HttpClient = {
+        request: () =>
+          calls.length > 0
+            ? Promise.resolve(calls.shift() as never)
+            : new Promise((resolve) => {
+                answer = resolve as (value: unknown) => void;
+              }),
+        download: () => Promise.reject(new Error('kullanılmıyor')),
+      };
+      const tokens = new InMemoryTokenStore();
+      const auth = new HttpAuthService(http, tokens);
+      await auth.login({ username: 'aras', password: 'x' });
+
+      const pending = auth.refresh();
+      await Promise.resolve();
+      auth.forgetSession(); // duyuru: #userId artık null; eskiden kimlik kontrolü burada atlanıyordu
+      answer({ accessToken: 'gec-gelen', expiresIn: 900, user: responseUser });
+
+      await expect(pending).resolves.toBe(false);
+      expect(tokens.get()).toBeNull();
+    },
+  );
+});
