@@ -31,6 +31,8 @@ class AuthApiTest extends ApiTestSupport {
     StringRedisTemplate redis;
     @Autowired
     com.securebank.security.RefreshTokenService refreshTokens;
+    @Autowired
+    com.securebank.security.JwtService jwtService;
 
     private static String newName() {
         return "u" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
@@ -395,6 +397,12 @@ class AuthApiTest extends ApiTestSupport {
                 .header("Cookie", "sb_refresh=" + victimCookie)
                 .POST(HttpRequest.BodyPublishers.noBody()).build());
         assertThat(logout.statusCode()).isEqualTo(204);
+
+        // Gün 16 (fix-3 denetimi, Sorun 3): iptal REFRESH ömrü kadar yaşar; accessTtl'e geri dönülürse bu kırılır
+        String sid = jwtService.verify(victimAccess).orElseThrow().sid();
+        Long ttlSeconds = redis.getExpire("auth:revoked-sid:" + sid);
+        assertThat(ttlSeconds).isNotNull().isGreaterThan(Duration.ofDays(6).toSeconds())
+                .isLessThanOrEqualTo(Duration.ofDays(7).toSeconds());
 
         var reuse = refresh(attackerCookie, true);
         assertThat(reuse.statusCode()).isEqualTo(401);

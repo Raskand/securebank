@@ -110,6 +110,30 @@ public class JwtService {
         }
     }
 
+    /**
+     * Gün 16 (Gün 15 fix-3 denetimi, Sorun 1): SADECE çıkış için, süresi DOLMUŞ ama imzası ve issuer'ı doğru token'dan
+     * oturum kimliği. Kurban 15 dakikadan uzun boşta kalıp çıkış yaparsa access token süresi dolmuş olur; refresh token
+     * da (saldırgan önce kullandığı için) tüketilmişse sid hiçbir yerden bulunamaz ve saldırganın zinciri yaşardı.
+     *
+     * <p>Güvenli çünkü sonuç kimlik doğrulamada KULLANILMAZ: süresi dolmuş token ile yapılabilecek tek şey kendi
+     * oturumunu kapatmak. İmza yine zorunlu: sahte bir token'la başkasının oturumu kapatılamaz.
+     */
+    public Optional<String> sessionIdForLogout(String token) {
+        if (token == null || token.isBlank() || token.length() > 4096) {
+            return Optional.empty();
+        }
+        try {
+            SignedJWT jwt = SignedJWT.parse(token);
+            if (!JWSAlgorithm.HS256.equals(jwt.getHeader().getAlgorithm()) || !jwt.verify(verifier)
+                    || !properties.issuer().equals(jwt.getJWTClaimsSet().getIssuer())) {
+                return Optional.empty();
+            }
+            return Optional.ofNullable(jwt.getJWTClaimsSet().getStringClaim(SID));
+        } catch (ParseException | JOSEException e) {
+            return Optional.empty();
+        }
+    }
+
     /** {@code token} log'a düşmesin. */
     public record AccessToken(String token, String jti, Instant expiresAt) {
         @Override

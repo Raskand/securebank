@@ -187,7 +187,9 @@ public class AuthService {
         try {
             Optional<JwtService.Claims> access = jwt.verify(bearerToken);
             access.ifPresent(claims -> blacklist.revoke(claims.jti(), claims.expiresAt()));
+            // Gün 16: access token süresi dolmuşsa da (imzası doğruysa) sid ondan okunur; refresh tüketilmiş olabilir
             Optional<String> sid = access.map(JwtService.Claims::sid).filter(s -> s != null)
+                    .or(() -> jwt.sessionIdForLogout(bearerToken))
                     .or(() -> refreshTokens.sessionOf(refreshToken));
             // Gün 15 fix-3: refresh ömrü kadar (accessTtl değil): refresh de bu iptale bakıyor
             sid.ifPresent(s -> blacklist.revokeSession(s, refreshTtl));

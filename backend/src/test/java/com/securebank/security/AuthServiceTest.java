@@ -202,6 +202,19 @@ class AuthServiceTest {
         verify(refreshTokens).revoke("refresh");
     }
 
+    /** Gün 16: access token süresi dolmuş ve refresh tüketilmiş olsa da çıkış oturumu bulur (imzalı token'dan). */
+    @Test
+    void suresiDolmusAccessTokendanSidIleCikis() {
+        when(jwt.verify("suresi-dolmus")).thenReturn(Optional.empty());
+        when(jwt.sessionIdForLogout("suresi-dolmus")).thenReturn(Optional.of("sid-7"));
+
+        var outcome = auth.logout("suresi-dolmus", "tuketilmis-refresh");
+
+        assertThat(outcome.complete()).isTrue();
+        verify(blacklist).revokeSession(eq("sid-7"), any());
+        verify(refreshTokens, never()).sessionOf(anyString());
+    }
+
     @Test
     void refreshIptalEdilemezseSonucBunuSoyler() {
         when(jwt.verify(null)).thenReturn(Optional.empty());
