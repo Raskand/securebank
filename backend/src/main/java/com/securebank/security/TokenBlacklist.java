@@ -33,12 +33,20 @@ public class TokenBlacklist {
     }
 
     /**
-     * Gün 15 fix-2: oturumun (sid) TAMAMINI iptal et: aynı tarayıcının bütün sekmelerindeki access token'lar. Anahtar
-     * access token ömrü kadar yaşar: o süreden sonra bu oturumdan kalan access token zaten yok, refresh token da
-     * çıkışta silindi.
+     * Gün 15 fix-2: oturumun (sid) TAMAMINI iptal et: aynı tarayıcının bütün sekmelerindeki access token'lar.
+     *
+     * <p>Gün 15 fix-3 (denetim): anahtar REFRESH token ömrü kadar yaşar ve refresh de ona bakar
+     * ({@link #isSessionRevoked}). "Refresh token çıkışta silindi" varsayımı her zaman tutmuyor: çalınmış bir token
+     * zinciri ya da çıkışla yarışan bir refresh aynı sid'le yeni token yazmış olabilir. Bu oturumdan kalabilecek en
+     * uzun ömürlü token refresh token; iptal ondan önce bitmemeli. Maliyet: çıkış başına bir küçük anahtar, en çok 7 gün.
      */
-    public void revokeSession(String sid, Duration accessTtl) {
-        redis.opsForValue().set(sessionKey(sid), "1", accessTtl);
+    public void revokeSession(String sid, Duration ttl) {
+        redis.opsForValue().set(sessionKey(sid), "1", ttl);
+    }
+
+    /** Gün 15 fix-3: refresh sırasında oturum kontrolü. */
+    public boolean isSessionRevoked(String sid) {
+        return Boolean.TRUE.equals(redis.hasKey(sessionKey(sid)));
     }
 
     /** Token ya da oturumu iptal edilmiş mi; TEK Redis çağrısı ({@code EXISTS k1 k2}). */
