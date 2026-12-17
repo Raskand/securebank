@@ -200,8 +200,8 @@ Okuma: hesap eşitliği ve gün aralığı **index koşulu** (Index Cond), yani 
 | Biçim | JWT (HS256): `sub`=kullanıcı, `roles`, `jti`, `iss`, `exp` | Opak, 32 rastgele bayt |
 | Ömür | 15 dk | 7 gün |
 | Nerede | Yanıt gövdesinde → önyüzde **bellekte** | `sb_refresh` cookie: `HttpOnly; SameSite=Strict; Path=/api/auth; Secure` |
-| Doğrulama | İmza + `exp` + `iss` yerelde; `jti` kara listede mi (Redis) | Redis'te SHA-256 özeti; **tek kullanımlık** (`GETDEL`, rotasyon) |
-| Çıkış | `jti` kalan ömrü kadar kara listeye | Redis'ten silinir, cookie temizlenir |
+| Doğrulama | İmza + `exp` + `iss` yerelde; `jti` ya da oturum (`sid`) kara listede mi (Redis) | Redis'te SHA-256 özeti; **tek kullanımlık** (Lua: oku + kalan ömür + sil, rotasyon); oturumu (`sid`) iptal edilmişse reddedilir |
+| Çıkış | `jti` kalan ömrü kadar, `sid` refresh ömrü (7 gün) kadar kara listeye | Redis'ten silinir, cookie temizlenir; aynı `sid`'in başka refresh token'ı da artık 401 |
 
 - **`JwtAuthenticationFilter extends OncePerRequestFilter`:** geçersiz/süresi dolmuş/kara listedeki token'da hiçbir şey yapmaz ve zinciri bozmadan devam eder; korumalı uçta `ExceptionTranslationFilter` 401 ProblemDetail döner, açık uçlar (login, refresh) çalışır. Algoritma sabit HS256: başlıktaki `alg`'a güvenilmez (`alg: none` testi var).
 - **`POST /api/auth/refresh`:** cookie + `X-SecureBank-Refresh` başlığı. Yeni access token ve yeni refresh cookie'si; eski refresh artık geçersiz (çalınan token'ın tekrar kullanımı da reddedilir). Geçersizse `401 REFRESH_INVALID` ve cookie silinir.
@@ -211,7 +211,7 @@ Okuma: hesap eşitliği ve gün aralığı **index koşulu** (Index Cond), yani 
 - **CORS:** `securebank.auth.allowed-origins` (dev: `http://localhost:3000`), `allowCredentials` (cookie için; bu yüzden `*` kullanılamaz). Vite proxy'siyle (aynı origin) CORS'a gerek kalmaz.
 - **Anahtar:** `JWT_SECRET` ortam değişkeni, en az 32 bayt; yoksa uygulama açılmaz. Sadece `dev` profilinde yerel bir varsayılan var.
 - **Kesintide davranış (Gün 15 fix):** refresh token tüketildikten sonra DB/Redis hatası olursa token geri konur (kalan ömrüyle) ve yanıt `503`: geçerli oturum bir kesinti yüzünden yanmaz. Çıkışta iki iptal (oturum/kara liste, refresh) birbirinden bağımsız denenir; biri başarısızsa `503` ve önyüz "çıkış tamamlanamadı" der. Cookie **sadece refresh iptal edildiyse** silinir: edilemediyse tarayıcıda kalır ki tekrar deneme onu gerçekten iptal etsin. Çıkış JWT filtresinden muaf (token'ı controller çözer): Redis kapalıyken bile istek controller'a ulaşır. Kara liste ya da kullanıcı okunamıyorsa (Redis/DB) diğer istekler `503` ile reddedilir: çıkış yapılmış bir token'a güvenilmez.
-- **Oturum kimliği `sid` (Gün 15 fix-2):** girişte üretilir, JWT'de ve refresh token'da taşınır, rotasyonda korunur. Aynı tarayıcının sekmeleri aynı cookie'yi, dolayısıyla aynı `sid`'i paylaşır. Çıkış `sid`'i iptal eder: **bütün sekmelerin** access token'ları anında geçersiz (önceden yalnızca çıkışı yapan sekmeninki). Filtre `jti` ve `sid`'i tek Redis çağrısıyla (`EXISTS k1 k2`) kontrol eder.
+- **Oturum kimliği `sid` (Gün 15 fix-2):** girişte üretilir, JWT'de ve refresh token'da taşınır, rotasyonda korunur. Aynı tarayıcının sekmeleri aynı cookie'yi, dolayısıyla aynı `sid`'i paylaşır. Çıkış `sid`'i iptal eder: **bütün sekmelerin** access token'ları anında geçersiz (önceden yalnızca çıkışı yapan sekmeninki). Filtre `jti` ve `sid`'i tek Redis çağrısıyla (`EXISTS k1 k2`) kontrol eder. **Gün 15 fix-3:** `sid` iptali refresh token ömrü kadar yaşar ve refresh de ona bakar: çıkış yalnızca cookie'deki token'ı siler; çalınıp önce kullanılmış ya da çıkışla yarışan bir refresh'in yazdığı token aynı `sid`'le kalırsa yine reddedilir.
 
 ## Piyasa verisi (ui-refactors-2, JOB-107)
 
