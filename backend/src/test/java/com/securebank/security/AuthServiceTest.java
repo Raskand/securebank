@@ -1,5 +1,6 @@
 package com.securebank.security;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -131,7 +132,7 @@ class AuthServiceTest {
 
     @Test
     void refreshSonrasiDbHatasindaTokenGeriKonur503() {
-        var consumed = new RefreshTokenService.Consumed("eski", UUID.randomUUID(), Duration.ofDays(6));
+        var consumed = new RefreshTokenService.Consumed("eski", UUID.randomUUID(), "sid-1", Duration.ofDays(6));
         when(refreshTokens.consume("eski")).thenReturn(Optional.of(consumed));
         when(users.findById(consumed.userId())).thenThrow(new CannotCreateTransactionException("DB kapalı"));
 
@@ -151,11 +152,39 @@ class AuthServiceTest {
 
     @Test
     void cikistaKaraListeHatasiRefreshIptaliniEngellemez() {
-        var access = new JwtService.Claims(UUID.randomUUID(), "jti-1", Instant.now().plusSeconds(600), List.of());
+        var access = new JwtService.Claims(UUID.randomUUID(), "jti-1", Instant.now().plusSeconds(600), List.of(),
+                "sid-1");
+        when(jwt.verify("access")).thenReturn(Optional.of(access));
         doThrow(new RedisConnectionFailureException("Redis yok")).when(blacklist).revoke(anyString(), any());
 
-        assertThatThrownBy(() -> auth.logout(access, "refresh")).isInstanceOf(AuthUnavailableException.class);
+        var outcome = auth.logout("access", "refresh");
 
+        assertThat(outcome.accessRevoked()).isFalse();
+        assertThat(outcome.refreshRevoked()).isTrue();
         verify(refreshTokens).revoke("refresh"); // diğer iptal yine denendi
+    }
+
+    /** Gün 15 fix-2: çıkış oturumun (sid) tamamını iptal eder; access token yoksa sid refresh token'dan okunur. */
+    @Test
+    void cikisOturumuIptalEderAccessYoksaRefreshtenBulur() {
+        when(jwt.verify(null)).thenReturn(Optional.empty());
+        when(refreshTokens.sessionOf("refresh")).thenReturn(Optional.of("sid-9"));
+
+        var outcome = auth.logout(null, "refresh");
+
+        assertThat(outcome.complete()).isTrue();
+        verify(blacklist).revokeSession(eq("sid-9"), any());
+        verify(refreshTokens).revoke("refresh");
+    }
+
+    @Test
+    void refreshIptalEdilemezseSonucBunuSoyler() {
+        when(jwt.verify(null)).thenReturn(Optional.empty());
+        when(refreshTokens.sessionOf("refresh")).thenReturn(Optional.empty());
+        doThrow(new RedisConnectionFailureException("Redis yok")).when(refreshTokens).revoke("refresh");
+
+        var outcome = auth.logout(null, "refresh");
+
+        assertThat(outcome.refreshRevoked()).isFalse(); // controller cookie'yi SİLMEZ
     }
 }

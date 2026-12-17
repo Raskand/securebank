@@ -13,6 +13,8 @@ import com.securebank.security.AuthExceptions.WeakPasswordException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
+import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
@@ -126,7 +128,7 @@ public class AuthService {
         }
         attempts.reset(normalized);
         audit.record("LOGIN_SUCCESS", normalized, "ip=" + clientIp);
-        return tokensFor(details.user());
+        return tokensFor(details.user(), UUID.randomUUID().toString()); // yeni oturum (sid)
     }
 
     /**
@@ -144,7 +146,9 @@ public class AuthService {
         // yanmasın, tekrar deneme çalışsın); yanıt 503. Kullanıcı yoksa (silinmiş) token geri konmaz: 401.
         try {
             User user = users.findById(consumed.userId()).orElseThrow(RefreshInvalidException::new);
-            LoginResult result = tokensFor(user);
+            // Oturum kimliği rotasyonda korunur; eski biçimli (sid'siz) refresh token'a yeni sid verilir
+            String sid = consumed.sid() != null ? consumed.sid() : UUID.randomUUID().toString();
+            LoginResult result = tokensFor(user, sid);
             auditQuietly("TOKEN_REFRESH", user.getUsername(), "");
             return result;
         } catch (DataAccessException | TransactionException infrastructure) {
@@ -156,29 +160,45 @@ public class AuthService {
     }
 
     /**
-     * Gün 15: çıkış. Erişim token'ının {@code jti}'si kalan ömrü kadar kara listeye (anında geçersiz), refresh token
-     * Redis'ten silinir. İkisi de verilmeyebilir (süresi dolmuş oturumdan çıkış): eldekiler iptal edilir.
+     * Gün 15: çıkış. Gün 15 fix-2 (gece denetimi):
+     * <ul>
+     *   <li><b>Oturumun tamamı</b> iptal edilir ({@code sid}): aynı tarayıcının diğer sekmelerindeki access token'lar da
+     *       anında geçersiz. Önceden yalnızca çıkışı yapan sekmenin {@code jti}'si iptal ediliyordu; B sekmesi 15 dk'ya
+     *       kadar transfer dahil her isteği atabiliyordu.</li>
+     *   <li>{@code sid} access token'dan; o yoksa/süresi dolmuşsa refresh token'dan okunur (tüketmeden).</li>
+     *   <li>İptaller birbirinden bağımsız denenir; sonuç çağırana döner. Cookie'yi silip silmemek controller'ın kararı:
+     *       refresh iptal EDİLEMEDİYSE cookie tarayıcıda kalmalı, yoksa "tekrar dene" hiçbir şeyi iptal etmeden 204
+     *       dönerdi.</li>
+     * </ul>
+     *
+     * @param bearerToken {@code Authorization} başlığındaki access token (yoksa/geçersizse null olabilir)
      */
-    public void logout(JwtService.Claims access, String refreshToken) {
-        // Gün 15 fix: iki iptal BİRBİRİNDEN BAĞIMSIZ denenir; biri hata verse diğeri yine yapılır. Biri bile başarısızsa
-        // 503: önyüz "çıkış tamamlanamadı" der, başarılı gibi davranmaz (ortak bilgisayarda oturum açık kalmasın).
-        boolean ok = true;
-        if (access != null) {
-            try {
-                blacklist.revoke(access.jti(), access.expiresAt());
-            } catch (RuntimeException e) {
-                log.error("Çıkış: access token kara listeye yazılamadı", e);
-                ok = false;
-            }
+    public LogoutOutcome logout(String bearerToken, String refreshToken) {
+        boolean accessRevoked = true;
+        try {
+            Optional<JwtService.Claims> access = jwt.verify(bearerToken);
+            access.ifPresent(claims -> blacklist.revoke(claims.jti(), claims.expiresAt()));
+            Optional<String> sid = access.map(JwtService.Claims::sid).filter(s -> s != null)
+                    .or(() -> refreshTokens.sessionOf(refreshToken));
+            sid.ifPresent(s -> blacklist.revokeSession(s, accessTtl));
+        } catch (RuntimeException e) {
+            log.error("Çıkış: access token/oturum kara listeye yazılamadı", e);
+            accessRevoked = false;
         }
+        boolean refreshRevoked = true;
         try {
             refreshTokens.revoke(refreshToken);
         } catch (RuntimeException e) {
             log.error("Çıkış: refresh token silinemedi", e);
-            ok = false;
+            refreshRevoked = false;
         }
-        if (!ok) {
-            throw new AuthUnavailableException(null);
+        return new LogoutOutcome(accessRevoked, refreshRevoked);
+    }
+
+    /** @param refreshRevoked false ise refresh cookie'si SİLİNMEMELİ (tekrar deneme onu iptal edebilsin) */
+    public record LogoutOutcome(boolean accessRevoked, boolean refreshRevoked) {
+        public boolean complete() {
+            return accessRevoked && refreshRevoked;
         }
     }
 
@@ -211,8 +231,8 @@ public class AuthService {
         }
     }
 
-    private LoginResult tokensFor(User user) {
-        JwtService.AccessToken access = jwt.issue(user);
-        return new LoginResult(access.token(), accessTtl, user, refreshTokens.issue(user.getId()));
+    private LoginResult tokensFor(User user, String sid) {
+        JwtService.AccessToken access = jwt.issue(user, sid);
+        return new LoginResult(access.token(), accessTtl, user, refreshTokens.issue(user.getId(), sid));
     }
 }
