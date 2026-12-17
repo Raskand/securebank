@@ -296,3 +296,55 @@ describe('Gün 15 fix-2: sekmeler arası oturum', () => {
     });
   });
 });
+
+describe('Gün 15 fix-3: duyuruyu gönderen taraf ve /me 401', () => {
+  function listen() {
+    const received: unknown[] = [];
+    const channel = new BroadcastChannel('securebank-auth');
+    channel.onmessage = (event: MessageEvent) => {
+      received.push(event.data);
+    };
+    return { received, close: () => channel.close() };
+  }
+
+  it('girişte kullanıcı kimliğiyle, çıkışta "logout" duyurulur', async () => {
+    const other = listen();
+    try {
+      const user = userEvent.setup();
+      renderRoute('/login', { container: createHttpTestContainer(), session: null });
+      await user.type(await screen.findByLabelText('Kullanıcı adı'), 'aras');
+      await user.type(screen.getByLabelText('Şifre'), 'Demo1234!');
+      await user.click(screen.getByRole('button', { name: 'Giriş yap' }));
+      await waitFor(() => {
+        expect(other.received).toContainEqual({
+          type: 'login',
+          userId: expect.any(String) as string,
+        });
+      });
+
+      await user.click(await screen.findByRole('button', { name: 'Kullanıcı menüsü' }));
+      await user.click(await screen.findByRole('menuitem', { name: /Çıkış yap/ }));
+      await waitFor(() => {
+        expect(other.received).toContainEqual({ type: 'logout' });
+      });
+    } finally {
+      other.close();
+    }
+  });
+
+  it('açılışta refresh başarılı ama /auth/me 401 → giriş ekranı "Oturumunuz sona erdi" der', async () => {
+    server.use(
+      http.get('*/api/auth/me', () =>
+        HttpResponse.json(
+          { status: 401, title: 'Kimlik doğrulama gerekli', code: 'UNAUTHORIZED' },
+          { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+        ),
+      ),
+    );
+    const { router } = renderRoute('/accounts', { container: createHttpTestContainer() });
+
+    expect(await screen.findByText(/Oturumunuz sona erdi/)).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/login');
+    expect(screen.queryByText('Sunucuya ulaşılamıyor')).not.toBeInTheDocument();
+  });
+});

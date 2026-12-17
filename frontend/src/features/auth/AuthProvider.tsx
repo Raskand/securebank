@@ -39,9 +39,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (!run.cancelled)
           setState(user ? { status: 'authenticated', user } : { status: 'anonymous' });
       } catch (error) {
-        // Gün 15 fix-2: /auth/me 401 = oturum yok (sunucuya ulaşıldı); "Sunucuya ulaşılamıyor" değil
+        // Gün 15 fix-2: /auth/me 401 = oturum yok (sunucuya ulaşıldı); "Sunucuya ulaşılamıyor" değil.
+        // fix-3: refresh az önce başarılıydı, yani oturum VARDI; interceptor 'session:expired' de yayınladı.
+        // reason'sız yazsaydık "Oturumunuz sona erdi" mesajı kaybolurdu.
         if (isAppError(error) && error.kind === 'api' && error.status === 401) {
-          if (!run.cancelled) setState({ status: 'anonymous' });
+          if (!run.cancelled) setState({ status: 'anonymous', reason: 'expired' });
           return;
         }
         // Gün 15 fix: ağ/5xx "oturum yok" değil; cookie hâlâ geçerli olabilir. Girişe atmak yerine "tekrar dene"

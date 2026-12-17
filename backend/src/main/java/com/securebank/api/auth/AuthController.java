@@ -133,11 +133,13 @@ public class AuthController {
     }
 
     /**
-     * Çıkış: erişim token'ı (varsa) kara listeye, refresh token (varsa) silinir, cookie temizlenir. Kimlik İSTEMEZ:
+     * Çıkış: erişim token'ı (varsa, {@code jti}) ve oturumun tamamı ({@code sid}) kara listeye, refresh token (varsa)
+     * silinir, cookie temizlenir (refresh iptal edilemediyse temizlenmez, 503). Kimlik İSTEMEZ:
      * access token'ı süresi dolmuş bir oturum da çıkış yapıp refresh cookie'sini iptal edebilmeli.
      */
     @PostMapping("/logout")
-    @Operation(summary = "Çıkış", description = "Access token anında geçersiz (jti kara listede), refresh token silinir.")
+    @Operation(summary = "Çıkış", description = "Oturumun tüm access ve refresh token'ları anında geçersiz "
+            + "(jti + sid kara listede), refresh cookie silinir. Altyapı hatasında 503 ve cookie korunur.")
     public ResponseEntity<?> logout(@CookieValue(name = REFRESH_COOKIE, required = false) String refreshToken,
             @RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
         // Gün 15 fix-2: çıkış JwtAuthenticationFilter'dan MUAF (shouldNotFilter); token burada çözülür. Böylece Redis
