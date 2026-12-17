@@ -117,6 +117,45 @@
       <artifactId>mockito-junit-jupiter</artifactId>
       <scope>test</scope>
     </dependency>
+    <!--
+      Gün 16: Spring test katmanları. Boot 4'te slice'lar teknoloji modüllerine bölündü: @WebMvcTest
+      spring-boot-webmvc-test'te, @DataJpaTest spring-boot-data-jpa-test'te. Sürümler parent BOM'dan.
+    -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-webmvc-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-data-jpa-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <!-- MockMvc'de güvenlik: SecurityMockMvcConfigurers, csrf() vb. -->
+    <dependency>
+      <groupId>org.springframework.security</groupId>
+      <artifactId>spring-security-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <!--
+      Testcontainers 2.x: modül adları "testcontainers-" önekli, sınıflar org.testcontainers.<modül> paketinde.
+      spring-boot-testcontainers: @ServiceConnection (konteynerin adresi/şifresi datasource ve Redis'e kendiliğinden bağlanır).
+    -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-testcontainers</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.testcontainers</groupId>
+      <artifactId>testcontainers-junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.testcontainers</groupId>
+      <artifactId>testcontainers-postgresql</artifactId>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
 
   <build>
@@ -152,6 +191,27 @@
           -->
           <argLine>@{argLine} -javaagent:${org.mockito:mockito-core:jar}</argLine>
         </configuration>
+      </plugin>
+      <plugin>
+        <!--
+          Gün 16: *IT sınıfları (Testcontainers ile gerçek PostgreSQL + Redis) integration-test phase'inde koşar;
+          verify phase'i başarısız IT'de build'i kırar. `mvn verify` = birim + slice (surefire) + IT (failsafe).
+          Ayrım: hızlı geri bildirim için `mvn test` Docker istemez; IT'ler Docker ister.
+        -->
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-failsafe-plugin</artifactId>
+        <version>3.5.3</version>
+        <configuration>
+          <argLine>@{argLine} -javaagent:${org.mockito:mockito-core:jar}</argLine>
+        </configuration>
+        <executions>
+          <execution>
+            <goals>
+              <goal>integration-test</goal>
+              <goal>verify</goal>
+            </goals>
+          </execution>
+        </executions>
       </plugin>
       <plugin>
         <!-- Gün 6: coverage. target/site/jacoco/index.html; servis paketi satır kapsamı %70 altındaysa build kırılır -->

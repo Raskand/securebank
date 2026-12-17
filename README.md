@@ -96,7 +96,8 @@ cd backend
 SPRING_PROFILES_ACTIVE=dev mvn spring-boot:run
 # başka bir terminalde:
 curl localhost:8080/actuator/health         # {"status":"UP", ...}
-(cd backend && mvn verify)                  # birim + Spring Boot testleri (PostgreSQL ve Redis açık olmalı)
+(cd backend && mvn test)                    # birim + slice + Spring Boot testleri (PostgreSQL ve Redis açık olmalı)
+(cd backend && mvn verify)                  # + *IT: Testcontainers kendi PostgreSQL/Redis'ini açar (Docker gerekli)
 
 # 3. Önyüz: YENİ bir terminalde, repo kökünden
 cd frontend
@@ -117,6 +118,20 @@ yakalanır. Dev profilinde Flyway `db/demo` klasörünü de yükler, `DevDataSee
 `DEV_DEMO_PASSWORD`'tan BCrypt'leyip yazar.
 
 ---
+
+## Test katmanları (Gün 16)
+
+| Katman | Örnek | Ne kurulur | Ne kanıtlar |
+|---|---|---|---|
+| Birim (JUnit + Mockito) | `AuthServiceTest`, `JwtServiceTest` | hiçbir şey (Spring yok) | tek sınıfın mantığı, milisaniyeler |
+| Web slice `@WebMvcTest` | `AccountControllerWebMvcTest` | MVC + gerçek `SecurityConfig`; servisler `@MockitoBean` | 400/201, JSON sözleşmesi (tutar string), 401 / 403 kuralları |
+| JPA slice `@DataJpaTest` | `AccountPersistenceDataJpaIT` | JPA + Flyway, Testcontainers PostgreSQL; test sonunda rollback | `numeric` tutar gidiş-dönüşü, UNIQUE/FK kısıtları |
+| Uçtan uca `@SpringBootTest` | `BankingEndToEndIT` | tüm uygulama, Testcontainers PostgreSQL + Redis, gerçek HTTP | kayıt → giriş → hesap → transfer (idempotent) → ekstre → IDOR 404 → çıkış; 6. hatalı girişte 423 |
+| Eşzamanlılık | `ConcurrentTransferIT` | tüm uygulama, Testcontainers | 50 thread A↔B: bakiyeler kuruşu kuruşuna doğru, deadlock yok |
+
+- `mvn test` (surefire): `*Test` sınıfları. `mvn verify` (failsafe): ek olarak `*IT` sınıfları; biri kırılırsa build kırılır.
+- Testcontainers konteynerleri `@ServiceConnection` ile bağlanır; `DB_URL` vb. ortam değişkenleri IT'leri etkilemez.
+- `*IT` sınıfları Docker ister. CI'da (GitHub Actions, ubuntu) Docker hazır.
 
 ## REST API (Gün 9)
 
