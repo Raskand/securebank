@@ -374,6 +374,35 @@ class AuthApiTest extends ApiTestSupport {
         assertThat(meB.statusCode()).isEqualTo(401);
     }
 
+    /**
+     * Gün 15 fix-3 (denetim, Sorun 1): çıkış, aynı oturumdan (sid) kalan BAŞKA bir refresh token'ı da bitirir. Senaryo:
+     * saldırgan kurbanın refresh token'ını önce kullandı (zincir onda); kurban eski cookie ve geçerli access token'la
+     * çıkış yapıyor. Önceden: sid iptali 15 dk yaşıyor ve refresh ona bakmıyordu, saldırganın token'ı 200 alırdı.
+     */
+    @Test
+    void cikisSonrasiAyniOturumunCalinmisRefreshTokeniDa401() throws Exception {
+        String username = newName();
+        register(username, STRONG);
+        var victim = login(username, STRONG);
+        String victimAccess = json(victim, "$.accessToken");
+        String victimCookie = refreshCookie(victim);
+        var attacker = refresh(victimCookie, true); // çalınan token önce kullanıldı; kurbanın cookie'si artık tüketilmiş
+        assertThat(attacker.statusCode()).isEqualTo(200);
+        String attackerCookie = refreshCookie(attacker);
+
+        var logout = send(HttpRequest.newBuilder(uri("/api/auth/logout"))
+                .header("Authorization", "Bearer " + victimAccess)
+                .header("Cookie", "sb_refresh=" + victimCookie)
+                .POST(HttpRequest.BodyPublishers.noBody()).build());
+        assertThat(logout.statusCode()).isEqualTo(204);
+
+        var reuse = refresh(attackerCookie, true);
+        assertThat(reuse.statusCode()).isEqualTo(401);
+        assertThat((String) json(reuse, "$.code")).isEqualTo("REFRESH_INVALID");
+        // Tüketilen token geri konmadı: ikinci deneme de 401
+        assertThat(refresh(attackerCookie, true).statusCode()).isEqualTo(401);
+    }
+
     /** Gün 15 fix-2: access token'ı süresi dolmuş/olmayan çıkış da oturumu (refresh'teki sid) iptal eder. */
     @Test
     void accessTokensizCikisDaOturumuKapatir() throws Exception {

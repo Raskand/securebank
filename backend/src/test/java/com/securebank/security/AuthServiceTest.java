@@ -141,6 +141,31 @@ class AuthServiceTest {
         verify(refreshTokens).restore(consumed);
     }
 
+    /** Gün 15 fix-3: iptal edilmiş oturumun refresh token'ı 401; tüketildi, geri konmaz, kullanıcı bile okunmaz. */
+    @Test
+    void iptalEdilmisOturumunRefreshi401GeriKonmaz() {
+        var consumed = new RefreshTokenService.Consumed("eski", UUID.randomUUID(), "sid-1", Duration.ofDays(6));
+        when(refreshTokens.consume("eski")).thenReturn(Optional.of(consumed));
+        when(blacklist.isSessionRevoked("sid-1")).thenReturn(true);
+
+        assertThatThrownBy(() -> auth.refresh("eski")).isInstanceOf(AuthExceptions.RefreshInvalidException.class);
+
+        verify(refreshTokens, never()).restore(any());
+        verify(users, never()).findById(any());
+    }
+
+    /** Oturum kontrolü sırasında Redis düşerse token yanmaz (geri konur), 503. */
+    @Test
+    void refreshteOturumKontroluRedisHatasindaGeriKonur503() {
+        var consumed = new RefreshTokenService.Consumed("eski", UUID.randomUUID(), "sid-1", Duration.ofDays(6));
+        when(refreshTokens.consume("eski")).thenReturn(Optional.of(consumed));
+        when(blacklist.isSessionRevoked("sid-1")).thenThrow(new RedisConnectionFailureException("Redis yok"));
+
+        assertThatThrownBy(() -> auth.refresh("eski")).isInstanceOf(AuthUnavailableException.class);
+
+        verify(refreshTokens).restore(consumed);
+    }
+
     @Test
     void refreshKullanilmisToken401GeriKonmaz() {
         when(refreshTokens.consume("eski")).thenReturn(Optional.empty());

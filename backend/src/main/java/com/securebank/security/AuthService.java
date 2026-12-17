@@ -43,6 +43,8 @@ public class AuthService {
     private final TokenBlacklist blacklist;
     private final AuthAuditLog audit;
     private final Duration accessTtl;
+    /** Gün 15 fix-3: oturum iptali bu kadar yaşar (bu oturumdan kalabilecek son refresh token'ın ömrü) */
+    private final Duration refreshTtl;
 
     public AuthService(UserRepository users, PasswordEncoder encoder, PasswordPolicy policy,
             AuthenticationManager authenticationManager, LoginAttemptService attempts, JwtService jwt,
@@ -58,6 +60,7 @@ public class AuthService {
         this.blacklist = blacklist;
         this.audit = audit;
         this.accessTtl = properties.accessTtl();
+        this.refreshTtl = properties.refreshTtl();
     }
 
     /** Gün 15: access (JWT, 15 dk, yanıt gövdesinde) + refresh (opak, 7 gün, HttpOnly cookie'de). */
@@ -145,6 +148,12 @@ public class AuthService {
         // Gün 15 fix: token tüketildi. Buradan sonraki bir ALTYAPI hatasında token geri konur (oturum kesinti yüzünden
         // yanmasın, tekrar deneme çalışsın); yanıt 503. Kullanıcı yoksa (silinmiş) token geri konmaz: 401.
         try {
+            // Gün 15 fix-3 (denetim): çıkış yapılmış oturumun refresh token'ı yeni token ÜRETEMEZ. Çıkış yalnızca
+            // cookie'deki token'ı siler; çalınmış (saldırganın önce kullandığı) ya da yarışta yazılmış bir token aynı
+            // sid'le yaşıyorsa, iptal kontrolü olmadan 15 dk sonra oturumu geri getirirdi. Token tüketildi, geri KONMAZ.
+            if (consumed.sid() != null && blacklist.isSessionRevoked(consumed.sid())) {
+                throw new RefreshInvalidException();
+            }
             User user = users.findById(consumed.userId()).orElseThrow(RefreshInvalidException::new);
             // Oturum kimliği rotasyonda korunur; eski biçimli (sid'siz) refresh token'a yeni sid verilir
             String sid = consumed.sid() != null ? consumed.sid() : UUID.randomUUID().toString();
@@ -180,7 +189,8 @@ public class AuthService {
             access.ifPresent(claims -> blacklist.revoke(claims.jti(), claims.expiresAt()));
             Optional<String> sid = access.map(JwtService.Claims::sid).filter(s -> s != null)
                     .or(() -> refreshTokens.sessionOf(refreshToken));
-            sid.ifPresent(s -> blacklist.revokeSession(s, accessTtl));
+            // Gün 15 fix-3: refresh ömrü kadar (accessTtl değil): refresh de bu iptale bakıyor
+            sid.ifPresent(s -> blacklist.revokeSession(s, refreshTtl));
         } catch (RuntimeException e) {
             log.error("Çıkış: access token/oturum kara listeye yazılamadı", e);
             accessRevoked = false;
