@@ -3,6 +3,7 @@ package com.securebank.security;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
@@ -31,8 +32,24 @@ public class TokenBlacklist {
         }
     }
 
-    public boolean isRevoked(String jti) {
-        return Boolean.TRUE.equals(redis.hasKey(key(jti)));
+    /**
+     * Gün 15 fix-2: oturumun (sid) TAMAMINI iptal et: aynı tarayıcının bütün sekmelerindeki access token'lar. Anahtar
+     * access token ömrü kadar yaşar: o süreden sonra bu oturumdan kalan access token zaten yok, refresh token da
+     * çıkışta silindi.
+     */
+    public void revokeSession(String sid, Duration accessTtl) {
+        redis.opsForValue().set(sessionKey(sid), "1", accessTtl);
+    }
+
+    /** Token ya da oturumu iptal edilmiş mi; TEK Redis çağrısı ({@code EXISTS k1 k2}). */
+    public boolean isRevoked(String jti, String sid) {
+        List<String> keys = sid == null ? List.of(key(jti)) : List.of(key(jti), sessionKey(sid));
+        Long existing = redis.countExistingKeys(keys);
+        return existing != null && existing > 0;
+    }
+
+    private static String sessionKey(String sid) {
+        return "auth:revoked-sid:" + sid;
     }
 
     private static String key(String jti) {

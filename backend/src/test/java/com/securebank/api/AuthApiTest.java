@@ -29,6 +29,8 @@ class AuthApiTest extends ApiTestSupport {
     JdbcTemplate jdbc;
     @Autowired
     StringRedisTemplate redis;
+    @Autowired
+    com.securebank.security.RefreshTokenService refreshTokens;
 
     private static String newName() {
         return "u" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
@@ -344,6 +346,74 @@ class AuthApiTest extends ApiTestSupport {
         assertThat(send(HttpRequest.newBuilder(uri("/api/auth/me"))
                 .header("Authorization", "Bearer " + access).GET().build()).statusCode()).isEqualTo(401);
         assertThat(refresh(cookie, true).statusCode()).isEqualTo(401);
+    }
+
+    /**
+     * Gün 15 fix-2: aynı tarayıcının iki sekmesi aynı refresh cookie'sini (aynı oturumu, sid) paylaşır. A sekmesinde
+     * çıkış B sekmesinin access token'ını da ANINDA geçersiz kılar; önceden B 15 dk'ya kadar açık kalıyordu.
+     */
+    @Test
+    void cikisAyniOturumunDigerSekmesiniDeKapatir() throws Exception {
+        String username = newName();
+        register(username, STRONG);
+        var tabA = login(username, STRONG);
+        String accessA = json(tabA, "$.accessToken");
+        // B sekmesi açılınca kendi access token'ını refresh ile alır (cookie ortak; rotasyon)
+        var tabB = refresh(refreshCookie(tabA), true);
+        String accessB = json(tabB, "$.accessToken");
+        String cookieNow = refreshCookie(tabB);
+
+        var logout = send(HttpRequest.newBuilder(uri("/api/auth/logout"))
+                .header("Authorization", "Bearer " + accessA)
+                .header("Cookie", "sb_refresh=" + cookieNow)
+                .POST(HttpRequest.BodyPublishers.noBody()).build());
+
+        assertThat(logout.statusCode()).isEqualTo(204);
+        var meB = send(HttpRequest.newBuilder(uri("/api/auth/me"))
+                .header("Authorization", "Bearer " + accessB).GET().build());
+        assertThat(meB.statusCode()).isEqualTo(401);
+    }
+
+    /** Gün 15 fix-2: access token'ı süresi dolmuş/olmayan çıkış da oturumu (refresh'teki sid) iptal eder. */
+    @Test
+    void accessTokensizCikisDaOturumuKapatir() throws Exception {
+        String username = newName();
+        register(username, STRONG);
+        var login = login(username, STRONG);
+        String access = json(login, "$.accessToken");
+
+        var logout = send(HttpRequest.newBuilder(uri("/api/auth/logout"))
+                .header("Cookie", "sb_refresh=" + refreshCookie(login))
+                .POST(HttpRequest.BodyPublishers.noBody()).build());
+
+        assertThat(logout.statusCode()).isEqualTo(204);
+        assertThat(send(HttpRequest.newBuilder(uri("/api/auth/me"))
+                .header("Authorization", "Bearer " + access).GET().build()).statusCode()).isEqualTo(401);
+    }
+
+    /** Gün 15 fix-2: gerçek Redis'te tüket → geri koy; kalan ömür korunur (7 gün değil, ne kaldıysa). */
+    @Test
+    void refreshGeriKonunceKalanOmurKorunur() {
+        String token = refreshTokens.issue(java.util.UUID.randomUUID(), "sid-test");
+        redis.expire(refreshKey(token), Duration.ofHours(2));
+
+        var consumed = refreshTokens.consume(token).orElseThrow();
+        assertThat(refreshTokens.consume(token)).isEmpty(); // tek kullanımlık
+        refreshTokens.restore(consumed);
+
+        assertThat(consumed.sid()).isEqualTo("sid-test");
+        assertThat(redis.getExpire(refreshKey(token))).isBetween(7100L, 7200L);
+        assertThat(refreshTokens.consume(token)).isPresent();
+    }
+
+    private static String refreshKey(String token) {
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(token.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return "auth:refresh:" + java.util.HexFormat.of().formatHex(digest);
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     @Test

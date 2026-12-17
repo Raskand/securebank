@@ -39,6 +39,7 @@ public class JwtService {
 
     static final String ROLES = "roles";
     static final String USERNAME = "username";
+    static final String SID = "sid";
 
     private final AuthProperties properties;
     private final Clock clock;
@@ -57,7 +58,12 @@ public class JwtService {
         }
     }
 
-    public AccessToken issue(User user) {
+    /**
+     * @param sid oturum kimliği (Gün 15 fix-2): girişte üretilir, refresh rotasyonunda korunur. Aynı tarayıcının bütün
+     *            sekmeleri aynı refresh cookie'sini, dolayısıyla aynı {@code sid}'i paylaşır; çıkışta {@code sid} iptal
+     *            edilince HER sekmenin access token'ı anında geçersiz olur (yalnızca çıkışı yapanınki değil).
+     */
+    public AccessToken issue(User user, String sid) {
         Instant now = clock.instant();
         Instant expiresAt = now.plus(properties.accessTtl());
         String jti = UUID.randomUUID().toString();
@@ -69,6 +75,7 @@ public class JwtService {
                 .expirationTime(Date.from(expiresAt))
                 .claim(USERNAME, user.getUsername())
                 .claim(ROLES, List.of(user.getRole().name()))
+                .claim(SID, sid)
                 .build();
         SignedJWT jwt = new SignedJWT(new JWSHeader(JWSAlgorithm.HS256), claims);
         try {
@@ -97,7 +104,7 @@ public class JwtService {
                 return Optional.empty();
             }
             return Optional.of(new Claims(UUID.fromString(claims.getSubject()), claims.getJWTID(), exp.toInstant(),
-                    claims.getStringListClaim(ROLES)));
+                    claims.getStringListClaim(ROLES), claims.getStringClaim(SID)));
         } catch (ParseException | JOSEException | IllegalArgumentException e) {
             return Optional.empty();
         }
@@ -111,6 +118,7 @@ public class JwtService {
         }
     }
 
-    public record Claims(UUID userId, String jti, Instant expiresAt, List<String> roles) {
+    /** @param sid oturum kimliği; bu sürümden önce verilmiş token'larda yok (null), en geç 15 dk'da biterler */
+    public record Claims(UUID userId, String jti, Instant expiresAt, List<String> roles, String sid) {
     }
 }

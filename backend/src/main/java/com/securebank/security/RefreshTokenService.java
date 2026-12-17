@@ -18,8 +18,9 @@ import org.springframework.stereotype.Service;
  * Gün 15: yenileme (refresh) token'ı. JWT DEĞİL, opak: 32 rastgele bayt; Redis'te SHA-256 özeti → kullanıcı kimliği,
  * 7 gün ömürle. Sunucuda tutulduğu için anında iptal edilebilir; içinde okunabilir bilgi yok.
  *
- * <p><b>Rotasyon:</b> her kullanımda eskisi silinir, yenisi verilir ({@link #rotate}). Silme ve okuma TEK atomik Redis
- * komutu ({@code GETDEL}): aynı refresh token'la aynı anda gelen iki istekten sadece biri yeni token alır, çalınmış
+ * <p><b>Rotasyon:</b> her kullanımda eskisi silinir ({@link #consume}), yenisi verilir ({@link #issue}). Okuma, kalan
+ * ömür ve silme TEK atomik Redis adımı (Lua): aynı refresh token'la aynı anda gelen iki istekten sadece biri yeni token
+ * alır, çalınmış
  * bir token'ın tekrar kullanılması da reddedilir.
  *
  * <p>Önyüze HttpOnly cookie ile gider (bkz. {@code AuthController}): JavaScript okuyamaz, XSS ile çalınamaz.
@@ -44,12 +45,27 @@ public class RefreshTokenService {
         this.properties = properties;
     }
 
-    public String issue(UUID userId) {
+    /** Redis değeri {@code <userId>|<sid>}: rotasyonda oturum kimliği (sid) yeni token'a taşınır. */
+    public String issue(UUID userId, String sid) {
         byte[] bytes = new byte[32];
         random.nextBytes(bytes);
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-        redis.opsForValue().set(key(token), userId.toString(), properties.refreshTtl());
+        redis.opsForValue().set(key(token), userId + "|" + sid, properties.refreshTtl());
         return token;
+    }
+
+    /** Gün 15 fix-2: çıkışta, access token'ı süresi dolmuş bir oturumun da sid'ini bulmak için (tüketmeden okur). */
+    public Optional<String> sessionOf(String token) {
+        if (token == null || token.isBlank() || token.length() > 100) {
+            return Optional.empty();
+        }
+        return Optional.ofNullable(redis.opsForValue().get(key(token))).map(v -> parse(v)[1]).filter(s -> !s.isEmpty());
+    }
+
+    /** {@code userId|sid}; eski biçim (yalnız userId) da okunur, sid boş. */
+    private static String[] parse(String value) {
+        int bar = value.indexOf('|');
+        return bar < 0 ? new String[] {value, ""} : new String[] {value.substring(0, bar), value.substring(bar + 1)};
     }
 
     /**
@@ -65,7 +81,8 @@ public class RefreshTokenService {
             return Optional.empty();
         }
         long ttlMillis = Long.parseLong(String.valueOf(result.get(1)));
-        return Optional.of(new Consumed(token, UUID.fromString(String.valueOf(result.get(0))),
+        String[] value = parse(String.valueOf(result.get(0)));
+        return Optional.of(new Consumed(token, UUID.fromString(value[0]), value[1].isEmpty() ? null : value[1],
                 Duration.ofMillis(Math.max(ttlMillis, 1))));
     }
 
@@ -74,7 +91,8 @@ public class RefreshTokenService {
      * geçerli oturumu bir kesinti yüzünden yanardı ve tekrar deneme de 401 alırdı.
      */
     public void restore(Consumed consumed) {
-        redis.opsForValue().set(key(consumed.token()), consumed.userId().toString(), consumed.remaining());
+        String value = consumed.sid() == null ? consumed.userId().toString() : consumed.userId() + "|" + consumed.sid();
+        redis.opsForValue().set(key(consumed.token()), value, consumed.remaining());
     }
 
     public void revoke(String token) {
@@ -93,7 +111,7 @@ public class RefreshTokenService {
     }
 
     /** Tüketilen token: geri koymak için değer ve kalan ömür. {@code token} log'a düşmesin. */
-    public record Consumed(String token, UUID userId, Duration remaining) {
+    public record Consumed(String token, UUID userId, String sid, Duration remaining) {
         @Override
         public String toString() {
             return "Consumed[userId=" + userId + ", remaining=" + remaining + ", token=***]";

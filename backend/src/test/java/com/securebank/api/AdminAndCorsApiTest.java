@@ -72,7 +72,7 @@ class AdminAndCorsApiTest extends ApiTestSupport {
         assertThat((String) json(active, "$.status")).isEqualTo("ACTIVE");
         // Gün 15 fix: yönetici işlemleri audit'te (işlemle aynı transaction'da), IBAN maskeli
         assertThat(jdbc.queryForList("select action from audit_logs where detail = ? order by id", String.class,
-                com.securebank.core.model.IbanMask.mask(mine.getIban())))
+                "account=" + mine.getId() + ", iban=" + com.securebank.core.model.IbanMask.mask(mine.getIban())))
                 .containsExactly("ACCOUNT_FREEZE", "ACCOUNT_UNFREEZE");
         assertThat(jdbc.queryForObject("select count(*) from audit_logs where detail = ?", Integer.class,
                 mine.getIban())).isZero();
