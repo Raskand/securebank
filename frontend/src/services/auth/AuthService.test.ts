@@ -47,3 +47,46 @@ describe('HttpAuthService.refresh (Gün 15 fix)', () => {
     expect(tokens.get()).toBe('eski');
   });
 });
+
+describe('HttpAuthService: sekmeler arası kullanıcı değişimi (Gün 15 fix-2)', () => {
+  const user = (id: string) => ({ id, username: id, role: 'CUSTOMER' as const });
+
+  /** login → refresh sırasıyla yanıt veren sahte istemci */
+  const client = (...responses: unknown[]): HttpClient => ({
+    request: () => Promise.resolve(responses.shift() as never),
+    download: () => Promise.reject(new Error('kullanılmıyor')),
+  });
+
+  it('refresh BAŞKA kullanıcının token’ını getirirse kabul edilmez: false, token silinir', async () => {
+    const aras = '0a6f1b2c-3d4e-4f50-8a1b-2c3d4e5f6a7b';
+    const admin = '1b7f2c3d-4e5f-4a61-9b2c-3d4e5f6a7b8c';
+    const tokens = new InMemoryTokenStore();
+    const auth = new HttpAuthService(
+      client(
+        { accessToken: 'a', expiresIn: 900, user: user(aras) },
+        { accessToken: 'b', expiresIn: 900, user: user(admin) }, // başka sekmede admin girdi
+      ),
+      tokens,
+    );
+    await auth.login({ username: 'aras', password: 'x' });
+
+    await expect(auth.refresh()).resolves.toBe(false);
+    expect(tokens.get()).toBeNull();
+  });
+
+  it('aynı kullanıcıysa token yenilenir', async () => {
+    const aras = '0a6f1b2c-3d4e-4f50-8a1b-2c3d4e5f6a7b';
+    const tokens = new InMemoryTokenStore();
+    const auth = new HttpAuthService(
+      client(
+        { accessToken: 'a', expiresIn: 900, user: user(aras) },
+        { accessToken: 'b', expiresIn: 900, user: user(aras) },
+      ),
+      tokens,
+    );
+    await auth.login({ username: 'aras', password: 'x' });
+
+    await expect(auth.refresh()).resolves.toBe(true);
+    expect(tokens.get()).toBe('b');
+  });
+});

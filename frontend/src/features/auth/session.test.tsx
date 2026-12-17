@@ -177,7 +177,11 @@ describe('Gün 15 fix: refresh yarışı ve kesintiler', () => {
   });
 
   it('aynı anda iki refresh çağrısı (açılış + 401) tek isteği paylaşır', async () => {
-    mockSession.set({ id: '0a6f1b2c-3d4e-4f50-8a1b-2c3d4e5f6a7b', username: 'aras', role: 'CUSTOMER' });
+    mockSession.set({
+      id: '0a6f1b2c-3d4e-4f50-8a1b-2c3d4e5f6a7b',
+      username: 'aras',
+      role: 'CUSTOMER',
+    });
     const container = createHttpTestContainer();
     const refreshes = countRefreshes();
     const auth = container.resolve(Tokens.auth);
@@ -224,9 +228,14 @@ describe('Gün 15 fix: refresh yarışı ve kesintiler', () => {
       ),
     );
 
+    const refreshes = countRefreshes();
     mockAuth.validTokens.clear();
     await router.navigate(`/accounts/${IBANS.TRY}`);
 
+    // Gün 15 fix-2 (denetim): önce refresh'in GERÇEKTEN gittiğini bekle; yoksa test hiçbir şey olmadan da geçerdi
+    await waitFor(() => {
+      expect(refreshes).toHaveLength(1);
+    });
     // Hata ekranı/uyarısı olabilir ama oturum bitti denmez
     await waitFor(() => {
       expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
@@ -251,5 +260,39 @@ describe('Gün 15 fix: refresh yarışı ve kesintiler', () => {
 
     expect(await screen.findByText(/Çıkış tamamlanamadı/)).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/accounts');
+  });
+});
+
+describe('Gün 15 fix-2: sekmeler arası oturum', () => {
+  function otherTab(message: unknown) {
+    const channel = new BroadcastChannel('securebank-auth');
+    channel.postMessage(message);
+    channel.close();
+  }
+
+  it('başka sekmede çıkış yapılınca bu sekme de girişe döner', async () => {
+    const { router } = renderRoute('/accounts', { container: createHttpTestContainer() });
+    await screen.findByRole('button', { name: /Hesap seç/ });
+
+    otherTab({ type: 'logout' });
+
+    expect(await screen.findByText(/Başka bir sekmede çıkış yapıldı/)).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/login');
+  });
+
+  it('başka sekmede BAŞKA kullanıcı girerse bu sekme girişe döner; aynı kullanıcıysa devam', async () => {
+    const { router } = renderRoute('/accounts', { container: createHttpTestContainer() });
+    await screen.findByRole('button', { name: /Hesap seç/ });
+    const me = mockSession.get();
+    if (!me) throw new Error('oturum yok');
+
+    otherTab({ type: 'login', userId: me.id });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(router.state.location.pathname).toBe('/accounts');
+
+    otherTab({ type: 'login', userId: '1b7f2c3d-4e5f-4a61-9b2c-3d4e5f6a7b8c' });
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/login');
+    });
   });
 });

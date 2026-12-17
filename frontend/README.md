@@ -24,6 +24,16 @@ Tutarlar backend'den **string** gelir (`"125430.75"`, Java'da `BigDecimal`) ve �
   `BigInt` kullanır; o kod "sunucuyu" taklit ediyor, bileşenler onu kullanmaz.)
 - `DecimalString` branded tipi: doğrulanmamış bir string ya da number tutar alanına derleme zamanında konamaz.
 
+## Oturum ve sekmeler
+
+- Access token yalnızca bellekte (sekme başına); refresh token `HttpOnly` cookie'de (tüm sekmelerde **ortak**).
+- Yenileme tek uçuşludur: aynı sekmede eşzamanlı 401'ler tek refresh yapar, sekmeler arası Web Locks ile sıraya girer.
+- Bir sekmede çıkış ya da başka bir hesapla giriş, `BroadcastChannel('securebank-auth')` ile duyurulur; diğer sekmeler
+  token'ı ve önbelleği temizleyip girişe döner ("Başka bir sekmede çıkış yapıldı..."). Aynı kullanıcının yeniden girişi etkilemez.
+- Refresh başka bir kullanıcının token'ını getirirse (duyuruyu kaçıran uyuyan sekme) kabul edilmez, oturum biter.
+- Bu önlemler istemci tarafı kolaylıktır; kesin koruma backend'de: çıkış oturum kimliğini (`sid`) iptal eder, o oturumun
+  diğer sekmelerdeki access token'ları da sunucuda reddedilir.
+
 ## Komutlar
 
 | Komut                             | Ne yapar                                        |

@@ -144,6 +144,26 @@ describe('refreshOn401Interceptor', () => {
     expect(expired).toHaveBeenCalledTimes(1);
     expect(expired).toHaveBeenCalledWith({ reason: 'retry-unauthorized' });
   });
+
+  // Gün 15 fix-2 (denetim önerisi): refresh yapılamadıysa (ağ, 5xx) oturum bitti DEĞİL
+  it('refresh hata fırlatırsa session:expired YAYINLANMAZ, asıl 401 çağırana gider', async () => {
+    const tokens = new InMemoryTokenStore();
+    const events = new EventBus<AppEventMap>();
+    const expired = vi.fn();
+    events.on('session:expired', expired);
+    const refresh = vi.fn(() => Promise.reject(new ApiError(503, {})));
+    const http = new FetchHttpClient({
+      baseUrl: '/api',
+      fetchFn: () => Promise.resolve(json({}, 401)),
+      interceptors: [authHeaderInterceptor(tokens), refreshOn401Interceptor({ refresh, events })],
+    });
+
+    await expect(http.request('GET', '/accounts', { schema: Ok })).rejects.toMatchObject({
+      status: 401,
+    });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(expired).not.toHaveBeenCalled();
+  });
 });
 
 describe('forbidden ve availability', () => {
