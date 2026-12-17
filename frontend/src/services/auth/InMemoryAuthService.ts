@@ -76,6 +76,10 @@ export class InMemoryAuthService implements AuthService {
     return current;
   }
 
+  forgetSession(): void {
+    this.#tokens.set(null);
+  }
+
   async refresh(): Promise<boolean> {
     await delay(this.#latencyMs);
     const current = mockSession.get();

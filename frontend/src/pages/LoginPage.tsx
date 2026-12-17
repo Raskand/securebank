@@ -22,7 +22,7 @@ const LoginStateSchema = z.object({
     .regex(/^\/(?!\/)/)
     .optional(),
   /** Gün 15: oturum düştü (refresh başarısız) */
-  reason: z.literal('expired').optional(),
+  reason: z.enum(['expired', 'elsewhere']).optional(),
 });
 
 /** Kullanıcıya gösterilen TEK mesaj: kullanıcı yok mu, şifre mi yanlış, söylenmez (backend de söylemez). */
@@ -90,6 +90,12 @@ export function LoginPage() {
       <h1 id="giris-baslik" className="text-2xl font-semibold text-fg">
         Giriş yap
       </h1>
+      {state?.reason === 'elsewhere' && !login.isError && !login.isSuccess && (
+        <Alert severity="info">
+          Başka bir sekmede çıkış yapıldı ya da başka bir hesapla giriş yapıldı. Devam etmek için
+          tekrar giriş yapın.
+        </Alert>
+      )}
       {state?.reason === 'expired' && !login.isError && !login.isSuccess && (
         <Alert severity="info">Oturumunuz sona erdi. Devam etmek için tekrar giriş yapın.</Alert>
       )}

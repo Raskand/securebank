@@ -24,16 +24,33 @@ export interface AuthService {
    * bitti" sayılıp kullanıcı girişe atılmasın (cookie hâlâ geçerli olabilir).
    */
   refresh(): Promise<boolean>;
+
+  /**
+   * Gün 15 fix-2: sunucuya gitmeden bu sekmenin oturumunu unut (token ve kullanıcı). Başka bir sekmede çıkış ya da
+   * başka bir kullanıcıyla giriş duyulunca çağrılır; sunucu tarafındaki iptali o sekme zaten yaptı.
+   */
+  forgetSession(): void;
 }
 
 export class HttpAuthService implements AuthService {
   readonly #http: HttpClient;
   readonly #tokens: TokenStore;
   #inFlight: Promise<boolean> | null = null;
+  /**
+   * Gün 15 fix-2: bu sekmenin oturumundaki kullanıcı. Refresh cookie'si tarayıcının tüm sekmelerinde ORTAK: başka bir
+   * sekmede çıkılıp başka biri girerse, bu sekmenin refresh'i YENİ kullanıcının token'ını alır. Kimlik eşleşmezse token
+   * kabul edilmez (başlıkta eski kullanıcı yazarken yeni kullanıcı adına işlem yapılmasın).
+   */
+  #userId: string | null = null;
 
   constructor(http: HttpClient, tokens: TokenStore) {
     this.#http = http;
     this.#tokens = tokens;
+  }
+
+  forgetSession(): void {
+    this.#tokens.set(null);
+    this.#userId = null;
   }
 
   async login(request: LoginRequest): Promise<User> {
@@ -42,6 +59,7 @@ export class HttpAuthService implements AuthService {
       schema: LoginResponseSchema,
     });
     this.#tokens.set(response.accessToken);
+    this.#userId = response.user.id;
     return response.user;
   }
 
@@ -59,10 +77,13 @@ export class HttpAuthService implements AuthService {
   async logout(): Promise<void> {
     await this.#http.request('POST', Endpoints.auth.logout, { schema: z.undefined() });
     this.#tokens.set(null);
+    this.#userId = null;
   }
 
-  currentUser(signal?: AbortSignal): Promise<User> {
-    return this.#http.request('GET', Endpoints.auth.me, { schema: UserSchema, signal });
+  async currentUser(signal?: AbortSignal): Promise<User> {
+    const user = await this.#http.request('GET', Endpoints.auth.me, { schema: UserSchema, signal });
+    this.#userId ??= user.id; // açılışta (refresh → me) oturumun sahibi burada öğrenilir
+    return user;
   }
 
   /**
@@ -85,11 +106,18 @@ export class HttpAuthService implements AuthService {
         schema: RefreshResponseSchema,
         headers: REFRESH_HEADER,
       });
+      if (this.#userId && response.user && response.user.id !== this.#userId) {
+        // Cookie artık başka bir kullanıcının (başka sekmede çıkış + giriş). Bu sekmenin oturumu bitti.
+        this.#tokens.set(null);
+        this.#userId = null;
+        return false;
+      }
       this.#tokens.set(response.accessToken);
       return true;
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         this.#tokens.set(null); // oturum gerçekten bitti
+        this.#userId = null;
         return false;
       }
       throw error; // ağ, zaman aşımı, 5xx: oturum bitti DEĞİL

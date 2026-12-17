@@ -1,10 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { LoginRequest } from '../../domain/auth';
 import { useService } from '../../services/container/useService';
 import { useAppEvent } from '../../services/events/useAppEvent';
 import { Tokens } from '../../services/tokens';
 import { clearClientSession } from '../../shared/lib/clearClientSession';
+import { isAppError } from '../../services/http/errors';
+import { openAuthChannel } from './authBroadcast';
 import { AuthContext, type AuthContextValue, type AuthState } from './authContext';
 
 /**
@@ -36,7 +38,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const user = restored ? await auth.currentUser(controller.signal) : null;
         if (!run.cancelled)
           setState(user ? { status: 'authenticated', user } : { status: 'anonymous' });
-      } catch {
+      } catch (error) {
+        // Gün 15 fix-2: /auth/me 401 = oturum yok (sunucuya ulaşıldı); "Sunucuya ulaşılamıyor" değil
+        if (isAppError(error) && error.kind === 'api' && error.status === 401) {
+          if (!run.cancelled) setState({ status: 'anonymous' });
+          return;
+        }
         // Gün 15 fix: ağ/5xx "oturum yok" değil; cookie hâlâ geçerli olabilir. Girişe atmak yerine "tekrar dene"
         if (!run.cancelled) setState({ status: 'unavailable' });
       }
@@ -52,6 +59,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAttempt((n) => n + 1);
   }, []);
 
+  // Gün 15 fix-2: diğer sekmelerdeki çıkış/giriş. Aynı kullanıcının yeniden girişi oturumu değiştirmez.
+  const currentUserId = state.status === 'authenticated' ? state.user.id : null;
+  const channelRef = useRef<ReturnType<typeof openAuthChannel> | null>(null);
+  const userIdRef = useRef(currentUserId);
+  useEffect(() => {
+    userIdRef.current = currentUserId;
+  }, [currentUserId]);
+  useEffect(() => {
+    const channel = openAuthChannel((message) => {
+      const mine = userIdRef.current;
+      if (!mine) return;
+      if (message.type === 'login' && message.userId === mine) return;
+      auth.forgetSession();
+      clearClientSession(queryClient);
+      setState({ status: 'anonymous', reason: 'elsewhere' });
+    });
+    channelRef.current = channel;
+    return () => {
+      channel.close();
+      channelRef.current = null;
+    };
+  }, [auth, queryClient]);
+
   useAppEvent('session:expired', () => {
     setState({ status: 'anonymous', reason: 'expired' });
   });
@@ -62,6 +92,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Önceki kullanıcının önbelleği yeni oturuma taşınmasın
       clearClientSession(queryClient);
       setState({ status: 'authenticated', user });
+      channelRef.current?.post({ type: 'login', userId: user.id });
       return user;
     },
     [auth, queryClient],
@@ -73,9 +104,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
    * kişi sayfayı yenileyince önceki kullanıcının oturumu açılırdı.
    */
   const logout = useCallback(async () => {
-    await auth.logout(); // backend: jti kara listeye, refresh cookie silinir
+    await auth.logout(); // backend: oturum (sid) ve jti kara listeye, refresh cookie silinir
     clearClientSession(queryClient);
     setState({ status: 'anonymous' });
+    channelRef.current?.post({ type: 'logout' });
   }, [auth, queryClient]);
 
   const value = useMemo<AuthContextValue>(() => {

@@ -6,7 +6,8 @@ export type AuthState =
   | { status: 'checking' }
   | { status: 'authenticated'; user: User }
   /** reason 'expired': oturum vardı ama refresh başarısız oldu (giriş ekranı bunu söyler) */
-  | { status: 'anonymous'; reason?: 'expired' }
+  /** reason 'elsewhere': başka bir sekmede çıkış yapıldı ya da başka bir kullanıcı girdi (Gün 15 fix-2) */
+  | { status: 'anonymous'; reason?: 'expired' | 'elsewhere' }
   /** Gün 15 fix: açılışta sunucuya ulaşılamadı (ağ, 5xx); oturum durumu bilinmiyor */
   | { status: 'unavailable' };
 
