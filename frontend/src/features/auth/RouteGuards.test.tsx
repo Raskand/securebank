@@ -10,8 +10,16 @@ import { ProtectedRoute, RoleRoute } from './RouteGuards';
  * durumu (checking / anonymous / unavailable / authenticated + rol) tek satırla kurulup bileşenin TEK sorumluluğu
  * sınanıyor: ne render ediliyor, nereye yönlendiriliyor. Akışın tamamı (refresh, interceptor) session.test.tsx'te.
  */
-const ARAS = { id: '0a6f1b2c-3d4e-4f50-8a1b-2c3d4e5f6a7b', username: 'aras', role: 'CUSTOMER' } as const;
-const ADMIN = { id: '1b7f2c3d-4e5f-4a61-9b2c-3d4e5f6a7b8c', username: 'yonetici', role: 'ADMIN' } as const;
+const ARAS = {
+  id: '0a6f1b2c-3d4e-4f50-8a1b-2c3d4e5f6a7b',
+  username: 'aras',
+  role: 'CUSTOMER',
+} as const;
+const ADMIN = {
+  id: '1b7f2c3d-4e5f-4a61-9b2c-3d4e5f6a7b8c',
+  username: 'yonetici',
+  role: 'ADMIN',
+} as const;
 
 function auth(state: AuthState, retry = vi.fn()): AuthContextValue {
   const user = state.status === 'authenticated' ? state.user : null;

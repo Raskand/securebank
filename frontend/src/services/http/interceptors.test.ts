@@ -114,7 +114,15 @@ describe('refreshOn401Interceptor', () => {
       fetchFn: () => Promise.resolve(json({}, 401)),
       interceptors: [
         authHeaderInterceptor(tokens),
-        refreshOn401Interceptor({ refresh: () => Promise.resolve(false), events, tokens }),
+        // Sözleşme (HttpAuthService): refresh false dönerken token'ı da temizler
+        refreshOn401Interceptor({
+          refresh: () => {
+            tokens.set(null);
+            return Promise.resolve(false);
+          },
+          events,
+          tokens,
+        }),
       ],
     });
 
@@ -163,6 +171,83 @@ describe('refreshOn401Interceptor', () => {
     });
     expect(refresh).toHaveBeenCalledTimes(1);
     expect(expired).not.toHaveBeenCalled();
+  });
+
+  describe('Gün 16: oturum istek sırasında değişirse (Gün 15 fix-3 denetimi, Sorun 2)', () => {
+    it('token’la giden istek 401 aldığında oturum unutulmuşsa refresh YAPILMAZ, tekrar edilmez, olay yok', async () => {
+      const tokens = new InMemoryTokenStore();
+      tokens.set('eski-oturum');
+      const events = new EventBus<AppEventMap>();
+      const expired = vi.fn();
+      events.on('session:expired', expired);
+      const refresh = vi.fn(() => Promise.resolve(true));
+      const fetchFn = vi.fn<typeof fetch>(() => {
+        tokens.set(null); // yanıt beklenirken başka sekmeden çıkış duyuruldu
+        return Promise.resolve(json({}, 401));
+      });
+      const http = new FetchHttpClient({
+        baseUrl: '/api',
+        fetchFn,
+        interceptors: [
+          authHeaderInterceptor(tokens),
+          refreshOn401Interceptor({ refresh, events, tokens }),
+        ],
+      });
+
+      await expect(http.request('POST', '/transfers', { schema: Ok })).rejects.toMatchObject({
+        status: 401,
+      });
+      expect(refresh).not.toHaveBeenCalled();
+      expect(fetchFn).toHaveBeenCalledTimes(1); // eski istek yeni oturum adına tekrarlanmadı
+      expect(expired).not.toHaveBeenCalled();
+    });
+
+    it('refresh beklenirken oturum unutulursa (servis token yazmadı) istek tekrarlanmaz', async () => {
+      const tokens = new InMemoryTokenStore();
+      tokens.set('eski-oturum');
+      const events = new EventBus<AppEventMap>();
+      const refresh = vi.fn(() => {
+        tokens.set(null);
+        return Promise.resolve(true);
+      });
+      const fetchFn = vi.fn<typeof fetch>(() => Promise.resolve(json({}, 401)));
+      const http = new FetchHttpClient({
+        baseUrl: '/api',
+        fetchFn,
+        interceptors: [
+          authHeaderInterceptor(tokens),
+          refreshOn401Interceptor({ refresh, events, tokens }),
+        ],
+      });
+
+      await expect(http.request('GET', '/accounts', { schema: Ok })).rejects.toMatchObject({
+        status: 401,
+      });
+      expect(fetchFn).toHaveBeenCalledTimes(1);
+    });
+
+    it('refresh false ama bu arada aynı sekmede yeni giriş yapıldıysa yeni oturum girişe atılmaz', async () => {
+      const tokens = new InMemoryTokenStore();
+      tokens.set('eski-oturum');
+      const events = new EventBus<AppEventMap>();
+      const expired = vi.fn();
+      events.on('session:expired', expired);
+      const refresh = vi.fn(() => {
+        tokens.set('yeni-giris'); // servis sürüm değişti diye false döndü, token yeni girişin
+        return Promise.resolve(false);
+      });
+      const http = new FetchHttpClient({
+        baseUrl: '/api',
+        fetchFn: () => Promise.resolve(json({}, 401)),
+        interceptors: [
+          authHeaderInterceptor(tokens),
+          refreshOn401Interceptor({ refresh, events, tokens }),
+        ],
+      });
+
+      await http.request('GET', '/accounts', { schema: Ok }).catch(() => undefined);
+      expect(expired).not.toHaveBeenCalled();
+    });
   });
 });
 

@@ -420,7 +420,7 @@ export const handlers = [
     });
   }),
   // Gün 15: backend gibi CSRF başlığı zorunlu; oturum (refresh cookie'si) mockSession'da.
-  // Gün 15 fix: ROTASYON taklidi. Backend refresh token'ı GETDEL ile tüketir: aynı cookie'yle AYNI ANDA gelen ikinci
+  // Gün 15 fix: ROTASYON taklidi. Backend refresh token'ı Lua ile atomik olarak tüketir (oku + sil): aynı cookie'yle AYNI ANDA gelen ikinci
   // istek 401 alır ve yanıtı cookie'yi siler. Burada da öyle: eşzamanlı ikinci istek kaybeder ve oturumu düşürür.
   // Böylece istemcideki çift refresh (StrictMode, iki sekme) testte görünür olur.
   http.post(`${API}/auth/refresh`, async ({ request }) => {

@@ -103,16 +103,20 @@ export class HttpAuthService implements AuthService {
    * Web Locks yalnızca güvenli bağlamda (HTTPS, localhost) var, jsdom'da yok: yoksa kilitsiz çağrılır.
    */
   refresh(): Promise<boolean> {
-    this.#inFlight ??= withRefreshLock(() => this.#doRefresh()).finally(() => {
-      this.#inFlight = null;
-    });
+    // Gün 16 (fix-3 denetimi): sürüm ve kullanıcı ÇAĞRI anında okunur; Web Locks sırasında beklerken oturum
+    // unutulursa, kilit alındığında okunan sürüm zaten yeni olurdu ve koruma işlemezdi.
+    const generation = this.#generation;
+    const expectedUser = this.#userId;
+    this.#inFlight ??= withRefreshLock(() => this.#doRefresh(generation, expectedUser)).finally(
+      () => {
+        this.#inFlight = null;
+      },
+    );
     return this.#inFlight;
   }
 
-  async #doRefresh(): Promise<boolean> {
-    // Yanıt GELMEDEN önceki durum: arada değişirse bu yanıt eski oturuma ait
-    const generation = this.#generation;
-    const expectedUser = this.#userId;
+  /** @param generation / expectedUser: refresh İSTENDİĞİ andaki oturum; arada değişirse yanıt eski oturuma ait */
+  async #doRefresh(generation: number, expectedUser: string | null): Promise<boolean> {
     try {
       const response = await this.#http.request('POST', Endpoints.auth.refresh, {
         schema: RefreshResponseSchema,
