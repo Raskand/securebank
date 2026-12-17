@@ -39,6 +39,8 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
+    // Gün 16: playwright/*.spec.ts tarayıcıda koşar (npm run e2e), Vitest'e girmesin
+    include: ['src/**/*.test.{ts,tsx}'],
     css: false,
     // Gün 6: `npm run test:coverage` → coverage/index.html. Eşik altında komut hata verir (JaCoCo check'in karşılığı).
     coverage: {

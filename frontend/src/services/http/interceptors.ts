@@ -89,10 +89,22 @@ export function refreshOn401Interceptor(options: {
         return 'continue';
       }
 
+      // Gün 15 fix-3 denetimi (Gün 16'da): token'la giden istek 401 aldı ama oturum bu arada unutuldu (başka
+      // sekmede çıkış/giriş duyurusu). Refresh yapılmaz: cookie artık başka bir oturumun olabilir ve eski istek
+      // onun adına tekrarlanırdı (ör. bekleyen bir transfer). Oturum zaten kapandı, ayrıca "sona erdi" denmez.
+      const sentWithToken = request.headers.has('Authorization');
+      if (sentWithToken && options.tokens && !options.tokens.get()) return 'continue';
+
       const refreshed = await refreshOnce();
-      if (refreshed === true) return 'retry';
+      if (refreshed === true) {
+        // Refresh sonrası da: yanıt beklenirken oturum unutulduysa servis token yazmamıştır
+        if (sentWithToken && options.tokens && !options.tokens.get()) return 'continue';
+        return 'retry';
+      }
       // Geçici kesinti: asıl 401 çağırana gider (ekrandaki "tekrar dene"), oturum kapatılmaz
       if (refreshed === 'error') return 'continue';
+      // Refresh "false" döndü ama bu arada AYNI sekmede yeni bir giriş yapıldıysa yeni oturum girişe atılmaz
+      if (options.tokens?.get()) return 'continue';
       announceExpired('refresh-failed');
       return 'continue';
     },

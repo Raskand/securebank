@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../http/errors';
 import type { HttpClient } from '../http/HttpClient';
 import { HttpAuthService } from './AuthService';
@@ -133,4 +133,50 @@ describe('HttpAuthService: yoldaki refresh ve oturum sürümü (Gün 15 fix-3)',
       expect(tokens.get()).toBeNull();
     },
   );
+});
+
+describe('HttpAuthService: oturum sürümü refresh ÇAĞRILDIĞINDA okunur (Gün 16)', () => {
+  it('Web Locks sırasında beklerken oturum unutulursa, kilit alındığında gelen token yazılmaz', async () => {
+    const aras = {
+      id: '0a6f1b2c-3d4e-4f50-8a1b-2c3d4e5f6a7b',
+      username: 'aras',
+      role: 'CUSTOMER' as const,
+    };
+    let releaseLock: () => void = () => undefined;
+    const lockHeld = new Promise<void>((resolve) => {
+      releaseLock = resolve;
+    });
+    const request = vi.fn((_m: string, path: string) =>
+      Promise.resolve(
+        (path.endsWith('login')
+          ? { accessToken: 'a', expiresIn: 900, user: aras }
+          : { accessToken: 'b', expiresIn: 900, user: aras }) as never,
+      ),
+    );
+    vi.stubGlobal('navigator', {
+      locks: {
+        request: async (_name: string, task: () => Promise<unknown>) => {
+          await lockHeld; // başka sekme kilidi tutuyor
+          return task();
+        },
+      },
+    });
+    try {
+      const tokens = new InMemoryTokenStore();
+      const auth = new HttpAuthService(
+        { request, download: () => Promise.reject(new Error('yok')) },
+        tokens,
+      );
+      await auth.login({ username: 'aras', password: 'x' });
+
+      const pending = auth.refresh(); // kilidi bekliyor
+      auth.forgetSession(); // bu sırada başka sekmede çıkış duyuruldu
+      releaseLock();
+
+      await expect(pending).resolves.toBe(false);
+      expect(tokens.get()).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
