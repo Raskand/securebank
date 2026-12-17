@@ -131,6 +131,15 @@
       <artifactId>spring-boot-data-jpa-test</artifactId>
       <scope>test</scope>
     </dependency>
+    <!--
+      Boot 4: Spring Security'nin otomatik yapılandırmasını @WebMvcTest slice'ına bu modül ekler. Yoksa slice'ta
+      HttpSecurity bean'i olmaz ve SecurityConfig yüklenemez.
+    -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-security-test</artifactId>
+      <scope>test</scope>
+    </dependency>
     <!-- MockMvc'de güvenlik: SecurityMockMvcConfigurers, csrf() vb. -->
     <dependency>
       <groupId>org.springframework.security</groupId>
