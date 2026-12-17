@@ -49,6 +49,21 @@ class JwtServiceTest {
         assertThat(at(NOW.plus(Duration.ofMinutes(15))).verify(token.token())).isEmpty();
     }
 
+    /** Gün 16: çıkış süresi dolmuş token'dan da oturumu bulur; ama imzasız/başka anahtarlı token'dan BULMAZ. */
+    @Test
+    void cikisIcinSuresiDolmusTokendanSidOkunurSahtesindenOkunmaz() {
+        var token = at(NOW).issue(user, "sid-1");
+        var later = at(NOW.plus(Duration.ofHours(3)));
+        assertThat(later.verify(token.token())).isEmpty(); // kimlik doğrulamada geçersiz
+        assertThat(later.sessionIdForLogout(token.token())).contains("sid-1");
+
+        var foreign = new JwtService(props("baska-bir-anahtar-0123456789-abcdefghijklm", "securebank"),
+                Clock.fixed(NOW, ZoneOffset.UTC)).issue(user, "baskasinin-sid");
+        assertThat(later.sessionIdForLogout(foreign.token())).isEmpty();
+        assertThat(later.sessionIdForLogout("bozuk.token.")).isEmpty();
+        assertThat(later.sessionIdForLogout(null)).isEmpty();
+    }
+
     @Test
     void baskaAnahtarlaImzalanmisTokenReddedilir() {
         var foreign = new JwtService(props("baska-bir-anahtar-0123456789-abcdefghijklm", "securebank"),

@@ -133,7 +133,8 @@ public class AuthController {
     }
 
     /**
-     * Çıkış: erişim token'ı (varsa, {@code jti}) ve oturumun tamamı ({@code sid}) kara listeye, refresh token (varsa)
+     * Çıkış: erişim token'ı (varsa, {@code jti}) ve oturumun tamamı ({@code sid}; süresi dolmuş ama imzalı access
+     * token'dan ya da refresh kaydından bulunur) kara listeye, refresh token (varsa)
      * silinir, cookie temizlenir (refresh iptal edilemediyse temizlenmez, 503). Kimlik İSTEMEZ:
      * access token'ı süresi dolmuş bir oturum da çıkış yapıp refresh cookie'sini iptal edebilmeli.
      */
