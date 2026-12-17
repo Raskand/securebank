@@ -23,3 +23,7 @@ coverage
 *.njsproj
 *.sln
 *.sw?
+
+# Gün 16: Playwright çıktıları
+playwright-report
+test-results

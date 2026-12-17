@@ -44,7 +44,25 @@ Tutarlar backend'den **string** gelir (`"125430.75"`, Java'da `BigDecimal`) ve �
 | `npm run format` / `format:check` | Prettier ile biçimlendir / kontrol et           |
 | `npm run typecheck`               | TypeScript tip kontrolü                         |
 | `npm test`                        | Vitest (izleme modu); CI'da `npm test -- --run` |
+| `npm run test:coverage`           | Vitest + kapsam raporu (`coverage/`, eşik %60)  |
+| `npm run e2e`                     | Playwright smoke testi (gerçek Chromium)        |
 | `npm run build`                   | Üretim derlemesi (`dist/`)                      |
+
+## Testler (Gün 16)
+
+| Katman                    | Dosyalar                                                        | Ne sınar                                                                                                                      |
+| ------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Birim                     | `*.test.ts` (ör. `interceptors.test.ts`, `AuthService.test.ts`) | 401 → refresh → tekrar; eşzamanlı 3 istekte tek refresh; refresh hatasında `session:expired` yok                              |
+| Bileşen                   | `RouteGuards.test.tsx`                                          | `ProtectedRoute` (checking / anonim → `/login` + `from` / unavailable → tekrar dene) ve `RoleRoute` (CUSTOMER → `/forbidden`) |
+| Entegrasyon (jsdom + MSW) | `session.test.tsx`, `src/e2e/*.test.tsx`                        | gerçek HTTP katmanı ve sahte backend ile akışlar, iki sekme, erişilebilirlik (axe)                                            |
+| Tarayıcı (Playwright)     | `playwright/smoke.spec.ts`                                      | giriş → hesap aç → transfer → ekstre, gerçek Chromium + MSW Service Worker                                                    |
+
+```bash
+npm test -- --run                 # Vitest: birim + bileşen + entegrasyon
+npx playwright install chromium   # ilk sefer: Playwright'ın tarayıcısı
+npm run e2e                       # smoke; dev sunucusunu (port 3100) kendisi açar/kapatır
+PW_CHROMIUM_PATH=/usr/bin/google-chrome npm run e2e   # kendi Chrome'unla
+```
 
 ## Klasör yapısı
 
