@@ -35,7 +35,7 @@ public class AdminAccountService {
         account.freeze();
         // audit_logs.detail kuralı: IBAN MASKELİ (V1 şeması); log/denetim kaydı kişisel veri deposu olmasın
         audit.recordInTransaction("ACCOUNT_FREEZE", currentUser.currentUser().getUsername(),
-                IbanMask.mask(account.getIban()));
+                auditDetail(account));
         return accounts.save(account);
     }
 
@@ -43,9 +43,16 @@ public class AdminAccountService {
     public Account unfreeze(String iban) {
         Account account = locked(iban);
         account.activate();
-        audit.recordInTransaction("ACCOUNT_UNFREEZE", currentUser.currentUser().getUsername(),
-                IbanMask.mask(account.getIban()));
+        audit.recordInTransaction("ACCOUNT_UNFREEZE", currentUser.currentUser().getUsername(), auditDetail(account));
         return accounts.save(account);
+    }
+
+    /**
+     * Gün 15 fix-2: maskeli IBAN tek başına hesabı kesin tanımlamaz (aynı son 4 hane); denetçi için hesabın iç kimliği
+     * (UUID, kişisel veri değil) de yazılır.
+     */
+    private static String auditDetail(Account account) {
+        return "account=" + account.getId() + ", iban=" + IbanMask.mask(account.getIban());
     }
 
     private Account locked(String iban) {

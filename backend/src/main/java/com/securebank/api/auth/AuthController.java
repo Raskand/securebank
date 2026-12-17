@@ -2,11 +2,9 @@ package com.securebank.api.auth;
 
 import com.securebank.app.CurrentUserProvider;
 import com.securebank.core.model.User;
-import com.securebank.security.AuthExceptions.AuthUnavailableException;
 import com.securebank.security.AuthExceptions.RefreshInvalidException;
 import com.securebank.security.AuthProperties;
 import com.securebank.security.AuthService;
-import com.securebank.security.JwtService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
@@ -24,8 +22,6 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -142,24 +138,27 @@ public class AuthController {
      */
     @PostMapping("/logout")
     @Operation(summary = "Çıkış", description = "Access token anında geçersiz (jti kara listede), refresh token silinir.")
-    public ResponseEntity<?> logout(@CookieValue(name = REFRESH_COOKIE, required = false) String refreshToken) {
-        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        JwtService.Claims access = authentication != null
-                && authentication.getDetails() instanceof JwtService.Claims claims ? claims : null;
-        try {
-            auth.logout(access, refreshToken);
-        } catch (AuthUnavailableException e) {
-            // Gün 15 fix: sunucu tarafı iptal başarısız olsa da tarayıcıdaki cookie silinsin; yanıt yine 503
-            ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE,
-                    "Çıkış tamamlanamadı. Lütfen tekrar dene.");
-            problem.setTitle("Hizmet kullanılamıyor");
-            problem.setProperty("code", e.code());
-            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
-                    .header(HttpHeaders.SET_COOKIE, clearedCookie().toString())
-                    .contentType(MediaType.APPLICATION_PROBLEM_JSON)
-                    .body(problem);
+    public ResponseEntity<?> logout(@CookieValue(name = REFRESH_COOKIE, required = false) String refreshToken,
+            @RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
+        // Gün 15 fix-2: çıkış JwtAuthenticationFilter'dan MUAF (shouldNotFilter); token burada çözülür. Böylece Redis
+        // kapalıyken filtre isteği 503'le kesip cookie temizliğini ve bağımsız iptalleri engellemez.
+        String bearer = authorization != null && authorization.startsWith("Bearer ")
+                ? authorization.substring("Bearer ".length()).trim() : null;
+        AuthService.LogoutOutcome outcome = auth.logout(bearer, refreshToken);
+        if (outcome.complete()) {
+            return ResponseEntity.noContent().header(HttpHeaders.SET_COOKIE, clearedCookie().toString()).build();
         }
-        return ResponseEntity.noContent().header(HttpHeaders.SET_COOKIE, clearedCookie().toString()).build();
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE,
+                "Çıkış tamamlanamadı. Lütfen tekrar dene.");
+        problem.setTitle("Hizmet kullanılamıyor");
+        problem.setProperty("code", "AUTH_UNAVAILABLE");
+        var response = ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON);
+        if (outcome.refreshRevoked()) {
+            // Refresh iptal edildi: cookie artık işe yaramaz, silinsin. Edilemediyse KALSIN: tekrar deneme onu iptal eder
+            response.header(HttpHeaders.SET_COOKIE, clearedCookie().toString());
+        }
+        return response.body(problem);
     }
 
     private ResponseEntity<LoginResponse> withSession(AuthService.LoginResult result) {

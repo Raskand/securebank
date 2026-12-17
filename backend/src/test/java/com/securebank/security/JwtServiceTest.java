@@ -31,39 +31,40 @@ class JwtServiceTest {
 
     @Test
     void uretilenTokenDogrulanirIcerikDogru() {
-        var token = at(NOW).issue(user);
+        var token = at(NOW).issue(user, "sid-1");
 
         var claims = at(NOW.plusSeconds(60)).verify(token.token()).orElseThrow();
 
         assertThat(claims.userId()).isEqualTo(user.getId());
         assertThat(claims.jti()).isEqualTo(token.jti());
         assertThat(claims.roles()).containsExactly("CUSTOMER");
+        assertThat(claims.sid()).isEqualTo("sid-1"); // Gün 15 fix-2: oturum kimliği
         assertThat(claims.expiresAt()).isEqualTo(NOW.plus(Duration.ofMinutes(15)));
         assertThat(token.toString()).doesNotContain(token.token()); // log'a düşmez
     }
 
     @Test
     void suresiDolmusTokenReddedilir() {
-        var token = at(NOW).issue(user);
+        var token = at(NOW).issue(user, "sid-1");
         assertThat(at(NOW.plus(Duration.ofMinutes(15))).verify(token.token())).isEmpty();
     }
 
     @Test
     void baskaAnahtarlaImzalanmisTokenReddedilir() {
         var foreign = new JwtService(props("baska-bir-anahtar-0123456789-abcdefghijklm", "securebank"),
-                Clock.fixed(NOW, ZoneOffset.UTC)).issue(user);
+                Clock.fixed(NOW, ZoneOffset.UTC)).issue(user, "sid-1");
         assertThat(at(NOW).verify(foreign.token())).isEmpty();
     }
 
     @Test
     void baskaIssuerReddedilir() {
-        var foreign = new JwtService(props(SECRET, "baska-sistem"), Clock.fixed(NOW, ZoneOffset.UTC)).issue(user);
+        var foreign = new JwtService(props(SECRET, "baska-sistem"), Clock.fixed(NOW, ZoneOffset.UTC)).issue(user, "sid-1");
         assertThat(at(NOW).verify(foreign.token())).isEmpty();
     }
 
     @Test
     void icerigiDegistirilmisTokenReddedilir() {
-        String[] parts = at(NOW).issue(user).token().split("\\.");
+        String[] parts = at(NOW).issue(user, "sid-1").token().split("\\.");
         String payload = new String(Base64.getUrlDecoder().decode(parts[1]), StandardCharsets.UTF_8)
                 .replace("CUSTOMER", "ADMIN"); // rolünü yükseltmeye çalış
         String forged = parts[0] + "." + Base64.getUrlEncoder().withoutPadding()
@@ -73,7 +74,7 @@ class JwtServiceTest {
 
     @Test
     void algNoneReddedilir() {
-        String[] parts = at(NOW).issue(user).token().split("\\.");
+        String[] parts = at(NOW).issue(user, "sid-1").token().split("\\.");
         String none = Base64.getUrlEncoder().withoutPadding()
                 .encodeToString("{\"alg\":\"none\"}".getBytes(StandardCharsets.UTF_8));
         assertThat(at(NOW).verify(none + "." + parts[1] + ".")).isEmpty();
