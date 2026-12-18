@@ -16,12 +16,22 @@ public record TransferRequest(
         @NotBlank @Pattern(regexp = IBAN, message = "Geçersiz IBAN") String fromIban,
         @NotBlank @Pattern(regexp = IBAN, message = "Geçersiz IBAN") String toIban,
         @Valid @NotNull MoneyRequest amount,
-        @Size(max = 140) String description) {
+        @Size(max = 140) String description,
+        @Pattern(regexp = "^\\d{1,12}(\\.\\d{1,8})?$", message = "Geçersiz kur") String expectedFxRate) {
+
+    /** Gün 17 fix: eski istemciler (kur alanı olmadan) için */
+    public TransferRequest(String fromIban, String toIban, MoneyRequest amount, String description) {
+        this(fromIban, toIban, amount, description, null);
+    }
 
     /** Boşluklu yazım da kabul ("TR33 0006 …"); kanonik biçime servis çevirir. */
     static final String IBAN = "^\\s*[A-Za-z]{2}\\d{2}(\\s*[A-Za-z0-9]){11,30}\\s*$";
 
     TransferCommand toCommand() {
         return new TransferCommand(fromIban, toIban, amount.toMoney(), description);
+    }
+
+    java.math.BigDecimal expectedRate() {
+        return expectedFxRate == null || expectedFxRate.isBlank() ? null : new java.math.BigDecimal(expectedFxRate);
     }
 }

@@ -1,6 +1,7 @@
 package com.securebank.api.error;
 
 import com.securebank.api.common.ApiException;
+import com.securebank.app.FxRateChangedException;
 import com.securebank.app.FxRateUnavailableException;
 import com.securebank.app.IdempotencyInProgressException;
 import com.securebank.app.OtpExpiredException;
@@ -133,6 +134,12 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
             problem.setProperty("retryAfterSeconds", seconds);
             return ResponseEntity.status(status).header(HttpHeaders.RETRY_AFTER, String.valueOf(seconds)).body(problem);
         }
+        if (e instanceof TransferCancelledException cancelled) {
+            problem.setProperty("cancelReason", cancelled.reason().name()); // Gün 17 fix: önyüz doğru metni seçsin
+        }
+        if (e instanceof FxRateChangedException changed) {
+            problem.setProperty("currentRate", changed.currentRate().toPlainString());
+        }
         if (e instanceof OtpInvalidException invalid) {
             problem.setProperty("remainingAttempts", invalid.remainingAttempts()); // Gün 17: önyüz "2 hakkın kaldı"
         }
@@ -241,6 +248,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
             case OtpResendLimitException x -> HttpStatus.TOO_MANY_REQUESTS;
             case OtpUnavailableException x -> HttpStatus.SERVICE_UNAVAILABLE;
             case TransferCancelledException x -> HttpStatus.CONFLICT;
+            case FxRateChangedException x -> HttpStatus.CONFLICT; // Gün 17 fix
             case TransferNotPendingException x -> HttpStatus.CONFLICT;
             case InsufficientBalanceException x -> HttpStatus.CONFLICT;
             case DuplicateAccountException x -> HttpStatus.CONFLICT;

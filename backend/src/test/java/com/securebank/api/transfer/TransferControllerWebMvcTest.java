@@ -78,12 +78,12 @@ class TransferControllerWebMvcTest {
     void anahtarYoksa400VeServisCagrilmaz() throws Exception {
         send(null).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REQUIRED"));
-        verify(transfers, never()).transfer(anyString(), any());
+        verify(transfers, never()).transfer(anyString(), any(), any());
     }
 
     @Test
     void sinirAsilinca429VeRetryAfter() throws Exception {
-        when(transfers.transfer(anyString(), any())).thenThrow(new TooManyTransfersException(Duration.ofSeconds(42)));
+        when(transfers.transfer(anyString(), any(), any())).thenThrow(new TooManyTransfersException(Duration.ofSeconds(42)));
 
         send("k-1").andExpect(status().isTooManyRequests())
                 .andExpect(header().string("Retry-After", "42"))
@@ -93,7 +93,7 @@ class TransferControllerWebMvcTest {
 
     @Test
     void ayniAnahtarlaIlkIstekSurerken409() throws Exception {
-        when(transfers.transfer(anyString(), any())).thenThrow(new IdempotencyInProgressException());
+        when(transfers.transfer(anyString(), any(), any())).thenThrow(new IdempotencyInProgressException());
 
         send("k-1").andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("IDEMPOTENCY_IN_PROGRESS"));
