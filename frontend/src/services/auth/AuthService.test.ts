@@ -26,12 +26,12 @@ describe('HttpAuthService.refresh (Gün 15 fix)', () => {
     download: () => Promise.reject(new Error('kullanılmıyor')),
   });
 
-  it('401: oturum bitti → false, token silinir', async () => {
+  it('401: oturum bitti → expired, token silinir', async () => {
     const tokens = new InMemoryTokenStore();
     tokens.set('eski');
     await expect(
       new HttpAuthService(client(new ApiError(401, {})), tokens).refresh(),
-    ).resolves.toBe(false);
+    ).resolves.toBe('expired');
     expect(tokens.get()).toBeNull();
   });
 
@@ -70,7 +70,7 @@ describe('HttpAuthService: sekmeler arası kullanıcı değişimi (Gün 15 fix-2
     );
     await auth.login({ username: 'aras', password: 'x' });
 
-    await expect(auth.refresh()).resolves.toBe(false);
+    await expect(auth.refresh()).resolves.toBe('superseded');
     expect(tokens.get()).toBeNull();
   });
 
@@ -86,7 +86,7 @@ describe('HttpAuthService: sekmeler arası kullanıcı değişimi (Gün 15 fix-2
     );
     await auth.login({ username: 'aras', password: 'x' });
 
-    await expect(auth.refresh()).resolves.toBe(true);
+    await expect(auth.refresh()).resolves.toBe('refreshed');
     expect(tokens.get()).toBe('b');
   });
 });
@@ -129,7 +129,7 @@ describe('HttpAuthService: yoldaki refresh ve oturum sürümü (Gün 15 fix-3)',
       auth.forgetSession(); // duyuru: #userId artık null; eskiden kimlik kontrolü burada atlanıyordu
       answer({ accessToken: 'gec-gelen', expiresIn: 900, user: responseUser });
 
-      await expect(pending).resolves.toBe(false);
+      await expect(pending).resolves.toBe('superseded');
       expect(tokens.get()).toBeNull();
     },
   );
@@ -173,7 +173,7 @@ describe('HttpAuthService: oturum sürümü refresh ÇAĞRILDIĞINDA okunur (Gü
       auth.forgetSession(); // bu sırada başka sekmede çıkış duyuruldu
       releaseLock();
 
-      await expect(pending).resolves.toBe(false);
+      await expect(pending).resolves.toBe('superseded');
       expect(tokens.get()).toBeNull();
     } finally {
       vi.unstubAllGlobals();

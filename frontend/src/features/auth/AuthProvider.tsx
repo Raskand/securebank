@@ -34,7 +34,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const controller = new AbortController();
     void (async () => {
       try {
-        const restored = await auth.refresh();
+        const restored = (await auth.refresh()) === 'refreshed';
         const user = restored ? await auth.currentUser(controller.signal) : null;
         if (!run.cancelled)
           setState(user ? { status: 'authenticated', user } : { status: 'anonymous' });

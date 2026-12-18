@@ -1,3 +1,4 @@
+import type { RefreshOutcome } from '../auth/AuthService';
 import type { TokenStore } from '../auth/TokenStore';
 import type { AppEventBus, AppEventMap } from '../events/EventBus';
 import { NO_REFRESH_PATHS } from './endpoints';
@@ -40,12 +41,12 @@ export function requestMetaInterceptor(options: { language?: string } = {}): Htt
  */
 export function refreshOn401Interceptor(options: {
   /** Tembel (lazy) çağrı: container'da AuthService ↔ HttpClient döngüsünü kırar. */
-  refresh: () => Promise<boolean>;
+  refresh: () => Promise<RefreshOutcome>;
   events: AppEventBus;
   /** Yeni bir token yazılınca (login, refresh) "oturum düştü" bayrağı sıfırlanır. */
   tokens?: TokenStore | undefined;
 }): HttpInterceptor {
-  let inFlight: Promise<boolean | 'error'> | null = null;
+  let inFlight: Promise<RefreshOutcome | 'error'> | null = null;
   /**
    * Oturum düştü olayı bir "patlamada" TEK kez yayınlanır. Aynı anda 5 istek 401 alıp refresh de başarısız olursa
    * 5 kez değil 1 kez login'e yönlendirilir ve tek bildirim gösterilir.
@@ -64,12 +65,12 @@ export function refreshOn401Interceptor(options: {
   };
 
   /** Gün 15 fix: 'error' = refresh yapılamadı (ağ, 5xx); oturum bitti DEĞİL, kullanıcı girişe atılmaz. */
-  const refreshOnce = (): Promise<boolean | 'error'> => {
+  const refreshOnce = (): Promise<RefreshOutcome | 'error'> => {
     inFlight ??= options
       .refresh()
       .catch((): 'error' => 'error')
       .then((ok) => {
-        if (ok === true) expiredAnnounced = false;
+        if (ok === 'refreshed') expiredAnnounced = false;
         return ok;
       })
       .finally(() => {
@@ -96,15 +97,14 @@ export function refreshOn401Interceptor(options: {
       if (sentWithToken && options.tokens && !options.tokens.get()) return 'continue';
 
       const refreshed = await refreshOnce();
-      if (refreshed === true) {
+      if (refreshed === 'refreshed') {
         // Refresh sonrası da: yanıt beklenirken oturum unutulduysa servis token yazmamıştır
         if (sentWithToken && options.tokens && !options.tokens.get()) return 'continue';
         return 'retry';
       }
-      // Geçici kesinti: asıl 401 çağırana gider (ekrandaki "tekrar dene"), oturum kapatılmaz
-      if (refreshed === 'error') return 'continue';
-      // Refresh "false" döndü ama bu arada AYNI sekmede yeni bir giriş yapıldıysa yeni oturum girişe atılmaz
-      if (options.tokens?.get()) return 'continue';
+      // Geçici kesinti: asıl 401 çağırana gider (ekrandaki "tekrar dene"), oturum kapatılmaz.
+      // Gün 17: 'superseded' = oturum bu arada bilerek kapandı/değişti; "sona erdi" denmez, istek tekrarlanmaz.
+      if (refreshed === 'error' || refreshed === 'superseded') return 'continue';
       announceExpired('refresh-failed');
       return 'continue';
     },
