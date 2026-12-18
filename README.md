@@ -133,6 +133,13 @@ yakalanır. Dev profilinde Flyway `db/demo` klasörünü de yükler, `DevDataSee
 - Testcontainers konteynerleri `@ServiceConnection` ile bağlanır; `DB_URL` vb. ortam değişkenleri IT'leri etkilemez.
 - `*IT` sınıfları Docker ister. CI'da (GitHub Actions, ubuntu) Docker hazır.
 
+## Idempotency ve transfer sınırı (Gün 17)
+
+- `Idempotency-Key` Redis'te: `SET idem:<kullanıcı>:<anahtar> "PENDING|<istek özeti>" NX EX 86400`. NX'i kazanan istek transferi yapar, değer `DONE|<özet>|<işlem id>` olur. Aynı anahtarla tekrar → ilk işlem döner (ikinci transfer yok); farklı gövde → 422; ilk istek sürerken gelen tekrar kısa süre bekler (çift tıklama), uzarsa 409 `IDEMPOTENCY_IN_PROGRESS`.
+- İş hatası (yetersiz bakiye vb.) anahtarı tutmaz: para hareket etmedi, aynı anahtarla tekrar deneme kuralları yeniden değerlendirir.
+- **İkinci savunma hattı:** `transactions.idempotency_key` UNIQUE. Redis'e ulaşılamazsa transfer durmaz; aynı anahtarla eşzamanlı iki istekten ikincisinin commit'i UNIQUE'e takılıp geri alınır ve kazananın sonucu döner.
+- Dakikalık sınır: kullanıcı başına 10 transfer denemesi (sabit pencere, `INCR rl:transfer:<kullanıcı>:<dakika>` + 60 sn `EXPIRE`). Aşılırsa 429 + `Retry-After` (pencerenin bitimine kalan saniye). Redis yoksa sınır uygulanmaz (fail-open).
+
 ## REST API (Gün 9)
 
 Swagger UI: http://localhost:8080/swagger-ui.html · OpenAPI: `/v3/api-docs`
@@ -147,7 +154,7 @@ Swagger UI: http://localhost:8080/swagger-ui.html · OpenAPI: `/v3/api-docs`
 | `GET /api/markets/fx` · `/stocks` (ui-refactors-2) | 200 | 401 |
 | `POST /api/auth/register` · `/login` · `/refresh` · `/logout`, `GET /api/auth/me` (Gün 13, 15) | 201 / 200 / 204 | 400 `WEAK_PASSWORD`, 409 `USERNAME_TAKEN`, 401 `INVALID_CREDENTIALS` / `REFRESH_INVALID`, 423 `LOGIN_LOCKED`, 503 `AUTH_UNAVAILABLE` |
 | `POST /api/admin/accounts/{iban}/freeze` · `/unfreeze` (Gün 15, ADMIN) | 200 | 403 `FORBIDDEN`, 404 |
-| `POST /api/transfers` + `Idempotency-Key` | 201 + `Location` | 400 `VALIDATION_FAILED` / `IDEMPOTENCY_KEY_REQUIRED`, 404, 409 `INSUFFICIENT_BALANCE`, 422 `SAME_ACCOUNT` / `CURRENCY_MISMATCH` / `IDEMPOTENCY_KEY_REUSED` / `DAILY_LIMIT_EXCEEDED`, 423 `ACCOUNT_NOT_ACTIVE` |
+| `POST /api/transfers` + `Idempotency-Key` | 201 + `Location` | 400 `VALIDATION_FAILED` / `IDEMPOTENCY_KEY_REQUIRED`, 404, 409 `INSUFFICIENT_BALANCE` / `IDEMPOTENCY_IN_PROGRESS`, 422 `SAME_ACCOUNT` / `CURRENCY_MISMATCH` / `IDEMPOTENCY_KEY_REUSED` / `DAILY_LIMIT_EXCEEDED`, 423 `ACCOUNT_NOT_ACTIVE`, 429 `TOO_MANY_REQUESTS` (+ `Retry-After`) |
 | `GET /api/transfers/{id}` | 200 | 404 `TRANSFER_NOT_FOUND` |
 
 - **DTO'lar record**, entity dışarı çıkmıyor. Tutarlar JSON'da **string** (`"125430.75"`), tarihler ISO-8601.

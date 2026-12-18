@@ -21,7 +21,7 @@ import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 /**
  * Gün 9: para transferi. Başarı 201 + Transfer; iş hatası 4xx + ProblemDetail ({@code code} = FailureReason):
  * 400 INVALID_AMOUNT, 404 ACCOUNT_NOT_FOUND, 409 INSUFFICIENT_BALANCE, 422 SAME_ACCOUNT / CURRENCY_MISMATCH,
- * 423 ACCOUNT_NOT_ACTIVE. Önyüzdeki MSW sahte backend'i ile aynı sözleşme.
+ * 423 ACCOUNT_NOT_ACTIVE, 429 TOO_MANY_REQUESTS (Gün 17). Önyüzdeki MSW sahte backend'i ile aynı sözleşme.
  */
 @RestController
 @RequestMapping("/api/transfers")
@@ -40,7 +40,9 @@ public class TransferController {
     @PostMapping
     @Operation(summary = "Para gönder",
             description = "Idempotency-Key zorunlu: aynı anahtarla tekrar gelen istek işlemi tekrarlamaz, ilk yanıtı döner. "
-                    + "Aynı anahtar farklı gövdeyle → 422 IDEMPOTENCY_KEY_REUSED.")
+                    + "Aynı anahtar farklı gövdeyle → 422 IDEMPOTENCY_KEY_REUSED. Anahtar Redis'te 24 saat (SET NX EX); "
+                    + "ilk istek sürerken gelen tekrar beklenir, uzarsa 409 IDEMPOTENCY_IN_PROGRESS. "
+                    + "Kullanıcı başına dakikada en fazla 10 deneme, aşılırsa 429 + Retry-After.")
     public ResponseEntity<TransferResponse> create(
             @Parameter(description = "İstemcinin form açılışında ürettiği UUID")
             @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,

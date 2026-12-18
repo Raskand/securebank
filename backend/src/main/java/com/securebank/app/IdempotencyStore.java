@@ -1,70 +1,143 @@
 package com.securebank.app;
 
-import com.securebank.core.exception.BankingException;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.FutureTask;
+import com.securebank.core.model.Transaction;
+import java.time.Duration;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Function;
 import java.util.function.Supplier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataAccessException;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
 /**
- * Idempotency-Key deposu (bellek; kalıcı kayıt {@link IdempotencyRecords}, DB). Aynı anahtarla gelen ikinci istek
- * işlemi TEKRAR YAPMAZ, ilk sonucu döner. İş hatası (yetersiz bakiye vb.) da sonuçtur ve saklanır.
+ * Gün 17: Idempotency-Key deposu Redis'te. Aynı anahtarla gelen ikinci istek işlemi TEKRAR YAPMAZ, ilk sonucu döner.
  *
- * <p><b>Gün 10 (Gün 9 denetimi):</b> önceden iş {@code ConcurrentHashMap.compute} içinde çalışıyordu. {@code compute},
- * anahtarın kovasını (bin) {@code synchronized} ile işlev bitene kadar kilitler: aynı kovaya düşen BAŞKA anahtarlar da
- * transferin bitmesini bekliyordu ve Java 21'de sanal thread {@code synchronized} içinde beklerken taşıyıcı thread'i
- * bloklar (pinning). Şimdi: anahtar başına bir {@link FutureTask} {@code putIfAbsent} ile yerleşir (atomik, anlık),
- * iş map'in DIŞINDA çalışır; aynı anahtarla eşzamanlı gelen ikinci istek {@code get()}'te bekler (park eder, pin'lemez).
+ * <p><b>Akış</b> (anahtar {@code idem:<kullanıcı>:<istemci anahtarı>}):
+ * <ol>
+ *   <li>{@code SET key "PENDING|<istek özeti>" NX EX 86400}: atomik "ilk gelen kazanır". NX başarılıysa işi bu istek
+ *   yapar; değer başarıdan sonra {@code DONE|<özet>|<işlem id>} olur (yine 24 saat).</li>
+ *   <li>NX başarısızsa anahtar başka bir isteğin: özet farklıysa 422 (aynı anahtar, başka istek). {@code DONE} ise
+ *   işlem DB'den okunup aynen döner. {@code PENDING} ise ilk istek hâlâ çalışıyordur: kısa aralıklarla beklenir
+ *   (çift tıklama: ikinci yanıt birincinin sonucu olur), süre dolarsa 409 {@code IDEMPOTENCY_IN_PROGRESS}.</li>
+ * </ol>
  *
- * <p>Teknik hatalar (5xx) saklanmaz: kayıt silinir, istemci aynı anahtarla güvenle tekrar dener.
- * Sınır: anahtarlar TTL'siz ve global; Gün 13'te kullanıcıyla kapsamlanacak, Redis'e geçince TTL alacak.
+ * <p><b>Neden önceki bellek deposu yetmedi?</b> {@code ConcurrentHashMap} tek JVM'de geçerliydi: iki sunucu örneği
+ * aynı anahtarı ayrı ayrı "ilk" sayardı; yeniden başlatmada da boşalıyordu. Redis tüm örneklerin ortak belleği ve
+ * TTL ile kendini temizliyor (bellek deposu sonsuza dek büyüyordu).
+ *
+ * <p><b>İş hatası</b> (yetersiz bakiye vb.): anahtar silinir. Hiçbir şey olmadı; aynı anahtarla tekrar deneme kuralları
+ * yeniden değerlendirir (bakiye yüklendiyse transfer olur). Stripe hata yanıtlarını da saklar; burada "para hareket
+ * etti mi" sorusu önemli ve başarısız istekte cevap hayır. <b>Teknik hata</b> da siler: istemci güvenle tekrar dener.
+ *
+ * <p><b>İkinci savunma hattı:</b> {@code transactions.idempotency_key} UNIQUE. Redis'e ulaşılamazsa istek Redis'siz
+ * devam eder (para transferi Redis kesintisinde durmasın); aynı anahtarla eşzamanlı iki istek o zaman ikisi de
+ * yürür, ama ikinci commit UNIQUE'e takılır ve geri alınır ({@link TransferApplicationService}).
  */
 @Component
 public class IdempotencyStore {
 
-    private final ConcurrentMap<String, FutureTask<Entry>> entries = new ConcurrentHashMap<>();
+    static final String PREFIX = "idem:";
+    private static final Logger log = LoggerFactory.getLogger(IdempotencyStore.class);
+    private static final String PENDING = "PENDING";
+    private static final String DONE = "DONE";
 
-    public <T> T execute(String key, String fingerprint, Class<T> type, Supplier<T> action) {
-        FutureTask<Entry> mine = new FutureTask<>(() -> run(fingerprint, action));
-        FutureTask<Entry> existing = entries.putIfAbsent(key, mine);
-        FutureTask<Entry> task = existing != null ? existing : mine;
-        if (existing == null) {
-            mine.run(); // bu thread'de, kilitsiz
-        }
-        Entry entry = await(key, task);
-        if (!entry.fingerprint().equals(fingerprint)) {
-            throw new IdempotencyKeyReusedException();
-        }
-        if (entry.failure() != null) {
-            throw entry.failure();
-        }
-        return type.cast(entry.result());
+    private final StringRedisTemplate redis;
+    private final Duration ttl;
+    private final Duration waitForPending;
+
+    public IdempotencyStore(StringRedisTemplate redis,
+            @Value("${securebank.transfers.idempotency-ttl:24h}") Duration ttl,
+            @Value("${securebank.transfers.idempotency-wait:10s}") Duration waitForPending) {
+        this.redis = redis;
+        this.ttl = ttl;
+        this.waitForPending = waitForPending;
     }
 
-    private Entry await(String key, FutureTask<Entry> task) {
-        try {
-            return task.get();
-        } catch (ExecutionException e) {
-            entries.remove(key, task); // beklenmeyen hata: sonuç değil, saklanmaz
-            if (e.getCause() instanceof RuntimeException runtime) {
-                throw runtime;
+    /**
+     * @param action işi yapar (ör. transfer); sadece anahtarı ilk alan istekte çalışır
+     * @param load   önceki sonucun kimliğinden sonucu okur (DB)
+     */
+    public Transaction execute(String key, String fingerprint, Supplier<Transaction> action,
+            Function<UUID, Optional<Transaction>> load) {
+        String redisKey = PREFIX + key;
+        long deadline = System.nanoTime() + waitForPending.toNanos();
+        while (true) {
+            Boolean claimed;
+            try {
+                claimed = redis.opsForValue().setIfAbsent(redisKey, PENDING + "|" + fingerprint, ttl);
+            } catch (DataAccessException e) {
+                log.warn("Idempotency: Redis'e ulaşılamadı, DB UNIQUE ile devam ediliyor ({})", e.getMessage());
+                return action.get();
             }
-            throw new IllegalStateException(e.getCause());
+            if (Boolean.TRUE.equals(claimed)) {
+                return runAndRemember(redisKey, fingerprint, action);
+            }
+            Optional<Transaction> previous = previousResult(redisKey, fingerprint, load);
+            if (previous.isPresent()) {
+                return previous.get();
+            }
+            // PENDING ya da anahtar az önce silindi (ilk istek başarısız oldu): bekle, sonra tekrar dene
+            if (System.nanoTime() > deadline) {
+                throw new IdempotencyInProgressException();
+            }
+            sleep();
+        }
+    }
+
+    private Transaction runAndRemember(String redisKey, String fingerprint, Supplier<Transaction> action) {
+        Transaction result;
+        try {
+            result = action.get();
+        } catch (RuntimeException e) {
+            forget(redisKey); // iş ya da teknik hata: para hareket etmedi, anahtar serbest
+            throw e;
+        }
+        try {
+            redis.opsForValue().set(redisKey, DONE + "|" + fingerprint + "|" + result.id(), ttl);
+        } catch (DataAccessException e) {
+            // İşlem DB'de ve anahtarı UNIQUE sütunda: tekrar gelen istek DB'den bulunur
+            log.warn("Idempotency: sonuç Redis'e yazılamadı ({}), DB kaydı geçerli", e.getMessage());
+        }
+        return result;
+    }
+
+    /** Önceki sonuç: DONE ise işlem; farklı istek ise 422; PENDING ya da anahtar yoksa boş. */
+    private Optional<Transaction> previousResult(String redisKey, String fingerprint,
+            Function<UUID, Optional<Transaction>> load) {
+        String value = redis.opsForValue().get(redisKey);
+        if (value == null) {
+            return Optional.empty();
+        }
+        String[] parts = value.split("\\|", 3);
+        if (parts.length < 2 || !parts[1].equals(fingerprint)) {
+            throw new IdempotencyKeyReusedException();
+        }
+        if (DONE.equals(parts[0]) && parts.length == 3) {
+            UUID id = UUID.fromString(parts[2]);
+            return Optional.of(load.apply(id).orElseThrow(
+                    () -> new IllegalStateException("Idempotency kaydındaki işlem bulunamadı: " + id)));
+        }
+        return Optional.empty();
+    }
+
+    private void forget(String redisKey) {
+        try {
+            redis.delete(redisKey);
+        } catch (DataAccessException e) {
+            log.warn("Idempotency anahtarı silinemedi, TTL ile düşecek ({})", e.getMessage());
+        }
+    }
+
+    private static void sleep() {
+        try {
+            Thread.sleep(50);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("Idempotency beklemesi kesildi", e);
         }
     }
-
-    private static Entry run(String fingerprint, Supplier<?> action) {
-        try {
-            return new Entry(fingerprint, action.get(), null);
-        } catch (BankingException e) {
-            return new Entry(fingerprint, null, e);
-        }
-    }
-
-    private record Entry(String fingerprint, Object result, BankingException failure) {}
 }

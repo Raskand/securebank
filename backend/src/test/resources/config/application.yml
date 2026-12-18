@@ -7,3 +7,7 @@ securebank:
   auth:
     jwt-secret: test-only-jwt-secret-0123456789-abcdefghij
     allowed-origins: http://localhost:3000
+  # Gün 17: API testleri aynı kullanıcıyla dakikada 10'dan fazla transfer yapabiliyor; sınırın kendisi
+  # TransferRateLimiterTest'te düşük bir değerle sınanıyor
+  transfers:
+    rate-limit-per-minute: 1000
