@@ -30,6 +30,18 @@ public final class FxTestRates {
         }
     }
 
+    /**
+     * Test kurlarını sil: tablo testler arasında paylaşılıyor. Uzak tarihli satırlar kalırsa piyasa ekranı testi
+     * (MarketApiTest, "en güncel kur") onları görür ve kendi yazdığı kur yerine bunu okur (sıra bağımlı kırılma).
+     */
+    public static void clear(JdbcTemplate jdbc, CacheManager caches) {
+        jdbc.update("DELETE FROM fx_rates WHERE rate_date = ?", DATE);
+        var cache = caches.getCache("fxRates");
+        if (cache != null) {
+            cache.clear();
+        }
+    }
+
     public static void upsert(JdbcTemplate jdbc, String base, String quote, BigDecimal rate) {
         jdbc.update("""
                 INSERT INTO fx_rates (base, quote, rate_date, rate, source, fetched_at)
