@@ -90,7 +90,7 @@ class OtpTransferApiTest extends ApiTestSupport {
         assertThat(done.statusCode()).isEqualTo(200);
         assertThat((String) json(done, "$.status")).isEqualTo("COMPLETED");
         assertThat(balanceOf(from)).isEqualTo("5000.00");
-        assertThat(balanceOf(to)).isEqualTo("15000.00");
+        assertThat(accounts.findById(to.getIban()).orElseThrow().getBalance().amount()).isEqualByComparingTo("15000.00"); // başkasının hesabı: API 404, depodan
         var again = confirm(id, "123456"); // çift tıklama: kod artık yok ama işlem tamam
         assertThat(again.statusCode()).isEqualTo(200);
         assertThat(balanceOf(from)).isEqualTo("5000.00");
