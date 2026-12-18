@@ -78,9 +78,9 @@ class ExchangeRateSoapTest extends ApiTestSupport {
 
     @Test
     void kurYoksaSoapFaultVeAnlamliHata() {
-        assertThatThrownBy(() -> client.getRate("USD", "JPY"))
+        assertThatThrownBy(() -> client.getRate("TRY", "XAU"))
                 .isInstanceOf(FxRateUnavailableException.class)
-                .hasMessageContaining("USD/JPY");
+                .hasMessageContaining("TRY/XAU");
     }
 
     /** {@code @Cacheable}: ikinci okuma DB'deki değişikliği görmez (önbellekten), anahtar 5 dk yaşar. */
