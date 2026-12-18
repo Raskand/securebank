@@ -3,7 +3,14 @@ import { IbanSchema } from './iban';
 import { PositiveMoneySchema } from './money';
 
 /** Backend: com.securebank.core.model.TransactionStatus ile BİREBİR (bkz. contract.test.ts). */
-export const TransactionStatusSchema = z.enum(['PENDING', 'COMPLETED', 'FAILED']);
+// Gün 17: PENDING_OTP (10.000 TL üstü, SMS kodu bekleniyor) ve CANCELLED (3 hatalı kod)
+export const TransactionStatusSchema = z.enum([
+  'PENDING',
+  'PENDING_OTP',
+  'COMPLETED',
+  'FAILED',
+  'CANCELLED',
+]);
 export type TransactionStatus = z.infer<typeof TransactionStatusSchema>;
 
 /** Backend Transaction record'unun JSON karşılığı. Tutar her zaman pozitif; yönü IBAN'lar belirler. */

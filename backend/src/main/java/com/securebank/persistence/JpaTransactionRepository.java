@@ -3,6 +3,7 @@ package com.securebank.persistence;
 import com.securebank.core.exception.AccountNotFoundException;
 import com.securebank.core.model.Account;
 import com.securebank.core.model.Transaction;
+import com.securebank.core.model.TransactionStatus;
 import com.securebank.core.repository.TransactionRepository;
 import java.util.List;
 import java.util.Optional;
@@ -32,6 +33,12 @@ class JpaTransactionRepository implements TransactionRepository {
         var to = accounts.findByIban(tx.toIban()).orElseThrow(() -> new AccountNotFoundException(tx.toIban()));
         transactions.save(TransactionEntity.create(tx, from, to));
         return tx;
+    }
+
+    @Override
+    @Transactional
+    public boolean transition(UUID id, TransactionStatus expected, TransactionStatus next) {
+        return transactions.transition(id, expected, next) == 1;
     }
 
     @Override

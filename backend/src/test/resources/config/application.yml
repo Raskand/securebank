@@ -11,3 +11,6 @@ securebank:
   # TransferRateLimiterTest'te düşük bir değerle sınanıyor
   transfers:
     rate-limit-per-minute: 1000
+    # Gün 17: OTP eşiği (10.000 TL) diğer API testlerinde devre dışı: günlük limit testleri 45.000 TL gönderiyor ve
+    # konuları OTP değil. OTP akışı OtpTransferApiTest'te gerçek eşikle (@TestPropertySource) sınanıyor.
+    otp-threshold-try: 1000000000

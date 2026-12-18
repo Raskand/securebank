@@ -84,4 +84,46 @@ public class TransferExecutor {
         records.attach(done.id(), idempotencyKey, requestHash);
         return done;
     }
+
+    /**
+     * Gün 17: OTP gerektiren transferin ilk adımı: aynı kilit ve kurallar (günlük limit dahil), ama para hareket
+     * etmez; işlem {@code PENDING_OTP}. Kilit burada da alınıyor: kuralların okunduğu bakiye ile aynı anda gelen
+     * başka bir transferin yazdığı bakiye çakışmasın (aynı READ COMMITTED gerekçesi).
+     */
+    @Transactional
+    public Transaction prepareOtp(TransferCommand command, Money credited, BigDecimal fxRate, String idempotencyKey,
+            String requestHash) {
+        accounts.lockForUpdate(List.of(command.fromIban(), command.toIban()));
+        checkDailyLimit(command);
+        Transaction pending = transfers.prepare(command.fromIban(), command.toIban(), command.amount(), credited,
+                fxRate, command.description());
+        records.attach(pending.id(), idempotencyKey, requestHash);
+        return pending;
+    }
+
+    /**
+     * Gün 17: OTP doğrulandı. Kilit + günlük limit + kurallar yeniden (kod beklenirken durum değişmiş olabilir),
+     * para hareketi ve koşullu {@code PENDING_OTP → COMPLETED} geçişi tek transaction'da.
+     */
+    @Transactional
+    public Transaction completePending(Transaction pending) {
+        accounts.lockForUpdate(List.of(pending.fromIban(), pending.toIban()));
+        checkDailyLimit(new TransferCommand(pending.fromIban(), pending.toIban(), pending.amount(),
+                pending.description()));
+        return transfers.complete(pending);
+    }
+
+    @Transactional
+    public boolean cancelPending(Transaction pending) {
+        return transfers.cancel(pending);
+    }
+
+    private void checkDailyLimit(TransferCommand command) {
+        boolean receiverActive = accounts.findById(command.toIban())
+                .map(to -> to.inactivity().isEmpty()).orElse(false);
+        accounts.findById(command.fromIban())
+                .filter(from -> receiverActive && from.inactivity().isEmpty())
+                .filter(from -> from.getCurrency().equals(command.amount().currency()))
+                .ifPresent(from -> dailyLimit.check(from, command.amount()));
+    }
 }

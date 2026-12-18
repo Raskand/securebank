@@ -5,6 +5,7 @@ import com.securebank.core.exception.InsufficientBalanceException;
 import com.securebank.core.exception.TransferRejectedException;
 import com.securebank.core.model.Account;
 import com.securebank.core.model.Transaction;
+import com.securebank.core.model.TransactionStatus;
 import com.securebank.core.money.Money;
 import com.securebank.core.repository.AccountRepository;
 import com.securebank.core.repository.TransactionRepository;
@@ -13,6 +14,7 @@ import com.securebank.core.transfer.TransferViolation;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.util.Objects;
+import java.util.UUID;
 
 /**
  * Uygulama servisi: IBAN'larla gelen transfer isteğini depolardan hesapları bularak yürütür, sonucu kaydeder ve denetim
@@ -121,6 +123,70 @@ public class AccountTransferService {
         transactions.save(tx);
         audit.record("TRANSFER", tx);
         return tx;
+    }
+
+    /**
+     * Gün 17: OTP gerektiren transferin İLK adımı. Bütün kurallar şimdi kontrol edilir (kullanıcı kodu boşuna
+     * beklemesin) ama para HAREKET ETMEZ: işlem {@code PENDING_OTP} olarak kaydedilir. {@code credited}/{@code fxRate}
+     * dövizli işlemde dolu (kur bu anda sabitlenir: kullanıcının önizlemede onayladığı kur), aksi halde {@code null}.
+     */
+    public Transaction prepare(String fromIban, String toIban, Money debited, Money credited, BigDecimal fxRate,
+                               String description) {
+        validator.validateRequest(fromIban, toIban, debited).ifPresent(v -> {
+            throw new TransferRejectedException(v.reason(), v.message());
+        });
+        Account from = accounts.findById(fromIban).orElseThrow(() -> new AccountNotFoundException(fromIban));
+        Account to = accounts.findById(toIban).orElseThrow(() -> new AccountNotFoundException(toIban));
+        validate(from, to, debited, credited);
+        Transaction pending = new Transaction(UUID.randomUUID(), from.getIban(), to.getIban(), debited,
+                TransactionStatus.PENDING_OTP, clock.instant(), description, credited, fxRate);
+        transactions.save(pending);
+        audit.record("TRANSFER_PENDING_OTP", pending);
+        return pending;
+    }
+
+    /**
+     * Gün 17: OTP doğrulandı, para şimdi hareket eder. Kurallar YENİDEN kontrol edilir: kod beklenirken bakiye
+     * harcanmış ya da hesap bloke edilmiş olabilir. Durum geçişi koşullu ({@code PENDING_OTP} → {@code COMPLETED}):
+     * aynı işlem iki kez tamamlanamaz.
+     */
+    public Transaction complete(Transaction pending) {
+        Account from = accounts.findById(pending.fromIban())
+                .orElseThrow(() -> new AccountNotFoundException(pending.fromIban()));
+        Account to = accounts.findById(pending.toIban())
+                .orElseThrow(() -> new AccountNotFoundException(pending.toIban()));
+        validate(from, to, pending.amount(), pending.credited());
+        // Önce koşullu geçiş, SONRA para: ikinci bir onay geçişte durur, bakiyelere hiç dokunmaz (bellek içi depoda da
+        // doğru; DB'de zaten tek transaction ve sonradan bir hata olursa geçiş de geri alınır).
+        if (!transactions.transition(pending.id(), TransactionStatus.PENDING_OTP, TransactionStatus.COMPLETED)) {
+            throw new IllegalStateException("İşlem onay beklemiyor: " + pending.id());
+        }
+        from.withdraw(pending.amount());
+        to.deposit(pending.amountFor(to.getIban()));
+        accounts.save(from);
+        accounts.save(to);
+        Transaction done = pending.withStatus(TransactionStatus.COMPLETED);
+        audit.record("TRANSFER", done);
+        return done;
+    }
+
+    /** Gün 17: onay bekleyen işlemi iptal et (para zaten hareket etmedi). Durum başka bir şeyse dokunmaz. */
+    public boolean cancel(Transaction pending) {
+        boolean cancelled = transactions.transition(pending.id(), TransactionStatus.PENDING_OTP,
+                TransactionStatus.CANCELLED);
+        if (cancelled) {
+            audit.record("TRANSFER_CANCELLED", pending.withStatus(TransactionStatus.CANCELLED));
+        }
+        return cancelled;
+    }
+
+    private void validate(Account from, Account to, Money debited, Money credited) {
+        var violation = credited == null
+                ? validator.validate(from, to, debited)
+                : validator.validateConversion(from, to, debited, credited);
+        violation.ifPresent(v -> {
+            throw toException(v, from, to);
+        });
     }
 
     /**

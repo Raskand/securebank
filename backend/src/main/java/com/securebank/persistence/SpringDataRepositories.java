@@ -1,5 +1,6 @@
 package com.securebank.persistence;
 
+import com.securebank.core.model.TransactionStatus;
 import jakarta.persistence.LockModeType;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -13,6 +14,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -51,6 +53,15 @@ interface AccountJpaRepository extends JpaRepository<AccountEntity, UUID> {
 }
 
 interface TransactionJpaRepository extends JpaRepository<TransactionEntity, UUID> {
+
+    /**
+     * Gün 17: koşullu durum geçişi, tek UPDATE. {@code clearAutomatically}: toplu güncelleme persistence context'i
+     * atlar; aynı transaction'da daha önce yüklenmiş entity eski durumu göstermesin.
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update TransactionEntity t set t.status = :next where t.id = :id and t.status = :expected")
+    int transition(@Param("id") UUID id, @Param("expected") TransactionStatus expected,
+            @Param("next") TransactionStatus next);
 
     /**
      * Bir hesabın gönderen ya da alıcı olduğu işlemler, en yeniden eskiye (eşitlikte id: deterministik).

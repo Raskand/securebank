@@ -21,6 +21,7 @@ export const STATUS = {
   PENDING_OTP: { label: 'Onay bekliyor', tone: 'warning' },
   COMPLETED: { label: 'Tamamlandı', tone: 'success' },
   FAILED: { label: 'Başarısız', tone: 'danger' },
+  CANCELLED: { label: 'İptal edildi', tone: 'neutral' },
 } as const satisfies Record<Status, { label: string; tone: Tone }>;
 
 export const statusLabel = (status: Status): string => STATUS[status].label;
