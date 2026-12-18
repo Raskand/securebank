@@ -1,7 +1,9 @@
 package com.securebank.api.error;
 
 import com.securebank.api.common.ApiException;
+import com.securebank.app.IdempotencyInProgressException;
 import com.securebank.app.IdempotencyKeyReusedException;
+import com.securebank.app.TooManyTransfersException;
 import com.securebank.app.InvalidDateRangeException;
 import com.securebank.app.TransferNotFoundException;
 import com.securebank.core.exception.AccountClosedException;
@@ -118,6 +120,12 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
             problem.setProperty("retryAfterSeconds", seconds);
             return ResponseEntity.status(status).header(HttpHeaders.RETRY_AFTER, String.valueOf(seconds)).body(problem);
         }
+        if (e instanceof TooManyTransfersException tooMany) {
+            // Gün 17: istemci ne kadar beklemesi gerektiğini bilsin (başlık + gövde)
+            long seconds = Math.max(1, tooMany.retryAfter().toSeconds());
+            problem.setProperty("retryAfterSeconds", seconds);
+            return ResponseEntity.status(status).header(HttpHeaders.RETRY_AFTER, String.valueOf(seconds)).body(problem);
+        }
         if (e instanceof DailyLimitExceededException limit) {
             // Gün 12: önyüz kalan limiti gösterebilsin (tutar string, Gün 9 sözleşmesi)
             problem.setProperty("dailyLimit", MoneyResponse.from(limit.limit()));
@@ -215,6 +223,8 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
             case LoginLockedException x -> HttpStatus.LOCKED;
             case AuthUnavailableException x -> HttpStatus.SERVICE_UNAVAILABLE; // Gün 14
             case IdempotencyKeyReusedException x -> HttpStatus.UNPROCESSABLE_CONTENT;
+            case IdempotencyInProgressException x -> HttpStatus.CONFLICT; // Gün 17
+            case TooManyTransfersException x -> HttpStatus.TOO_MANY_REQUESTS; // Gün 17
             case InsufficientBalanceException x -> HttpStatus.CONFLICT;
             case DuplicateAccountException x -> HttpStatus.CONFLICT;
             case AccountFrozenException x -> HttpStatus.LOCKED;
@@ -242,6 +252,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
             case 422 -> "İşlenemeyen istek";
             case 401 -> "Kimlik doğrulama gerekli";
             case 423 -> "Kilitli";
+            case 429 -> "Çok fazla istek"; // Gün 17
             case 503 -> "Hizmet kullanılamıyor";
             default -> "Hata";
         };

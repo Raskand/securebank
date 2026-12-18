@@ -6,6 +6,7 @@ import com.securebank.core.model.Transaction;
 import com.securebank.core.repository.TransactionRepository;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,11 +24,13 @@ public class TransferApplicationService {
     private final IdempotencyStore idempotency;
     private final IdempotencyRecords records;
     private final CurrentUserProvider currentUser;
+    private final TransferRateLimiter rateLimiter;
 
     public TransferApplicationService(TransferExecutor executor, TransactionRepository transactions,
             AccountApplicationService accountService, IdempotencyStore idempotency, IdempotencyRecords records,
-            CurrentUserProvider currentUser) {
+            CurrentUserProvider currentUser, TransferRateLimiter rateLimiter) {
         this.currentUser = currentUser;
+        this.rateLimiter = rateLimiter;
         this.executor = executor;
         this.transactions = transactions;
         this.accountService = accountService;
@@ -36,25 +39,45 @@ public class TransferApplicationService {
     }
 
     public Transaction transfer(String clientKey, TransferCommand command) {
+        UUID userId = currentUser.currentUser().getId();
+        // Gün 17: dakikalık deneme sınırı idempotency'den ÖNCE: aynı anahtarla tekrarlar da deneme sayılır (çift
+        // tıklama sınırı zorlamaz: 10/dk), sınır kaba kuvvetle anahtar denemeyi de kapsar.
+        rateLimiter.check(userId);
         String requestHash = command.fingerprint();
         // Gün 13 (Gün 9 denetimi önerisi): anahtar kullanıcıyla kapsamlanır. İki kullanıcı tesadüfen (ya da kasten)
         // aynı anahtarı gönderirse birinin sonucu diğerine dönmez / diğerini 422'ye düşürmez.
-        String idempotencyKey = currentUser.currentUser().getId() + ":" + clientKey;
-        return idempotency.execute(idempotencyKey, requestHash, Transaction.class, () -> {
-            // Kalıcı kayıt: uygulama yeniden başladıysa bellek boş, ama anahtar DB'de olabilir
-            Optional<IdempotencyRecords.Stored> stored = records.find(idempotencyKey);
-            if (stored.isPresent()) {
-                if (!stored.get().requestHash().equals(requestHash)) {
-                    throw new IdempotencyKeyReusedException();
-                }
-                return stored.get().transaction();
-            }
-            // Gönderen hesap OTURUMDAKİ kullanıcının olmalı; değilse 404 (IDOR). Alıcı bankadaki herhangi bir hesap.
-            Account from = accountService.ownedAccount(command.fromIban());
+        String idempotencyKey = userId + ":" + clientKey;
+        return idempotency.execute(idempotencyKey, requestHash,
+                () -> executeOnce(idempotencyKey, requestHash, command),
+                id -> transactions.findById(id));
+    }
+
+    /** Redis anahtarı bu isteğe verdi; yine de DB'ye bak (Redis anahtarı TTL'le düşmüş ya da Redis kesintisi). */
+    private Transaction executeOnce(String idempotencyKey, String requestHash, TransferCommand command) {
+        Optional<Transaction> stored = storedResult(idempotencyKey, requestHash);
+        if (stored.isPresent()) {
+            return stored.get();
+        }
+        // Gönderen hesap OTURUMDAKİ kullanıcının olmalı; değilse 404 (IDOR). Alıcı bankadaki herhangi bir hesap.
+        Account from = accountService.ownedAccount(command.fromIban());
+        try {
             return executor.transfer(
                     new TransferCommand(from.getIban(), command.toIban(), command.amount(), command.description()),
                     idempotencyKey, requestHash);
-        });
+        } catch (DataIntegrityViolationException e) {
+            // İkinci savunma hattı (Gün 17): Redis devre dışıyken aynı anahtarla eşzamanlı iki istek ikisi de buraya
+            // gelebilir. İkincinin commit'i uq_transactions_idempotency_key'e takıldı ve GERİ ALINDI (para hareket
+            // etmedi); kazananın sonucu döner.
+            return storedResult(idempotencyKey, requestHash).orElseThrow(() -> e);
+        }
+    }
+
+    private Optional<Transaction> storedResult(String idempotencyKey, String requestHash) {
+        Optional<IdempotencyRecords.Stored> stored = records.find(idempotencyKey);
+        if (stored.isPresent() && !stored.get().requestHash().equals(requestHash)) {
+            throw new IdempotencyKeyReusedException();
+        }
+        return stored.map(IdempotencyRecords.Stored::transaction);
     }
 
     /** Transfer detayı: sadece taraflardan biri kullanıcının hesabıysa. */

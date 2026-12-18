@@ -3,6 +3,7 @@ package com.securebank.app;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.securebank.core.exception.InsufficientBalanceException;
 import com.securebank.core.model.Account;
 import com.securebank.core.model.Role;
 import com.securebank.core.model.Transaction;
@@ -18,6 +19,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -51,10 +53,17 @@ class DurableIdempotencyTest {
     @Autowired
     CurrentUserProvider currentUser;
 
-    /** Uygulama yeniden başlamış gibi: boş bellek deposu, aynı DB. */
-    private TransferApplicationService restarted() {
-        return new TransferApplicationService(executor, transactions, accountService, new IdempotencyStore(), records,
-                currentUser);
+    @Autowired
+    StringRedisTemplate redis;
+
+    /**
+     * Gün 17: depo artık Redis'te; "yeniden başlatma" Redis'i boşaltmaz. Kalıcılık senaryosu artık: Redis anahtarı
+     * kayboldu (24 saatlik TTL doldu, Redis yeniden kuruldu ya da veri silindi). İkinci savunma hattı DB'deki UNIQUE
+     * sütun: ikinci transferi o engellemeli.
+     */
+    private TransferApplicationService restarted(String clientKey) {
+        redis.delete(IdempotencyStore.PREFIX + me.getId() + ":" + clientKey);
+        return service;
     }
 
     private User me;
@@ -97,7 +106,7 @@ class DurableIdempotencyTest {
         String key = UUID.randomUUID().toString();
 
         Transaction first = service.transfer(key, command(from, to, "30.00"));
-        Transaction again = restarted().transfer(key, command(from, to, "30.00"));
+        Transaction again = restarted(key).transfer(key, command(from, to, "30.00"));
 
         assertThat(again.id()).isEqualTo(first.id());
         assertThat(accounts.findById(from.getIban()).orElseThrow().getBalance().amount()).isEqualByComparingTo("70");
@@ -110,8 +119,35 @@ class DurableIdempotencyTest {
         String key = UUID.randomUUID().toString();
         service.transfer(key, command(from, to, "30.00"));
 
-        assertThatThrownBy(() -> restarted().transfer(key, command(from, to, "31.00")))
+        assertThatThrownBy(() -> restarted(key).transfer(key, command(from, to, "31.00")))
                 .isInstanceOf(IdempotencyKeyReusedException.class);
         assertThat(accounts.findById(from.getIban()).orElseThrow().getBalance().amount()).isEqualByComparingTo("70");
+    }
+
+    /** Gün 17: anahtar Redis'te {@code SET NX EX 86400}: değer DONE + istek özeti + işlem id, ömür ~24 saat. */
+    @Test
+    void anahtarRedisteYirmiDortSaatDoneOlarakTutulur() {
+        Account from = account(me, "100.00");
+        Account to = account(stranger(), "0");
+        String key = UUID.randomUUID().toString();
+
+        Transaction done = service.transfer(key, command(from, to, "5.00"));
+
+        String redisKey = IdempotencyStore.PREFIX + me.getId() + ":" + key;
+        assertThat(redis.opsForValue().get(redisKey)).startsWith("DONE|").endsWith("|" + done.id());
+        assertThat(redis.getExpire(redisKey)).isBetween(86_400L - 60, 86_400L);
+    }
+
+    /** İş hatası anahtarı tutmaz: para hareket etmedi, aynı anahtarla tekrar deneme kuralları yeniden değerlendirir. */
+    @Test
+    void isHatasindaAnahtarSerbestKalir() {
+        Account from = account(me, "1.00");
+        Account to = account(stranger(), "0");
+        String key = UUID.randomUUID().toString();
+
+        assertThatThrownBy(() -> service.transfer(key, command(from, to, "5.00")))
+                .isInstanceOf(InsufficientBalanceException.class);
+
+        assertThat(redis.hasKey(IdempotencyStore.PREFIX + me.getId() + ":" + key)).isFalse();
     }
 }
