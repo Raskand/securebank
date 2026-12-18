@@ -205,7 +205,7 @@
         <!--
           Gün 16: *IT sınıfları (Testcontainers ile gerçek PostgreSQL + Redis) integration-test phase'inde koşar;
           verify phase'i başarısız IT'de build'i kırar. `mvn verify` = birim + slice (surefire) + IT (failsafe).
-          Ayrım: hızlı geri bildirim için `mvn test` Docker istemez; IT'ler Docker ister.
+          Ayrım: `mvn test` Docker istemez ama çalışan PostgreSQL + Redis ister (docker compose up); IT'ler kendi konteynerlerini açar, Docker ister.
         -->
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-failsafe-plugin</artifactId>

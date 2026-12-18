@@ -22,7 +22,7 @@ function setup(options: { refreshResult: boolean; status?: number }) {
   const refresh = vi.fn(async () => {
     await Promise.resolve();
     if (options.refreshResult) tokens.set('new');
-    return options.refreshResult;
+    return options.refreshResult ? ('refreshed' as const) : ('expired' as const);
   });
   const fetchFn = vi.fn<typeof fetch>((_url, init) => {
     if (options.status) return Promise.resolve(json({ title: 'x' }, options.status));
@@ -118,7 +118,7 @@ describe('refreshOn401Interceptor', () => {
         refreshOn401Interceptor({
           refresh: () => {
             tokens.set(null);
-            return Promise.resolve(false);
+            return Promise.resolve('expired' as const);
           },
           events,
           tokens,
@@ -144,7 +144,7 @@ describe('refreshOn401Interceptor', () => {
       fetchFn: () => Promise.resolve(json({}, 401)),
       interceptors: [
         authHeaderInterceptor(tokens),
-        refreshOn401Interceptor({ refresh: () => Promise.resolve(true), events }),
+        refreshOn401Interceptor({ refresh: () => Promise.resolve('refreshed' as const), events }),
       ],
     });
 
@@ -180,7 +180,7 @@ describe('refreshOn401Interceptor', () => {
       const events = new EventBus<AppEventMap>();
       const expired = vi.fn();
       events.on('session:expired', expired);
-      const refresh = vi.fn(() => Promise.resolve(true));
+      const refresh = vi.fn(() => Promise.resolve('refreshed' as const));
       const fetchFn = vi.fn<typeof fetch>(() => {
         tokens.set(null); // yanıt beklenirken başka sekmeden çıkış duyuruldu
         return Promise.resolve(json({}, 401));
@@ -202,13 +202,17 @@ describe('refreshOn401Interceptor', () => {
       expect(expired).not.toHaveBeenCalled();
     });
 
-    it('refresh beklenirken oturum unutulursa (servis token yazmadı) istek tekrarlanmaz', async () => {
+    // Gün 17 (Gün 16 denetimi, Sorun 2): sahte refresh gerçek servis gibi davranıyor: yoldayken oturum unutulursa
+    // 'superseded' döner (önceden testte true dönüyordu, gerçekte false dönüp "sona erdi" yayınlanıyordu)
+    it('refresh beklenirken oturum unutulursa: tekrar yok, "oturum sona erdi" de YOK', async () => {
       const tokens = new InMemoryTokenStore();
       tokens.set('eski-oturum');
       const events = new EventBus<AppEventMap>();
+      const expired = vi.fn();
+      events.on('session:expired', expired);
       const refresh = vi.fn(() => {
-        tokens.set(null);
-        return Promise.resolve(true);
+        tokens.set(null); // forgetSession (başka sekmeden çıkış duyurusu)
+        return Promise.resolve('superseded' as const);
       });
       const fetchFn = vi.fn<typeof fetch>(() => Promise.resolve(json({}, 401)));
       const http = new FetchHttpClient({
@@ -224,17 +228,18 @@ describe('refreshOn401Interceptor', () => {
         status: 401,
       });
       expect(fetchFn).toHaveBeenCalledTimes(1);
+      expect(expired).not.toHaveBeenCalled();
     });
 
-    it('refresh false ama bu arada aynı sekmede yeni giriş yapıldıysa yeni oturum girişe atılmaz', async () => {
+    it('refresh "superseded" ama bu arada aynı sekmede yeni giriş yapıldıysa yeni oturum girişe atılmaz', async () => {
       const tokens = new InMemoryTokenStore();
       tokens.set('eski-oturum');
       const events = new EventBus<AppEventMap>();
       const expired = vi.fn();
       events.on('session:expired', expired);
       const refresh = vi.fn(() => {
-        tokens.set('yeni-giris'); // servis sürüm değişti diye false döndü, token yeni girişin
-        return Promise.resolve(false);
+        tokens.set('yeni-giris'); // servis sürüm değişti diye 'superseded' döndü, token yeni girişin
+        return Promise.resolve('superseded' as const);
       });
       const http = new FetchHttpClient({
         baseUrl: '/api',

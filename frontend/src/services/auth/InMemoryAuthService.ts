@@ -3,7 +3,7 @@ import { passwordViolations } from '../../domain/passwordPolicy';
 import { ApiError } from '../http/errors';
 import { mockSession } from '../../mocks/session';
 import { delay } from '../mock/delay';
-import type { AuthService } from './AuthService';
+import type { AuthService, RefreshOutcome } from './AuthService';
 import type { TokenStore } from './TokenStore';
 
 const DEMO_USERS: Readonly<Record<string, User>> = {
@@ -80,14 +80,14 @@ export class InMemoryAuthService implements AuthService {
     this.#tokens.set(null);
   }
 
-  async refresh(): Promise<boolean> {
+  async refresh(): Promise<RefreshOutcome> {
     await delay(this.#latencyMs);
     const current = mockSession.get();
     if (!current) {
       this.#tokens.set(null);
-      return false;
+      return 'expired';
     }
     this.#tokens.set(`mock-token-${current.id}-${String(Date.now())}`);
-    return true;
+    return 'refreshed';
   }
 }

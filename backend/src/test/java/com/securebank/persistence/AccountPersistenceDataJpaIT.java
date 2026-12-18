@@ -11,7 +11,6 @@ import com.securebank.core.money.Money;
 import com.securebank.support.TestcontainersConfiguration;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
-import jakarta.persistence.PersistenceException;
 import java.util.Currency;
 import java.util.List;
 import java.util.UUID;
@@ -23,6 +22,7 @@ import org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
@@ -45,6 +45,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 class AccountPersistenceDataJpaIT {
 
     private static final Currency TRY = Currency.getInstance("TRY");
+    private static final String IBAN = "TR330006100519786457841326";
 
     @Autowired
     JpaAccountRepository accounts;
@@ -92,24 +93,46 @@ class AccountPersistenceDataJpaIT {
         assertThat(accounts.findByOwner(newUser().getId())).isEmpty();
     }
 
+    /**
+     * Gün 17 (Gün 16 denetimi, Sorun 1): adapter kaydetmeden önce {@code existsByIbanAndIdNot} ile kontrol ediyor; ikinci
+     * kayıt o kontrole takılır ve INSERT hiç gitmez. Kısıtın kendisini sınamak için uygulama kontrolü ATLANIYOR (doğrudan
+     * SQL): iki eşzamanlı kayıt ikisi de "yok" görüp INSERT ettiğinde son savunma {@code uq_accounts_iban}.
+     */
     @Test
-    void ayniIbanIkinciKezKaydedilemez() {
-        accounts.save(Account.open("TR330006100519786457841326", newUser(), TRY));
+    void ayniIbanUniqueKisitiIleReddedilir() {
+        User owner = newUser();
+        accounts.save(Account.open(IBAN, owner, TRY));
         entityManager.flush();
 
-        assertThatThrownBy(() -> {
-            accounts.save(Account.open("TR330006100519786457841326", newUser(), TRY));
-            entityManager.flush();
-        }).isInstanceOfAny(DuplicateAccountException.class, DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> insertAccountRow(IBAN, newUser().getId()))
+                .isInstanceOf(DuplicateKeyException.class)
+                .hasMessageContaining("uq_accounts_iban");
     }
 
+    /** Uygulama katmanı da aynı durumu kendi istisnasıyla yakalar (kullanıcıya anlamlı hata). */
+    @Test
+    void ayniIbanUygulamaKontroluneTakilir() {
+        accounts.save(Account.open(IBAN, newUser(), TRY));
+        entityManager.flush();
+
+        assertThatThrownBy(() -> accounts.save(Account.open(IBAN, newUser(), TRY)))
+                .isInstanceOf(DuplicateAccountException.class);
+    }
+
+    /**
+     * Var olmayan kullanıcıya hesap: FK. V1'de kısıt isimsiz tanımlandı; PostgreSQL'in verdiği ad
+     * {@code <tablo>_<sütun>_fkey}. Mesajda kısıt adı aranıyor: başka bir hata (NOT NULL, CHECK) testi geçirmesin.
+     */
     @Test
     void sahibiOlmayanHesapFkIleReddedilir() {
-        User ghost = User.create("hayalet", "{noop}x", Role.CUSTOMER); // DB'de yok
+        assertThatThrownBy(() -> insertAccountRow(IBAN, UUID.randomUUID()))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("accounts_owner_id_fkey");
+    }
 
-        assertThatThrownBy(() -> {
-            accounts.save(Account.open("TR330006100519786457841326", ghost, TRY));
-            entityManager.flush();
-        }).isInstanceOfAny(DataIntegrityViolationException.class, PersistenceException.class); // fk_accounts_owner
+    private void insertAccountRow(String iban, UUID ownerId) {
+        jdbc.update("""
+                insert into accounts (id, iban, owner_id, currency, status)
+                values (?, ?, ?, 'TRY', 'ACTIVE')""", UUID.randomUUID(), iban, ownerId);
     }
 }

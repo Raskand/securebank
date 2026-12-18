@@ -12,6 +12,14 @@ import { ApiError } from '../http/errors';
 import type { HttpClient } from '../http/HttpClient';
 import type { TokenStore } from './TokenStore';
 
+/**
+ * Gün 17 (Gün 16 denetimi, Sorun 2): refresh sonucu üç değer. Önceden iki farklı durum `false`'tu:
+ * - 'expired': oturum gerçekten bitti (sunucu 401) → "Oturumunuz sona erdi" ve giriş ekranı.
+ * - 'superseded': istek yoldayken oturum bu sekmede kapandı ya da değişti (çıkış, başka sekmeden duyuru, yeni giriş).
+ *   Kullanıcıya "sona erdi" denmez: oturumu bilerek kapatan zaten kendisi (ya da diğer sekme) ve ekran ona göre değişti.
+ */
+export type RefreshOutcome = 'refreshed' | 'expired' | 'superseded';
+
 export interface AuthService {
   login(request: LoginRequest): Promise<User>;
   /** Gün 13: kayıt (201 + kullanıcı). Giriş YAPMAZ: kullanıcı ardından giriş ekranına yönlenir. */
@@ -19,11 +27,11 @@ export interface AuthService {
   logout(): Promise<void>;
   currentUser(signal?: AbortSignal): Promise<User>;
   /**
-   * HttpOnly refresh cookie ile yeni access token alır. true: yenilendi; false: oturum yok/bitti (401).
-   * Gün 15 fix: ağ hatası, zaman aşımı ve 5xx `false` DEĞİL, hata olarak fırlatılır: geçici bir kesinti "oturumun
+   * HttpOnly refresh cookie ile yeni access token alır. Sonuç: {@link RefreshOutcome}.
+   * Gün 15 fix: ağ hatası, zaman aşımı ve 5xx 'expired' DEĞİL, hata olarak fırlatılır: geçici bir kesinti "oturumun
    * bitti" sayılıp kullanıcı girişe atılmasın (cookie hâlâ geçerli olabilir).
    */
-  refresh(): Promise<boolean>;
+  refresh(): Promise<RefreshOutcome>;
 
   /**
    * Gün 15 fix-2: sunucuya gitmeden bu sekmenin oturumunu unut (token ve kullanıcı). Başka bir sekmede çıkış ya da
@@ -35,7 +43,7 @@ export interface AuthService {
 export class HttpAuthService implements AuthService {
   readonly #http: HttpClient;
   readonly #tokens: TokenStore;
-  #inFlight: Promise<boolean> | null = null;
+  #inFlight: Promise<RefreshOutcome> | null = null;
   /**
    * Gün 15 fix-2: bu sekmenin oturumundaki kullanıcı. Refresh cookie'si tarayıcının tüm sekmelerinde ORTAK: başka bir
    * sekmede çıkılıp başka biri girerse, bu sekmenin refresh'i YENİ kullanıcının token'ını alır. Kimlik eşleşmezse token
@@ -102,7 +110,7 @@ export class HttpAuthService implements AuthService {
    * bekler. Sekmeler arası: Web Locks (`navigator.locks`) ile sıraya girer, sıradaki sekme yeni cookie'yle gider.
    * Web Locks yalnızca güvenli bağlamda (HTTPS, localhost) var, jsdom'da yok: yoksa kilitsiz çağrılır.
    */
-  refresh(): Promise<boolean> {
+  refresh(): Promise<RefreshOutcome> {
     // Gün 16 (fix-3 denetimi): sürüm ve kullanıcı ÇAĞRI anında okunur; Web Locks sırasında beklerken oturum
     // unutulursa, kilit alındığında okunan sürüm zaten yeni olurdu ve koruma işlemezdi.
     const generation = this.#generation;
@@ -116,27 +124,27 @@ export class HttpAuthService implements AuthService {
   }
 
   /** @param generation / expectedUser: refresh İSTENDİĞİ andaki oturum; arada değişirse yanıt eski oturuma ait */
-  async #doRefresh(generation: number, expectedUser: string | null): Promise<boolean> {
+  async #doRefresh(generation: number, expectedUser: string | null): Promise<RefreshOutcome> {
     try {
       const response = await this.#http.request('POST', Endpoints.auth.refresh, {
         schema: RefreshResponseSchema,
         headers: REFRESH_HEADER,
       });
-      if (generation !== this.#generation) return false; // oturum bu sırada kapatıldı/değişti: token yazılmaz
+      if (generation !== this.#generation) return 'superseded'; // oturum bu sırada kapatıldı/değişti: token yazılmaz
       if (expectedUser && response.user && response.user.id !== expectedUser) {
         // Cookie artık başka bir kullanıcının (başka sekmede çıkış + giriş). Bu sekmenin oturumu bitti.
         this.#tokens.set(null);
         this.#userId = null;
-        return false;
+        return 'superseded';
       }
       this.#tokens.set(response.accessToken);
-      return true;
+      return 'refreshed';
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
-        if (generation !== this.#generation) return false; // bu arada yeni oturum açıldıysa ona dokunma
+        if (generation !== this.#generation) return 'superseded'; // bu arada yeni oturum açıldıysa ona dokunma
         this.#tokens.set(null); // oturum gerçekten bitti
         this.#userId = null;
-        return false;
+        return 'expired';
       }
       throw error; // ağ, zaman aşımı, 5xx: oturum bitti DEĞİL
     }

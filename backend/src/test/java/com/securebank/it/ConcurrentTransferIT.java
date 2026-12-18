@@ -27,6 +27,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.TestPropertySource;
 
 /**
  * Gün 16: 50 thread aynı İKİ hesap arasında karşılıklı transfer (A→B ve B→A aynı anda), gerçek PostgreSQL'de.
@@ -43,9 +44,15 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * </ul>
  * Kapı ({@code start} latch'i): thread'ler hazır olunca aynı anda salınır; yoksa havuz onları sırayla bitirip yarışı
  * hiç oluşturmayabilirdi.
+ *
+ * <p>Not: Hikari havuzu varsayılan 10 bağlantı. 50 thread aynı anda başlar ama DB'de en çok 10 transaction açıktır;
+ * kalan 40 thread {@code getConnection()}'da (havuz kuyruğunda, {@code connectionTimeout} 30 sn) bekler. Yarış yine
+ * gerçek: 10 transaction aynı iki satır için {@code FOR UPDATE} kilidinde sıraya girer.
  */
 @SpringBootTest
 @Import(TestcontainersConfiguration.class)
+// Kilit beklemesi sınırlı: bir hata (ör. kilit sırası bozulması) olursa sorgu 10 sn'de hata verir, test asılı kalmaz
+@TestPropertySource(properties = "spring.datasource.hikari.connection-init-sql=SET lock_timeout = '10s'")
 class ConcurrentTransferIT {
 
     private static final Currency TRY = Currency.getInstance("TRY");
@@ -72,7 +79,11 @@ class ConcurrentTransferIT {
         CountDownLatch ready = new CountDownLatch(THREADS);
         CountDownLatch start = new CountDownLatch(1);
         List<Future<Transaction>> results = new ArrayList<>();
-        try (ExecutorService pool = Executors.newFixedThreadPool(THREADS)) {
+        // Gün 17 (Gün 16 denetimi, Sorun 3): try-with-resources DEĞİL. ExecutorService.close() bütün görevlerin
+        // bitmesini bekler; takılan bir thread varken get()'in zaman aşımı testi kırmaz, close() sonsuza dek bekler.
+        // finally'deki shutdownNow() bekleyenleri (start.await()) keser; DB'de takılan sorguyu lock_timeout keser.
+        ExecutorService pool = Executors.newFixedThreadPool(THREADS);
+        try {
             for (int i = 0; i < THREADS; i++) {
                 boolean aToB = i % 2 == 0;
                 TransferCommand command = aToB
@@ -92,6 +103,9 @@ class ConcurrentTransferIT {
                 // Deadlock ya da kilit zaman aşımı → ExecutionException; askıda kalma → TimeoutException
                 assertThat(result.get(60, TimeUnit.SECONDS).status().name()).isEqualTo("COMPLETED");
             }
+        } finally {
+            pool.shutdownNow();
+            assertThat(pool.awaitTermination(30, TimeUnit.SECONDS)).as("thread'ler durmalı").isTrue();
         }
 
         // 25 × 7,33 = 183,25 çıktı, 25 × 3,10 = 77,50 girdi

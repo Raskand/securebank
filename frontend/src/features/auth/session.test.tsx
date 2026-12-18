@@ -188,7 +188,7 @@ describe('Gün 15 fix: refresh yarışı ve kesintiler', () => {
 
     const results = await Promise.all([auth.refresh(), auth.refresh()]);
 
-    expect(results).toEqual([true, true]);
+    expect(results).toEqual(['refreshed', 'refreshed']);
     expect(refreshes).toHaveLength(1);
   });
 
