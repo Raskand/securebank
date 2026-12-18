@@ -7,6 +7,7 @@ import type { AppEventBus } from './events/EventBus';
 import type { AdminService } from './admin/AdminService';
 import type { HttpClient } from './http/HttpClient';
 import type { MarketService } from './market/MarketService';
+import type { FxService } from './fx/FxService';
 import type { TransferService } from './transfers/TransferService';
 
 /** Uygulamadaki tüm servis anahtarları tek yerde. */
@@ -20,4 +21,6 @@ export const Tokens = {
   transfers: createToken<TransferService>('TransferService'),
   markets: createToken<MarketService>('MarketService'),
   admin: createToken<AdminService>('AdminService'),
+  /** Gün 17 */
+  fx: createToken<FxService>('FxService'),
 } as const;

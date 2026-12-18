@@ -13,6 +13,7 @@ const STATUS_TEXT = {
   COMPLETED: 'Transfer tamamlandı',
   PENDING_OTP: 'Onay bekliyor (OTP)',
   FAILED: 'Transfer başarısız, hesabından para çıkmadı',
+  CANCELLED: 'Transfer iptal edildi, hesabından para çıkmadı',
 } as const satisfies Record<TransferStatus, string>;
 
 export function TransferReceiptPage() {

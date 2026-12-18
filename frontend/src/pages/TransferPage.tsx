@@ -9,7 +9,8 @@ import { Send } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useMemo, useRef, useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
-import { useNavigate, useSearchParams } from 'react-router';
+import { useLocation, useNavigate, useSearchParams } from 'react-router';
+import { z } from 'zod';
 import type { Account } from '../domain/account';
 import type { CreateTransferRequest } from '../domain/transfer';
 import { formatMoney } from '../domain/money';
@@ -17,6 +18,7 @@ import { accountKeys, useAccountLimits, useAccounts } from '../features/accounts
 import { DailyLimitBar } from '../features/transfer/DailyLimitBar';
 import { transferErrorMessage, UNCERTAIN_MESSAGE } from '../features/transfer/errorMessage';
 import { FAILURE } from '../features/transfer/failureMessages';
+import { FxPreview } from '../features/transfer/FxPreview';
 import { TransferConfirmDialog } from '../features/transfer/TransferConfirmDialog';
 import {
   buildTransferFormSchema,
@@ -39,6 +41,9 @@ import { ErrorState } from '../shared/ui/ErrorState';
 import { PageHeader } from '../shared/ui/PageHeader';
 
 const CURRENCY_SYMBOL = { TRY: '₺', USD: '$', EUR: '€' } as const;
+
+/** Gün 17: başka sayfadan (OTP iptali) gelen bilgi mesajı */
+const NoticeStateSchema = z.object({ notice: z.string() });
 
 export function TransferPage() {
   const accounts = useAccounts();
@@ -94,6 +99,16 @@ function TransferForm({ accounts }: { accounts: readonly Account[] }) {
   // useWatch: abonelik tabanlı; form.watch() React Compiler ile memoize edilemez (lint uyarısı)
   const fromIban = useWatch({ control: form.control, name: 'fromIban' });
   const from = accounts.find((a) => a.iban === fromIban);
+  // Gün 17: alıcı kendi hesabımsa ve para birimi farklıysa döviz transferi (kur önizlemesi)
+  const toIbanInput = useWatch({ control: form.control, name: 'toIban' });
+  const amountInput = useWatch({ control: form.control, name: 'amount' });
+  const normalizedTo = toIbanInput.replace(/\s+/g, '').toUpperCase();
+  const fxTarget = accounts.find(
+    (a) => a.iban === normalizedTo && from !== undefined && a.currency !== from.currency,
+  );
+  // Gün 17: OTP ekranından iptal sonrası dönüş mesajı
+  const location = useLocation();
+  const notice = NoticeStateSchema.safeParse(location.state).data?.notice;
   const limits = useAccountLimits(from?.iban);
 
   const onValid = async (values: TransferFormValues) => {
@@ -139,6 +154,7 @@ function TransferForm({ accounts }: { accounts: readonly Account[] }) {
               void navigate(`/transfer/${transfer.id}/otp`);
               return;
             case 'FAILED':
+            case 'CANCELLED':
               setBanner({
                 severity: 'error',
                 text: 'Transfer tamamlanamadı. Hesabından para çıkmadı.',
@@ -216,6 +232,7 @@ function TransferForm({ accounts }: { accounts: readonly Account[] }) {
 
   return (
     <>
+      {notice && !banner && <Alert severity="warning">{notice}</Alert>}
       {banner && (
         <Alert
           severity={banner.severity}
@@ -319,6 +336,7 @@ function TransferForm({ accounts }: { accounts: readonly Account[] }) {
             />
           )}
         />
+        {from && fxTarget && <FxPreview from={from} to={fxTarget} amountInput={amountInput} />}
         {limits.data && <DailyLimitBar limits={limits.data} />}
 
         <Controller

@@ -51,7 +51,7 @@ export function toastFor(error: unknown): Toast | null {
     case 429:
       return {
         severity: 'warning',
-        message: 'Çok fazla deneme yaptın. Biraz bekleyip tekrar dene.',
+        message: 'Çok fazla işlem denemesi, lütfen bir dakika bekleyin.',
       };
   }
   // 5xx: sunucunun detail'i GÖSTERİLMEZ (iç hata mesajı, SQL, sınıf adı sızabilir)

@@ -22,8 +22,16 @@ export const TransactionSchema = z.object({
   status: TransactionStatusSchema,
   createdAt: z.iso.datetime({ offset: true }),
   description: z.string().optional(),
+  /** Gün 17: döviz transferinde alıcıya geçen tutar (alıcı hesabın para biriminde) */
+  creditedAmount: PositiveMoneySchema.optional(),
+  fxRate: z.string().optional(),
 });
 export type Transaction = z.infer<typeof TransactionSchema>;
+
+/** Gün 17: hesabın gördüğü tutar: alıcıysa (dövizli işlemde) karşı tutar, gönderense gönderilen. */
+export function amountFor(tx: Transaction, iban: string) {
+  return tx.toIban === iban && tx.creditedAmount ? tx.creditedAmount : tx.amount;
+}
 
 export const TransactionListSchema = z.array(TransactionSchema);
 

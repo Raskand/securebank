@@ -13,7 +13,7 @@ describe('toastFor (Gün 8: ProblemDetail → Snackbar)', () => {
 
   it('429 → sabit, anlaşılır mesaj', () => {
     expect(toastFor(new ApiError(429, { detail: 'Rate limit: bucket=x' }))?.message).toMatch(
-      /Çok fazla deneme/,
+      /Çok fazla işlem denemesi, lütfen bir dakika bekleyin/,
     );
   });
 

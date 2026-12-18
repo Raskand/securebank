@@ -289,7 +289,9 @@ describe('Para transferi formu (Gün 5)', () => {
       within(await screen.findByRole('dialog')).getByRole('button', { name: 'Onayla' }),
     );
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Çok sık deneme yapıldı');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Çok fazla işlem denemesi, lütfen bir dakika bekleyin',
+    );
   });
 
   it('belirsiz sonuç (503) sonrası aynı içerikle tekrar: AYNI anahtar, "Tekrar dene" yerine kontrol uyarısı', async () => {
@@ -484,6 +486,8 @@ describe('Transfer formu: vi.fn() mock ve vi.spyOn spy', () => {
       create: vi.fn(create),
       getById: vi.fn(() => Promise.resolve(completed)),
       downloadReceipt: vi.fn(),
+      confirm: vi.fn(),
+      resendOtp: vi.fn(),
     } satisfies TransferService;
     const container = createTestContainer().createScope().registerValue(Tokens.transfers, service);
     renderRoute('/transfer', { container });
@@ -651,5 +655,43 @@ describe('Transfer formu: belirsiz sonuç + özet hesaplanamıyor (Gün 7 fix)',
     await waitFor(() => expect(posts).toHaveLength(2));
     expect(posts[1]?.key).toBe(posts[0]?.key);
     expect(posts[0]?.key).toBe(stored?.key);
+  });
+});
+
+describe('Gün 17: döviz önizlemesi ve transfer sınırı', () => {
+  it('kendi USD hesabıma TRY gönderirken kur ve karşı tutar backend’den gösterilir', async () => {
+    renderTransfer();
+    const user = userEvent.setup();
+    await screen.findByRole('form', { name: 'Transfer formu' });
+    await user.type(screen.getByLabelText('Alıcı IBAN'), IBANS.USD);
+    await user.type(screen.getByLabelText('Tutar'), '3450');
+
+    const preview = await screen.findByRole('region', { name: 'Döviz önizlemesi' });
+    expect(preview).toHaveTextContent('Kendi USD hesabına döviz transferi');
+    // 1 ÷ 34,50 = 0,02898551 → 4 haneye biçimlenir; 3.450 × 0,02898551 = 100,000009 → 100,00 $
+    expect(await within(preview).findByText(/1 TRY = 0,029 USD/)).toBeInTheDocument();
+    expect(await within(preview).findByText(/\$100,00/)).toBeInTheDocument();
+  });
+
+  it('başka bankadaki alıcıda döviz önizlemesi yok', async () => {
+    renderTransfer();
+    const user = userEvent.setup();
+    await screen.findByRole('form', { name: 'Transfer formu' });
+    await user.type(screen.getByLabelText('Alıcı IBAN'), IBANS.ELIF);
+    await user.type(screen.getByLabelText('Tutar'), '100');
+
+    expect(screen.queryByRole('region', { name: 'Döviz önizlemesi' })).not.toBeInTheDocument();
+  });
+
+  it('dakikalık sınır aşılınca (11. deneme) 429 mesajı', async () => {
+    renderTransfer();
+    const user = await fillForm(IBANS.ELIF, '1');
+    const { db: mockDb } = await import('../mocks/db');
+    mockDb.transferAttempts = Array.from({ length: 10 }, () => Date.now());
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Onayla' }),
+    );
+
+    await expectAlert('Çok fazla işlem denemesi, lütfen bir dakika bekleyin.');
   });
 });

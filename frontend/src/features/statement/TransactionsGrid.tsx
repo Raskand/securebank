@@ -8,7 +8,12 @@ import {
 import { useMemo } from 'react';
 import { trTR } from '@mui/x-data-grid/locales';
 import { ArrowDownLeft, ArrowUpRight } from 'lucide-react';
-import type { Transaction, TransactionPage, TransactionStatus } from '../../domain/transaction';
+import {
+  amountFor,
+  type Transaction,
+  type TransactionPage,
+  type TransactionStatus,
+} from '../../domain/transaction';
 import { maskIban } from '../../shared/lib/format';
 import { MoneyText } from '../../shared/ui/MoneyText';
 import { statusLabel } from '../../shared/lib/status';
@@ -85,7 +90,10 @@ export function TransactionsGrid({
                 aria-hidden
                 className={incoming ? 'text-emerald-700' : 'text-red-700'}
               />
-              <MoneyText money={row.amount} direction={incoming ? 'incoming' : 'outgoing'} />
+              <MoneyText
+                money={amountFor(row, iban)}
+                direction={incoming ? 'incoming' : 'outgoing'}
+              />
             </span>
           );
         },
