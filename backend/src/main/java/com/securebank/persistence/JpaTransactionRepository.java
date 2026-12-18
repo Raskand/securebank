@@ -5,6 +5,7 @@ import com.securebank.core.model.Account;
 import com.securebank.core.model.Transaction;
 import com.securebank.core.model.TransactionStatus;
 import com.securebank.core.repository.TransactionRepository;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -38,7 +39,9 @@ class JpaTransactionRepository implements TransactionRepository {
     @Override
     @Transactional
     public boolean transition(UUID id, TransactionStatus expected, TransactionStatus next) {
-        return transactions.transition(id, expected, next) == 1;
+        // Gün 17 fix: tamamlanma anı kaydedilir; günlük limit onay gününe göre sayılır (V7)
+        Instant completedAt = next == TransactionStatus.COMPLETED ? Instant.now() : null;
+        return transactions.transition(id, expected, next, completedAt) == 1;
     }
 
     @Override

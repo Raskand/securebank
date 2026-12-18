@@ -42,10 +42,13 @@ securebank:
   # Gün 17: transfer güvenliği
   transfers:
     idempotency-ttl: 24h
+    idempotency-pending-ttl: 60s
     rate-limit-per-minute: 10
+    otp-pending-max-age: 10m
   # Gün 17: SOAP kur servisi. Boşsa uygulamanın kendi /ws'i (bu projede sunucu da biz)
   fx:
     soap-url: ${FX_SOAP_URL:}
+    max-rate-age: 5d
 
   # Gün 15: JWT oturumu. JWT_SECRET kodda YOK (dev profili hariç): verilmezse uygulama açılmaz.
   auth:

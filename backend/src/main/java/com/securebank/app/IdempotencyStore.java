@@ -18,8 +18,8 @@ import org.springframework.stereotype.Component;
  *
  * <p><b>Akış</b> (anahtar {@code idem:<kullanıcı>:<istemci anahtarı>}):
  * <ol>
- *   <li>{@code SET key "PENDING|<istek özeti>" NX EX 86400}: atomik "ilk gelen kazanır". NX başarılıysa işi bu istek
- *   yapar; değer başarıdan sonra {@code DONE|<özet>|<işlem id>} olur (yine 24 saat).</li>
+ *   <li>{@code SET key "PENDING|<istek özeti>" NX EX 60}: atomik "ilk gelen kazanır". NX başarılıysa işi bu istek
+ *   yapar; değer başarıdan sonra {@code DONE|<özet>|<işlem id>} olur, 24 saat ({@code EX 86400}).</li>
  *   <li>NX başarısızsa anahtar başka bir isteğin: özet farklıysa 422 (aynı anahtar, başka istek). {@code DONE} ise
  *   işlem DB'den okunup aynen döner. {@code PENDING} ise ilk istek hâlâ çalışıyordur: kısa aralıklarla beklenir
  *   (çift tıklama: ikinci yanıt birincinin sonucu olur), süre dolarsa 409 {@code IDEMPOTENCY_IN_PROGRESS}.</li>
@@ -47,13 +47,23 @@ public class IdempotencyStore {
 
     private final StringRedisTemplate redis;
     private final Duration ttl;
+    private final Duration pendingTtl;
     private final Duration waitForPending;
 
+    /**
+     * @param pendingTtl Gün 17 fix (denetim): {@code PENDING} kısa ömürlü (60 sn), {@code DONE} 24 saat. Önceden ikisi de
+     *                   24 saatti: commit'ten sonra süreç çöker ya da DONE yazımı başarısız olursa anahtar bir gün boyunca
+     *                   "işleniyor" (409) kalıyordu; önyüz 409'u kesin sayıp YENİ anahtarla tekrar gönderirse para ikinci
+     *                   kez çıkıyordu. Kısa TTL dolunca tekrar gelen istek anahtarı alır ve önce DB'ye bakar (UNIQUE
+     *                   sütundaki kayıt): ilk işlem bulunur, döner.
+     */
     public IdempotencyStore(StringRedisTemplate redis,
             @Value("${securebank.transfers.idempotency-ttl:24h}") Duration ttl,
+            @Value("${securebank.transfers.idempotency-pending-ttl:60s}") Duration pendingTtl,
             @Value("${securebank.transfers.idempotency-wait:10s}") Duration waitForPending) {
         this.redis = redis;
         this.ttl = ttl;
+        this.pendingTtl = pendingTtl;
         this.waitForPending = waitForPending;
     }
 
@@ -68,7 +78,7 @@ public class IdempotencyStore {
         while (true) {
             Boolean claimed;
             try {
-                claimed = redis.opsForValue().setIfAbsent(redisKey, PENDING + "|" + fingerprint, ttl);
+                claimed = redis.opsForValue().setIfAbsent(redisKey, PENDING + "|" + fingerprint, pendingTtl);
             } catch (DataAccessException e) {
                 log.warn("Idempotency: Redis'e ulaşılamadı, DB UNIQUE ile devam ediliyor ({})", e.getMessage());
                 return action.get();
@@ -99,7 +109,8 @@ public class IdempotencyStore {
         try {
             redis.opsForValue().set(redisKey, DONE + "|" + fingerprint + "|" + result.id(), ttl);
         } catch (DataAccessException e) {
-            // İşlem DB'de ve anahtarı UNIQUE sütunda: tekrar gelen istek DB'den bulunur
+            // İşlem DB'de ve anahtarı UNIQUE sütunda. PENDING en geç pendingTtl'de düşer; sonra tekrar gelen istek
+            // anahtarı alır ve önce DB'ye bakar: ilk işlem bulunur, ikinci transfer yapılmaz
             log.warn("Idempotency: sonuç Redis'e yazılamadı ({}), DB kaydı geçerli", e.getMessage());
         }
         return result;

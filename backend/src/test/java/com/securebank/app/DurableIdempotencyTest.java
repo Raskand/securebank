@@ -150,4 +150,27 @@ class DurableIdempotencyTest {
 
         assertThat(redis.hasKey(IdempotencyStore.PREFIX + me.getId() + ":" + key)).isFalse();
     }
+
+    @Autowired
+    IdempotencyStore store;
+
+    /**
+     * Gün 17 fix: PENDING kısa ömürlü (60 sn), DONE 24 saat. İşlem sürerken anahtar en fazla 60 sn yaşar: süreç
+     * çökerse anahtar bir gün boyunca "işleniyor" (409) kalmaz.
+     */
+    @Test
+    void pendingKisaDoneUzunOmurlu() {
+        Account from = account(me, "10.00");
+        Account to = account(stranger(), "0");
+        String key = "ttl-" + UUID.randomUUID();
+        long[] pendingTtl = new long[1];
+
+        store.execute(key, "parmak-izi", () -> {
+            pendingTtl[0] = redis.getExpire(IdempotencyStore.PREFIX + key);
+            return executor.transfer(command(from, to, "1.00"), key, "%064d".formatted(1));
+        }, transactions::findById);
+
+        assertThat(pendingTtl[0]).isBetween(1L, 60L);
+        assertThat(redis.getExpire(IdempotencyStore.PREFIX + key)).isGreaterThan(86_000L);
+    }
 }

@@ -102,4 +102,38 @@ class ExchangeRateSoapTest extends ApiTestSupport {
 
         FxTestRates.seed(jdbc, caches);
     }
+
+    /** Gün 17 fix: kurun yaşı sınırlı (5 gün). Toplayıcı durduysa eski kurla işlem yapılmaz. */
+    @Test
+    void eskiKurKullanilmaz() {
+        try {
+            jdbc.update("""
+                    INSERT INTO fx_rates (base, quote, rate_date, rate, source, fetched_at)
+                    VALUES ('XAU', 'TRY', CURRENT_DATE - 10, 2500, 'TEST', now()),
+                           ('XAG', 'TRY', CURRENT_DATE, 30, 'TEST', now())""");
+
+            assertThatThrownBy(() -> client.getRate("XAU", "TRY")).isInstanceOf(FxRateUnavailableException.class);
+            assertThat(client.getRate("XAG", "TRY").rate()).isEqualByComparingTo("30");
+        } finally {
+            jdbc.update("DELETE FROM fx_rates WHERE base IN ('XAU', 'XAG')");
+        }
+    }
+
+    /** Gün 17 fix: istek XSD'ye göre doğrulanır; geçersiz istek iç hata ayrıntısı (NPE) sızdırmaz. */
+    @Test
+    void sozlesmeyeUymayanIstekDogrulamaHatasiAlir() throws Exception {
+        String missingTo = """
+                <soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/"
+                                  xmlns:fx="http://securebank.com/ws/fx">
+                  <soapenv:Body>
+                    <fx:GetExchangeRateRequest><fx:from>usd</fx:from></fx:GetExchangeRateRequest>
+                  </soapenv:Body>
+                </soapenv:Envelope>""";
+        var response = send(HttpRequest.newBuilder(uri("/ws"))
+                .header("Content-Type", "text/xml; charset=utf-8")
+                .POST(HttpRequest.BodyPublishers.ofString(missingTo)).build());
+
+        assertThat(response.body()).contains("Fault").doesNotContain("NullPointerException")
+                .doesNotContain("at com.securebank");
+    }
 }

@@ -56,7 +56,7 @@ public class TransferController {
             throw new ApiException(HttpStatus.BAD_REQUEST, "IDEMPOTENCY_KEY_REQUIRED",
                     "Idempotency-Key header zorunlu (en fazla " + MAX_KEY_LENGTH + " karakter).");
         }
-        Transaction tx = transfers.transfer(idempotencyKey, request.toCommand());
+        Transaction tx = transfers.transfer(idempotencyKey, request.toCommand(), request.expectedRate());
         var location = ServletUriComponentsBuilder.fromCurrentRequest()
                 .path("/{id}").buildAndExpand(tx.id()).toUri();
         // Gün 17: OTP bekleyen işlem henüz gerçekleşmedi: 202 Accepted (kabul edildi, sonuç onaya bağlı)

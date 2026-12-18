@@ -17,15 +17,17 @@ public record FxQuote(String from, String to, BigDecimal rate, LocalDate rateDat
     private static final long serialVersionUID = 1L;
 
     /**
-     * Gönderilen tutarın karşılığı, alıcı para biriminin kuruş hanesine yuvarlanmış. HALF_EVEN ("banker's rounding"):
-     * çok sayıda işlemde yuvarlama farkları tek yöne birikmez. Kur 8 hane, sonuç 2 hane: yuvarlama tek ve en sonda.
+     * Gönderilen tutarın karşılığı, alıcı para biriminin kuruş hanesine AŞAĞI yuvarlanmış (Gün 17 fix, denetim).
+     * HALF_EVEN müşteriye ödenen tutarda arbitraj açıyordu: 34,50 kurunda 0,18 TL → 0,01 USD (0,0052 yukarı) → 0,34 TL;
+     * her gidiş-dönüşte 0,16 TL bedava. Banka müşteriye kesirli kuruş ödemez: DOWN. Kur 8 hane, sonuç 2 hane: yuvarlama
+     * tek ve en sonda. Karşılığı 0'a inen tutar (ör. 0,01 TL → 0,00 USD) alan katmanında INVALID_AMOUNT ile reddedilir.
      */
     public Money convert(Money debited) {
         if (!debited.currency().getCurrencyCode().equals(from)) {
             throw new IllegalArgumentException("Kur " + from + " için, tutar " + debited.currency());
         }
         Currency target = Currency.getInstance(to);
-        return new Money(debited.amount().multiply(rate).setScale(Money.scaleOf(target), RoundingMode.HALF_EVEN),
+        return new Money(debited.amount().multiply(rate).setScale(Money.scaleOf(target), RoundingMode.DOWN),
                 target);
     }
 }

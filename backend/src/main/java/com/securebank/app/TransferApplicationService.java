@@ -8,8 +8,11 @@ import com.securebank.core.model.TransactionStatus;
 import com.securebank.core.money.Money;
 import com.securebank.core.repository.TransactionRepository;
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,11 +35,16 @@ public class TransferApplicationService {
     private final FxRateService fxRates;
     private final OtpPolicy otpPolicy;
     private final OtpService otp;
+    private final Clock clock;
+    private final Duration pendingMaxAge;
 
     public TransferApplicationService(TransferExecutor executor, TransactionRepository transactions,
             AccountApplicationService accountService, IdempotencyStore idempotency, IdempotencyRecords records,
             CurrentUserProvider currentUser, TransferRateLimiter rateLimiter, FxRateService fxRates,
-            OtpPolicy otpPolicy, OtpService otp) {
+            OtpPolicy otpPolicy, OtpService otp, Clock clock,
+            @Value("${securebank.transfers.otp-pending-max-age:10m}") Duration pendingMaxAge) {
+        this.clock = clock;
+        this.pendingMaxAge = pendingMaxAge;
         this.otpPolicy = otpPolicy;
         this.otp = otp;
         this.currentUser = currentUser;
@@ -50,6 +58,15 @@ public class TransferApplicationService {
     }
 
     public Transaction transfer(String clientKey, TransferCommand command) {
+        return transfer(clientKey, command, null);
+    }
+
+    /**
+     * @param expectedFxRate Gün 17 fix: dövizli transferde kullanıcının önizlemede gördüğü kur (isteğe bağlı). Verildiyse
+     *                       ve işlem anındaki kurdan farklıysa 409 FX_RATE_CHANGED; kullanıcı habersiz başka kurla
+     *                       işlem yapmaz.
+     */
+    public Transaction transfer(String clientKey, TransferCommand command, BigDecimal expectedFxRate) {
         UUID userId = currentUser.currentUser().getId();
         // Gün 17: dakikalık deneme sınırı idempotency'den ÖNCE: aynı anahtarla tekrarlar da deneme sayılır (çift
         // tıklama sınırı zorlamaz: 10/dk), sınır kaba kuvvetle anahtar denemeyi de kapsar.
@@ -59,12 +76,13 @@ public class TransferApplicationService {
         // aynı anahtarı gönderirse birinin sonucu diğerine dönmez / diğerini 422'ye düşürmez.
         String idempotencyKey = userId + ":" + clientKey;
         return idempotency.execute(idempotencyKey, requestHash,
-                () -> executeOnce(idempotencyKey, requestHash, command),
+                () -> executeOnce(idempotencyKey, requestHash, command, expectedFxRate),
                 id -> transactions.findById(id));
     }
 
     /** Redis anahtarı bu isteğe verdi; yine de DB'ye bak (Redis anahtarı TTL'le düşmüş ya da Redis kesintisi). */
-    private Transaction executeOnce(String idempotencyKey, String requestHash, TransferCommand command) {
+    private Transaction executeOnce(String idempotencyKey, String requestHash, TransferCommand command,
+            BigDecimal expectedFxRate) {
         Optional<Transaction> stored = storedResult(idempotencyKey, requestHash);
         if (stored.isPresent()) {
             return stored.get();
@@ -80,6 +98,9 @@ public class TransferApplicationService {
                 .filter(to -> !to.getCurrency().equals(from.getCurrency())
                         && command.amount().currency().equals(from.getCurrency()))
                 .map(to -> fxRates.rate(from.getCurrency().getCurrencyCode(), to.getCurrency().getCurrencyCode()));
+        if (fx.isPresent() && expectedFxRate != null && fx.get().rate().compareTo(expectedFxRate) != 0) {
+            throw new FxRateChangedException(fx.get().rate());
+        }
         Money credited = fx.map(q -> q.convert(command.amount())).orElse(null);
         BigDecimal rate = fx.map(FxQuote::rate).orElse(null);
         try {
@@ -123,17 +144,18 @@ public class TransferApplicationService {
             case COMPLETED -> {
                 return pending;
             }
-            case CANCELLED -> throw new TransferCancelledException();
+            case CANCELLED -> throw new TransferCancelledException(TransferCancelledException.Reason.ALREADY_CANCELLED);
             case PENDING_OTP -> { }
             default -> throw new TransferNotPendingException();
         }
+        expireIfTooOld(pending);
         OtpService.Verification check = otp.verify(id, code);
         switch (check.outcome()) {
             case EXPIRED -> throw new OtpExpiredException();
             case INVALID -> throw new OtpInvalidException(check.remainingAttempts());
             case LOCKED -> {
                 executor.cancelPending(pending);
-                throw new TransferCancelledException();
+                throw new TransferCancelledException(TransferCancelledException.Reason.WRONG_CODE);
             }
             case VALID -> { }
         }
@@ -151,12 +173,25 @@ public class TransferApplicationService {
     public OtpService.OtpStatus resendOtp(UUID id) {
         Transaction pending = sentByMe(id);
         if (pending.status() == TransactionStatus.CANCELLED) {
-            throw new TransferCancelledException();
+            throw new TransferCancelledException(TransferCancelledException.Reason.ALREADY_CANCELLED);
         }
         if (pending.status() != TransactionStatus.PENDING_OTP) {
             throw new TransferNotPendingException();
         }
+        expireIfTooOld(pending);
         return otp.issue(pending);
+    }
+
+    /**
+     * Gün 17 fix (denetim): İŞLEMİN ömrü. 3 dakika kodun ömrüydü; işlem ise sonsuza dek açık kalıyordu: günlerce sonra
+     * yeni kod istenip onaylanabiliyor (hazırlık anındaki kurla döviz: bedava opsiyon), deneme sayaçları da Redis'te
+     * süresi dolunca sıfırlanıyordu. Süresi geçen işlem iptal edilir; kullanıcı transferi yeniden başlatır.
+     */
+    private void expireIfTooOld(Transaction pending) {
+        if (pending.createdAt().plus(pendingMaxAge).isBefore(clock.instant())) {
+            executor.cancelPending(pending);
+            throw new TransferCancelledException(TransferCancelledException.Reason.EXPIRED);
+        }
     }
 
     /** Onay bekleyen işlemin kalan süresi ve hakkı; değilse boş. */
@@ -180,11 +215,15 @@ public class TransferApplicationService {
         return stored.map(IdempotencyRecords.Stored::transaction);
     }
 
-    /** Transfer detayı: sadece taraflardan biri kullanıcının hesabıysa. */
+    /**
+     * Transfer detayı: gönderen her durumda, alıcı yalnızca TAMAMLANMIŞ işlemde görür (Gün 17 fix: onay bekleyen
+     * transfer alıcıya "para geldi" gibi görünmesin).
+     */
     @Transactional(readOnly = true)
     public Transaction get(UUID id) {
         return transactions.findById(id)
-                .filter(t -> isMine(t.fromIban()) || isMine(t.toIban()))
+                .filter(t -> isMine(t.fromIban())
+                        || (t.status() == TransactionStatus.COMPLETED && isMine(t.toIban())))
                 .orElseThrow(() -> new TransferNotFoundException(id));
     }
 
