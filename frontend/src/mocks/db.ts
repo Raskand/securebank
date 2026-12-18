@@ -13,6 +13,10 @@ interface Db {
   transfers: Map<string, Transfer>;
   /** Idempotency-Key → ilk isteğin yanıtı (status + gövde) */
   idempotency: Map<string, { status: number; body: unknown; fingerprint: string }>;
+  /** Gün 17: onay bekleyen transferlerin kodu (backend: Redis otp:<id>) */
+  otp: Map<string, { code: string; wrong: number; sends: number; expiresAt: number }>;
+  /** Gün 17: dakikalık transfer denemesi (backend: Redis rl:transfer:<kullanıcı>:<dakika>) */
+  transferAttempts: number[];
 }
 
 function fresh(): Db {
@@ -21,6 +25,8 @@ function fresh(): Db {
     transactions: TransactionListSchema.parse(seedTransactions),
     transfers: new Map(),
     idempotency: new Map(),
+    otp: new Map(),
+    transferAttempts: [],
   };
 }
 

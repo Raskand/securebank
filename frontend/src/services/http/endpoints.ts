@@ -46,10 +46,17 @@ export const Endpoints = {
     fx: '/markets/fx',
     stocks: '/markets/stocks',
   },
+  /** Gün 17: kur önizlemesi (backend SOAP kur servisi, 5 dk önbellek) */
+  fx: {
+    quote: '/fx/quote',
+  },
   transfers: {
     create: '/transfers',
     detail: (id: string) => `/transfers/${seg(id)}`,
-    verifyOtp: (id: string) => `/transfers/${seg(id)}/otp`,
+    /** Gün 17: SMS koduyla onay */
+    confirm: (id: string) => `/transfers/${seg(id)}/confirm`,
+    /** Gün 17: yeni kod gönder (en çok 3) */
+    resendOtp: (id: string) => `/transfers/${seg(id)}/otp`,
     receiptPdf: (id: string) => `/transfers/${seg(id)}/receipt.pdf`,
   },
 } as const;

@@ -3,11 +3,10 @@ import { IbanSchema } from './iban';
 import { MoneySchema, PositiveMoneySchema } from './money';
 
 /**
- * Transfer akışının durumu (önyüzün gördüğü iş akışı).
- * Not: backend'de Gün 2 itibarıyla sadece COMPLETED/FAILED var; PENDING_OTP Gün 17'de (Redis OTP) eklenecek.
- * Önyüz bu durumu bugünden tanıyor ki Gün 5'teki OTP yönlendirmesi hazır olsun (MSW şimdiden üretiyor).
+ * Transfer akışının durumu (önyüzün gördüğü iş akışı). Gün 17: backend 10.000 TL üstünde PENDING_OTP (202) üretir;
+ * 3 hatalı kodda CANCELLED.
  */
-export const TransferStatusSchema = z.enum(['PENDING_OTP', 'COMPLETED', 'FAILED']);
+export const TransferStatusSchema = z.enum(['PENDING_OTP', 'COMPLETED', 'FAILED', 'CANCELLED']);
 export type TransferStatus = z.infer<typeof TransferStatusSchema>;
 
 /** Backend: com.securebank.core.transfer.FailureReason ile BİREBİR (bkz. contract.test.ts). */
@@ -35,6 +34,13 @@ export const CreateTransferRequestSchema = z
   });
 export type CreateTransferRequest = z.infer<typeof CreateTransferRequestSchema>;
 
+/** Gün 17: kur, backend'de BigDecimal (8 hane) → string. Number'a çevrilmez. */
+export const RateStringSchema = z
+  .string()
+  .regex(/^(0|[1-9]\d*)(\.\d{1,8})?$/, 'Geçersiz kur biçimi')
+  .brand<'RateString'>();
+export type RateString = z.infer<typeof RateStringSchema>;
+
 export const TransferSchema = z.object({
   id: z.uuid(),
   fromIban: IbanSchema,
@@ -42,6 +48,12 @@ export const TransferSchema = z.object({
   amount: MoneySchema,
   status: TransferStatusSchema,
   createdAt: z.iso.datetime({ offset: true }),
+  /** Gün 17: döviz transferinde alıcıya geçen tutar ve kur (aynı para biriminde alan yok) */
+  creditedAmount: MoneySchema.optional(),
+  fxRate: RateStringSchema.optional(),
+  /** Gün 17: PENDING_OTP'de kodun kalan süresi (sn) ve kalan deneme hakkı */
+  otpExpiresInSeconds: z.number().int().nonnegative().optional(),
+  otpRemainingAttempts: z.number().int().min(0).max(3).optional(),
 });
 export type Transfer = z.infer<typeof TransferSchema>;
 
@@ -54,3 +66,11 @@ export const TransferResultSchema = z.discriminatedUnion('outcome', [
   z.object({ outcome: z.literal('FAILED'), reason: FailureReasonSchema, message: z.string() }),
 ]);
 export type TransferResult = z.infer<typeof TransferResultSchema>;
+
+/** Gün 17: SMS kodu, tam 6 rakam (backend: @Pattern("\\d{6}")). */
+export const OtpCodeSchema = z.string().regex(/^\d{6}$/, 'Kod 6 haneli olmalı');
+export type OtpCode = z.infer<typeof OtpCodeSchema>;
+
+/** Gün 17: OTP kutularından gelen değer tam ve geçerli mi */
+export const isCompleteOtp = (value: string): value is OtpCode =>
+  OtpCodeSchema.safeParse(value).success;

@@ -4,7 +4,8 @@ import { RegisterRequestSchema } from '../domain/auth';
 import { passwordViolations } from '../domain/passwordPolicy';
 import { IbanSchema } from '../domain/iban';
 import { TransactionSchema, TransactionSortFieldSchema } from '../domain/transaction';
-import { TransferSchema } from '../domain/transfer';
+import { CurrencySchema } from '../domain/money';
+import { TransferSchema, type Transfer } from '../domain/transfer';
 import type { ProblemDetail } from '../services/http/errors';
 import { seedUsers } from './data';
 import { maskIban } from '../shared/lib/format';
@@ -17,6 +18,7 @@ import { pageTransactions } from './transactionPage';
 import { buildFxBoard, buildStockBoard } from './market';
 import { mockSession } from './session';
 import { computeLimits, computeMonthlySummary, istanbulToday } from './limits';
+import { convertAmount, MOCK_RATE_DATE, mockRate } from './fxRates';
 
 /**
  * Sahte backend (MSW). Gerçek Spring Boot API'sinin sözleşmesini taklit eder: aynı yollar, aynı JSON,
@@ -24,7 +26,7 @@ import { computeLimits, computeMonthlySummary, istanbulToday } from './limits';
  */
 const API = '*/api';
 
-/** Tutarı bu değerin üstündeki transferler OTP ister (Gün 17'de backend'e gelecek kuralın taklidi). */
+/** Gün 17: TL karşılığı bu değerin ÜSTÜNDEKİ transferler OTP ister (backend: OtpPolicy). */
 export const OTP_THRESHOLD = '10000.00';
 
 export function problem(status: number, title: string, extra: Partial<ProblemDetail> = {}) {
@@ -141,10 +143,67 @@ interface TransferBody {
   description?: string;
 }
 
+/** Gün 17: kullanıcı başına dakikada 10 transfer denemesi (backend: TransferRateLimiter) */
+export const TRANSFER_RATE_LIMIT = 10;
+const OTP_SECONDS = 180;
+const OTP_MAX_ATTEMPTS = 3;
+
+/** Testler ve geliştirici için: son üretilen kod (backend'de SMS simülasyonu log'a yazar). */
+export function lastOtpCode(transferId: string): string | undefined {
+  return db.otp.get(transferId)?.code;
+}
+
+function issueOtp(transferId: string, sends: number) {
+  const code = String((crypto.getRandomValues(new Uint32Array(1))[0] ?? 0) % 1_000_000).padStart(
+    6,
+    '0',
+  );
+  const previous = db.otp.get(transferId);
+  db.otp.set(transferId, {
+    code,
+    wrong: previous?.wrong ?? 0,
+    sends,
+    expiresAt: Date.now() + OTP_SECONDS * 1000,
+  });
+  if (import.meta.env.DEV && import.meta.env.MODE !== 'test') {
+    console.info(`[MSW] SMS simülasyonu: ${transferId} onay kodu ${code}`);
+  }
+}
+
+function otpFields(transferId: string) {
+  const otp = db.otp.get(transferId);
+  if (!otp) return {};
+  return {
+    otpExpiresInSeconds: Math.max(0, Math.ceil((otp.expiresAt - Date.now()) / 1000)),
+    otpRemainingAttempts: Math.max(0, OTP_MAX_ATTEMPTS - otp.wrong),
+  };
+}
+
 const createTransfer: HttpResponseResolver = async ({ request }) => {
   const key = request.headers.get('Idempotency-Key');
   if (!key)
     return problem(400, 'Idempotency-Key header zorunlu', { code: 'IDEMPOTENCY_KEY_REQUIRED' });
+
+  // Gün 17: dakikalık sınır idempotency'den ÖNCE (backend ile aynı sıra)
+  const now = Date.now();
+  db.transferAttempts = db.transferAttempts.filter((t) => now - t < 60_000);
+  if (db.transferAttempts.length >= TRANSFER_RATE_LIMIT) {
+    const retryAfter = Math.ceil((60_000 - (now - (db.transferAttempts[0] ?? now))) / 1000);
+    return HttpResponse.json(
+      {
+        title: 'Çok fazla istek',
+        status: 429,
+        code: 'TOO_MANY_REQUESTS',
+        detail: 'Çok fazla işlem denemesi, lütfen bir dakika bekleyin.',
+        retryAfterSeconds: retryAfter,
+      },
+      {
+        status: 429,
+        headers: { 'Content-Type': 'application/problem+json', 'Retry-After': String(retryAfter) },
+      },
+    );
+  }
+  db.transferAttempts.push(now);
 
   const body = (await request.json()) as TransferBody;
   // Parmak izi gövdenin TÜM alanlarını kapsar (Gün 2 denetimi): description farklıysa da 422.
@@ -197,7 +256,9 @@ const createTransfer: HttpResponseResolver = async ({ request }) => {
   const toIban = IbanSchema.parse(body.toIban);
   if (from.iban === toIban)
     return fail(422, 'Aynı hesaba transfer yapılamaz', 'SAME_ACCOUNT', 'toIban');
-  if (body.amount?.currency !== from.currency || (to && to.currency !== from.currency))
+  // Gün 17: kendi hesaplarım (db'deki her hesap bizim) arasında farklı para birimi → döviz
+  const fxRate = to && to.currency !== from.currency ? mockRate(from.currency, to.currency) : null;
+  if (body.amount?.currency !== from.currency || (to && to.currency !== from.currency && !fxRate))
     return fail(422, 'Para birimleri uyuşmuyor', 'CURRENCY_MISMATCH', 'amount');
   if (from.status !== 'ACTIVE' || (to && to.status !== 'ACTIVE'))
     return fail(423, 'Hesap işleme kapalı', 'ACCOUNT_NOT_ACTIVE', 'fromIban');
@@ -213,35 +274,145 @@ const createTransfer: HttpResponseResolver = async ({ request }) => {
       'amount',
     );
 
-  const needsOtp = toCents(amount) >= toCents(OTP_THRESHOLD);
+  // Gün 17: TL karşılığı 10.000'in ÜSTÜ (backend: OtpPolicy, tam 10.000 istemez)
+  const tryRate = from.currency === 'TRY' ? null : mockRate(from.currency, 'TRY');
+  const amountInTry = tryRate ? convertAmount(amount, tryRate) : amount;
+  const needsOtp = toCents(amountInTry) > toCents(OTP_THRESHOLD);
+  const credited =
+    to && fxRate ? { amount: convertAmount(amount, fxRate), currency: to.currency } : undefined;
+  const id = crypto.randomUUID();
+  if (needsOtp) issueOtp(id, 1);
   const transfer = TransferSchema.parse({
-    id: crypto.randomUUID(),
+    id,
     fromIban: from.iban,
     toIban,
     amount: { amount, currency: from.currency },
     status: needsOtp ? 'PENDING_OTP' : 'COMPLETED',
     createdAt: new Date().toISOString(),
+    ...(credited && fxRate ? { creditedAmount: credited, fxRate } : {}),
+    ...otpFields(id),
   });
 
-  if (!needsOtp) {
-    // "Backend transaction'ı": iki hesap birlikte güncellenir
-    replaceAccount(from, fromCents(toCents(from.balance.amount) - toCents(amount)));
-    if (to) replaceAccount(to, fromCents(toCents(to.balance.amount) + toCents(amount)));
-    db.transactions.push(
-      TransactionSchema.parse({
-        id: transfer.id,
-        fromIban: from.iban,
-        toIban,
-        amount: transfer.amount,
-        status: 'COMPLETED',
-        createdAt: transfer.createdAt,
-        description: body.description,
-      }),
-    );
-  }
+  if (!needsOtp) completeTransfer(transfer, body.description);
   db.transfers.set(transfer.id, transfer);
-  db.idempotency.set(key, { status: 201, body: transfer, fingerprint });
-  return HttpResponse.json(transfer, { status: 201 });
+  const status = needsOtp ? 202 : 201;
+  db.idempotency.set(key, { status, body: transfer, fingerprint });
+  return HttpResponse.json(transfer, { status });
+};
+
+/** "Backend transaction'ı": iki hesap birlikte güncellenir (dövizli işlemde alıcıya karşı tutar yatar). */
+function completeTransfer(transfer: Transfer, description?: string): void {
+  const from = findAccount(transfer.fromIban);
+  const to = findAccount(transfer.toIban);
+  if (from)
+    replaceAccount(from, fromCents(toCents(from.balance.amount) - toCents(transfer.amount.amount)));
+  if (to) {
+    const credit = transfer.creditedAmount ?? transfer.amount;
+    replaceAccount(to, fromCents(toCents(to.balance.amount) + toCents(credit.amount)));
+  }
+  db.transactions.push(
+    TransactionSchema.parse({
+      id: transfer.id,
+      fromIban: transfer.fromIban,
+      toIban: transfer.toIban,
+      amount: transfer.amount,
+      status: 'COMPLETED',
+      createdAt: transfer.createdAt,
+      description,
+      ...(transfer.creditedAmount
+        ? { creditedAmount: transfer.creditedAmount, fxRate: transfer.fxRate }
+        : {}),
+    }),
+  );
+}
+
+/** Gün 17: POST /transfers/:id/confirm (backend ile aynı durum kodları) */
+const confirmTransfer: HttpResponseResolver = async ({ params, request }) => {
+  const transfer = db.transfers.get(String(params.id));
+  if (!transfer) return problem(404, 'Transfer bulunamadı', { code: 'TRANSFER_NOT_FOUND' });
+  const body = (await request.json().catch(() => null)) as { code?: unknown } | null;
+  if (typeof body?.code !== 'string' || !/^\d{6}$/.test(body.code))
+    return problem(400, 'Doğrulama hatası', {
+      code: 'VALIDATION_FAILED',
+      errors: { code: ['Kod 6 haneli olmalı'] },
+    });
+  if (transfer.status === 'COMPLETED') return HttpResponse.json(transfer);
+  if (transfer.status === 'CANCELLED') return cancelledProblem();
+  const otp = db.otp.get(transfer.id);
+  if (!otp || otp.expiresAt <= Date.now())
+    return problem(410, 'Süresi doldu', {
+      code: 'OTP_EXPIRED',
+      detail: 'Onay kodunun süresi doldu. Yeni kod isteyin.',
+    });
+  if (otp.code !== body.code) {
+    otp.wrong += 1;
+    if (otp.wrong >= OTP_MAX_ATTEMPTS) {
+      db.otp.delete(transfer.id);
+      db.transfers.set(transfer.id, { ...transfer, status: 'CANCELLED' });
+      return cancelledProblem();
+    }
+    return problem(422, 'Onay kodu hatalı', {
+      code: 'OTP_INVALID',
+      detail: `Onay kodu hatalı. Kalan deneme hakkı: ${String(OTP_MAX_ATTEMPTS - otp.wrong)}.`,
+      remainingAttempts: OTP_MAX_ATTEMPTS - otp.wrong,
+    });
+  }
+  db.otp.delete(transfer.id);
+  const rest = { ...transfer };
+  delete rest.otpExpiresInSeconds;
+  delete rest.otpRemainingAttempts;
+  const done = TransferSchema.parse({ ...rest, status: 'COMPLETED' });
+  completeTransfer(done);
+  db.transfers.set(done.id, done);
+  return HttpResponse.json(done);
+};
+
+/** Gün 17: POST /transfers/:id/otp (en çok 3 gönderim) */
+const resendOtp: HttpResponseResolver = ({ params }) => {
+  const transfer = db.transfers.get(String(params.id));
+  if (!transfer) return problem(404, 'Transfer bulunamadı', { code: 'TRANSFER_NOT_FOUND' });
+  if (transfer.status === 'CANCELLED') return cancelledProblem();
+  if (transfer.status !== 'PENDING_OTP')
+    return problem(409, 'Çakışma', { code: 'TRANSFER_NOT_PENDING' });
+  const sends = (db.otp.get(transfer.id)?.sends ?? 0) + 1;
+  if (sends > 3)
+    return problem(429, 'Çok fazla istek', {
+      code: 'OTP_RESEND_LIMIT',
+      detail: 'Bu işlem için çok fazla kod istendi. Transferi yeniden başlatın.',
+    });
+  issueOtp(transfer.id, sends);
+  return HttpResponse.json({ ...transfer, ...otpFields(transfer.id) }, { status: 202 });
+};
+
+function cancelledProblem() {
+  return problem(409, 'Transfer iptal edildi', {
+    code: 'TRANSFER_CANCELLED',
+    detail: '3 kez hatalı kod girildiği için transfer iptal edildi. Para hesabınızdan çıkmadı.',
+  });
+}
+
+/** Gün 17: GET /fx/quote (backend: SOAP kur servisi) */
+const fxQuote: HttpResponseResolver = ({ request }) => {
+  const url = new URL(request.url);
+  const from = CurrencySchema.safeParse(url.searchParams.get('from'));
+  const to = CurrencySchema.safeParse(url.searchParams.get('to'));
+  if (!from.success || !to.success)
+    return problem(400, 'Geçersiz istek', { code: 'UNSUPPORTED_CURRENCY' });
+  const rate = mockRate(from.data, to.data);
+  if (!rate) return problem(503, 'Hizmet kullanılamıyor', { code: 'FX_RATE_UNAVAILABLE' });
+  const amount = url.searchParams.get('amount');
+  return HttpResponse.json({
+    from: from.data,
+    to: to.data,
+    rate,
+    rateDate: MOCK_RATE_DATE,
+    ...(amount
+      ? {
+          amount: { amount, currency: from.data },
+          converted: { amount: convertAmount(amount, rate), currency: to.data },
+        }
+      : {}),
+  });
 };
 
 function replaceAccount(account: Account, newAmount: string): void {
@@ -300,7 +471,9 @@ const getMonthlySummary: HttpResponseResolver = ({ params, request }) => {
 const getTransfer: HttpResponseResolver = ({ params }) => {
   const transfer = db.transfers.get(String(params.id));
   return transfer
-    ? HttpResponse.json(transfer)
+    ? HttpResponse.json(
+        transfer.status === 'PENDING_OTP' ? { ...transfer, ...otpFields(transfer.id) } : transfer,
+      )
     : problem(404, 'Transfer bulunamadı', { code: 'TRANSFER_NOT_FOUND' });
 };
 
@@ -334,6 +507,9 @@ export const handlers = [
   ),
   http.post(`${API}/transfers`, requireAuth(createTransfer)),
   http.get(`${API}/transfers/:id`, requireAuth(getTransfer)),
+  http.post(`${API}/transfers/:id/confirm`, requireAuth(confirmTransfer)),
+  http.post(`${API}/transfers/:id/otp`, requireAuth(resendOtp)),
+  http.get(`${API}/fx/quote`, requireAuth(fxQuote)),
 
   // Gün 13: backend'deki kayıt kuralları (şifre politikası, benzersiz ad) ve brute-force kilidi
   http.post(`${API}/auth/register`, async ({ request }) => {

@@ -12,7 +12,8 @@ export function transferErrorMessage(error: AppError): string {
       return 'Önceki transferin işlendiği anlaşılıyor, bu istek gönderilmedi. Hesap hareketlerini kontrol et.';
     }
     if (error.status === 429) {
-      return 'Çok sık deneme yapıldı. Biraz bekleyip tekrar dene.';
+      // Gün 17: backend dakikalık transfer sınırı (TOO_MANY_REQUESTS + Retry-After)
+      return 'Çok fazla işlem denemesi, lütfen bir dakika bekleyin.';
     }
     if (error.status === 403) {
       return 'Bu hesaptan transfer yetkin yok.';
