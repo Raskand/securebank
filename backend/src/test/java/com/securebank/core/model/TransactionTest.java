@@ -55,4 +55,35 @@ class TransactionTest {
     void toStringTamIbanIcermez() {
         assertFalse(Transaction.completed(FROM, TO, ONE).toString().contains("0006100519786457841326"));
     }
+
+    // ---- Gün 17: dövizli işlem ----
+
+    @Test
+    void dovizliIslemdeAliciKarsiTutariGonderenGonderilenTutariGorur() {
+        Transaction tx = Transaction.completedConverted(FROM, TO, Money.of("100", "USD"), Money.of("3450", "TRY"),
+                new java.math.BigDecimal("34.5"), null, Instant.now());
+
+        assertEquals(Money.of("100.00", "USD"), tx.amountFor(FROM));
+        assertEquals(Money.of("3450.00", "TRY"), tx.amountFor("tr56 0001 0012 3456 7890 1234 56")); // kanonik IBAN
+    }
+
+    @Test
+    void karsiTutarVeKurBirlikteOlmali() {
+        assertThrows(IllegalArgumentException.class, () -> new Transaction(UUID.randomUUID(), FROM, TO,
+                Money.of("1", "USD"), TransactionStatus.COMPLETED, Instant.now(), null, Money.of("34", "TRY"), null));
+    }
+
+    @Test
+    void karsiTutarAyniParaBirimindeOlamaz() {
+        assertThrows(IllegalArgumentException.class, () -> new Transaction(UUID.randomUUID(), FROM, TO, ONE,
+                TransactionStatus.COMPLETED, Instant.now(), null, ONE, java.math.BigDecimal.ONE));
+    }
+
+    @Test
+    void durumDegisinceDigerAlanlarAyni() {
+        Transaction tx = Transaction.completed(FROM, TO, ONE);
+        Transaction failed = tx.withStatus(TransactionStatus.FAILED);
+        assertEquals(tx.id(), failed.id());
+        assertEquals(TransactionStatus.FAILED, failed.status());
+    }
 }

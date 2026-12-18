@@ -70,6 +70,8 @@ public class SecurityConfig {
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
                         .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                         .requestMatchers("/error").permitAll()
+                        // Gün 17: SOAP kur servisi (açık piyasa verisi) ve WSDL. Gerçekte WS-Security ya da mTLS ile korunur.
+                        .requestMatchers("/ws", "/ws/**").permitAll()
                         .anyRequest().authenticated())
                 .addFilterBefore(new JwtAuthenticationFilter(jwt, blacklist, users),
                         UsernamePasswordAuthenticationFilter.class)

@@ -23,6 +23,9 @@ spring:
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
+  # Gün 17: SOAP (MessageDispatcherServlet) adresi; WSDL /ws/exchangeRates.wsdl
+  webservices:
+    path: /ws
   threads:
     virtual:
       # Java 21 sanal thread'leri: Tomcat her isteği ucuz bir sanal thread'de işler
@@ -35,6 +38,14 @@ securebank:
       TRY: 50000.00
       USD: 5000.00
       EUR: 5000.00
+
+  # Gün 17: transfer güvenliği
+  transfers:
+    idempotency-ttl: 24h
+    rate-limit-per-minute: 10
+  # Gün 17: SOAP kur servisi. Boşsa uygulamanın kendi /ws'i (bu projede sunucu da biz)
+  fx:
+    soap-url: ${FX_SOAP_URL:}
 
   # Gün 15: JWT oturumu. JWT_SECRET kodda YOK (dev profili hariç): verilmezse uygulama açılmaz.
   auth:

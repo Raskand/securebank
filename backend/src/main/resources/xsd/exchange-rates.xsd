@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Gün 17: kur servisinin SÖZLEŞMESİ (contract-first). WSDL bu dosyadan üretilir (/ws/exchangeRates.wsdl), Java sınıfları
+  da derlemede (jaxb2-maven-plugin, xjc). İstemci ile sunucu aynı XSD'ye bağlı: alan adı, tip ve zorunluluk tek yerde.
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:tns="http://securebank.com/ws/fx"
+           targetNamespace="http://securebank.com/ws/fx"
+           elementFormDefault="qualified">
+
+    <!-- ISO 4217: üç büyük harf. Kural sözleşmede: geçersiz değer endpoint'e gelmeden şemada reddedilebilir. -->
+    <xs:simpleType name="CurrencyCode">
+        <xs:restriction base="xs:string">
+            <xs:pattern value="[A-Z]{3}"/>
+        </xs:restriction>
+    </xs:simpleType>
+
+    <xs:element name="GetExchangeRateRequest">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="from" type="tns:CurrencyCode"/>
+                <xs:element name="to" type="tns:CurrencyCode"/>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="GetExchangeRateResponse">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="from" type="tns:CurrencyCode"/>
+                <xs:element name="to" type="tns:CurrencyCode"/>
+                <!-- 1 from = rate to. xs:decimal → BigDecimal: kur double ile taşınmaz -->
+                <xs:element name="rate" type="xs:decimal"/>
+                <xs:element name="rateDate" type="xs:date"/>
+                <xs:element name="source" type="xs:string"/>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+</xs:schema>

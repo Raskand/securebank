@@ -69,6 +69,19 @@
       <artifactId>spring-boot-starter-data-redis</artifactId>
     </dependency>
     <!-- Security: Gün 8'de geçici permitAll, Gün 13'te login -->
+    <!--
+      Gün 17: SOAP (Spring-WS). Sunucu: MessageDispatcherServlet (/ws), @Endpoint; istemci: WebServiceTemplate.
+      JAXB çalışma zamanı (XML ↔ nesne) starter'la gelir. wsdl4j: WSDL'i XSD'den üreten DefaultWsdl11Definition için.
+    -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-webservices</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>wsdl4j</groupId>
+      <artifactId>wsdl4j</artifactId>
+      <version>1.6.3</version>
+    </dependency>
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-security</artifactId>
@@ -221,6 +234,30 @@
             </goals>
           </execution>
         </executions>
+      </plugin>
+      <plugin>
+        <!--
+          Gün 17: contract-first SOAP. Sözleşme önce yazılır (src/main/resources/xsd/exchange-rates.xsd), Java sınıfları
+          derlemede ondan üretilir (xjc → target/generated-sources/jaxb). Üretilen kod repoya girmez; sözleşme değişince
+          sınıflar kendiliğinden değişir. Code-first'te tersi: sınıftan WSDL üretilir, sözleşme kodla birlikte "kayar".
+        -->
+        <groupId>org.codehaus.mojo</groupId>
+        <artifactId>jaxb2-maven-plugin</artifactId>
+        <version>3.1.0</version>
+        <executions>
+          <execution>
+            <id>xjc</id>
+            <goals>
+              <goal>xjc</goal>
+            </goals>
+          </execution>
+        </executions>
+        <configuration>
+          <sources>
+            <source>${project.basedir}/src/main/resources/xsd/exchange-rates.xsd</source>
+          </sources>
+          <packageName>com.securebank.ws.fx.schema</packageName>
+        </configuration>
       </plugin>
       <plugin>
         <!-- Gün 6: coverage. target/site/jacoco/index.html; servis paketi satır kapsamı %70 altındaysa build kırılır -->

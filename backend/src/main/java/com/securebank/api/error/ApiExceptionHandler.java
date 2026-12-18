@@ -1,6 +1,7 @@
 package com.securebank.api.error;
 
 import com.securebank.api.common.ApiException;
+import com.securebank.app.FxRateUnavailableException;
 import com.securebank.app.IdempotencyInProgressException;
 import com.securebank.app.IdempotencyKeyReusedException;
 import com.securebank.app.TooManyTransfersException;
@@ -225,6 +226,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
             case IdempotencyKeyReusedException x -> HttpStatus.UNPROCESSABLE_CONTENT;
             case IdempotencyInProgressException x -> HttpStatus.CONFLICT; // Gün 17
             case TooManyTransfersException x -> HttpStatus.TOO_MANY_REQUESTS; // Gün 17
+            case FxRateUnavailableException x -> HttpStatus.SERVICE_UNAVAILABLE; // Gün 17
             case InsufficientBalanceException x -> HttpStatus.CONFLICT;
             case DuplicateAccountException x -> HttpStatus.CONFLICT;
             case AccountFrozenException x -> HttpStatus.LOCKED;

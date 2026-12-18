@@ -3,6 +3,8 @@ package com.securebank.app;
 import com.securebank.core.model.Transaction;
 import com.securebank.core.repository.AccountRepository;
 import com.securebank.core.service.AccountTransferService;
+import com.securebank.core.money.Money;
+import java.math.BigDecimal;
 import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -59,6 +61,26 @@ public class TransferExecutor {
                 .ifPresent(from -> dailyLimit.check(from, command.amount()));
         Transaction done = transfers.transfer(command.fromIban(), command.toIban(), command.amount(),
                 command.description());
+        records.attach(done.id(), idempotencyKey, requestHash);
+        return done;
+    }
+
+    /**
+     * Gün 17: dövizli transfer, aynı transaction ve kilit düzeni. Kur ve karşı tutar çağıranda (kilitlerden ÖNCE)
+     * hesaplandı. Günlük limit gönderilen tutar üzerinden (gönderenin para biriminde).
+     */
+    @Transactional
+    public Transaction transferConverted(TransferCommand command, Money credited, BigDecimal fxRate,
+            String idempotencyKey, String requestHash) {
+        accounts.lockForUpdate(List.of(command.fromIban(), command.toIban()));
+        boolean receiverActive = accounts.findById(command.toIban())
+                .map(to -> to.inactivity().isEmpty()).orElse(false);
+        accounts.findById(command.fromIban())
+                .filter(from -> receiverActive && from.inactivity().isEmpty())
+                .filter(from -> from.getCurrency().equals(command.amount().currency()))
+                .ifPresent(from -> dailyLimit.check(from, command.amount()));
+        Transaction done = transfers.transferConverted(command.fromIban(), command.toIban(), command.amount(),
+                credited, fxRate, command.description());
         records.attach(done.id(), idempotencyKey, requestHash);
         return done;
     }

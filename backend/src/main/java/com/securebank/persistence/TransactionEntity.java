@@ -52,6 +52,16 @@ class TransactionEntity implements Persistable<UUID> {
     @Column(length = 140)
     private String description;
 
+    /** Gün 17: dövizli işlemde alıcıya geçen tutar ve kur; aynı para biriminde NULL. */
+    @Column(name = "credited_amount", precision = 19, scale = 2)
+    private BigDecimal creditedAmount;
+
+    @Column(name = "credited_currency", length = 3)
+    private String creditedCurrency;
+
+    @Column(name = "fx_rate", precision = 20, scale = 8)
+    private BigDecimal fxRate;
+
     @Column(name = "idempotency_key", length = 100, unique = true)
     private String idempotencyKey;
 
@@ -97,14 +107,20 @@ class TransactionEntity implements Persistable<UUID> {
         entity.currency = tx.amount().currency().getCurrencyCode();
         entity.status = tx.status();
         entity.description = tx.description();
+        if (tx.credited() != null) {
+            entity.creditedAmount = tx.credited().amount();
+            entity.creditedCurrency = tx.credited().currency().getCurrencyCode();
+            entity.fxRate = tx.fxRate();
+        }
         entity.createdAt = tx.createdAt();
         return entity;
     }
 
     /** Lazy hesaplara erişir: transaction (persistence context) içinde çağrılmalı. */
     Transaction toDomain() {
+        Money credited = creditedAmount == null ? null : Money.of(creditedAmount.toPlainString(), creditedCurrency);
         return new Transaction(id, fromAccount.getIban(), toAccount.getIban(), Money.of(amount.toPlainString(), currency),
-                status, createdAt, description);
+                status, createdAt, description, credited, fxRate);
     }
 
     void markIdempotent(String key, String hash) {

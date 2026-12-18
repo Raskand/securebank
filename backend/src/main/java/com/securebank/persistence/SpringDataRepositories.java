@@ -94,9 +94,11 @@ interface TransactionJpaRepository extends JpaRepository<TransactionEntity, UUID
         BigDecimal getTotalOutgoing();
     }
 
-    // Takma adlar tırnaklı: PostgreSQL tırnaksız adları küçük harfe çevirir, projeksiyon getter'ı eşleşmezdi
+    // Takma adlar tırnaklı: PostgreSQL tırnaksız adları küçük harfe çevirir, projeksiyon getter'ı eşleşmezdi.
+    // Gün 17: alıcı için gelen tutar dövizli işlemde karşı tutar (hesabın kendi para birimi)
     @Query(value = """
-            select coalesce(sum(t.amount) filter (where t.to_account_id = :accountId), 0)   as "totalIncoming",
+            select coalesce(sum(coalesce(t.credited_amount, t.amount)) filter (where t.to_account_id = :accountId), 0)
+                       as "totalIncoming",
                    coalesce(sum(t.amount) filter (where t.from_account_id = :accountId), 0) as "totalOutgoing"
             from transactions t
             where (t.from_account_id = :accountId or t.to_account_id = :accountId)
