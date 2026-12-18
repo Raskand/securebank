@@ -1,9 +1,13 @@
 package com.securebank.app;
 
 import com.securebank.core.exception.AccountNotFoundException;
+import com.securebank.core.exception.BankingException;
 import com.securebank.core.model.Account;
 import com.securebank.core.model.Transaction;
+import com.securebank.core.model.TransactionStatus;
+import com.securebank.core.money.Money;
 import com.securebank.core.repository.TransactionRepository;
+import java.math.BigDecimal;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -26,10 +30,15 @@ public class TransferApplicationService {
     private final CurrentUserProvider currentUser;
     private final TransferRateLimiter rateLimiter;
     private final FxRateService fxRates;
+    private final OtpPolicy otpPolicy;
+    private final OtpService otp;
 
     public TransferApplicationService(TransferExecutor executor, TransactionRepository transactions,
             AccountApplicationService accountService, IdempotencyStore idempotency, IdempotencyRecords records,
-            CurrentUserProvider currentUser, TransferRateLimiter rateLimiter, FxRateService fxRates) {
+            CurrentUserProvider currentUser, TransferRateLimiter rateLimiter, FxRateService fxRates,
+            OtpPolicy otpPolicy, OtpService otp) {
+        this.otpPolicy = otpPolicy;
+        this.otp = otp;
         this.currentUser = currentUser;
         this.fxRates = fxRates;
         this.rateLimiter = rateLimiter;
@@ -64,26 +73,103 @@ public class TransferApplicationService {
         Account from = accountService.ownedAccount(command.fromIban());
         TransferCommand owned = new TransferCommand(from.getIban(), command.toIban(), command.amount(),
                 command.description());
+        // Gün 17: kendi hesaplarım arasında farklı para birimi → döviz. Kur DB kilitlerinden ÖNCE alınır (dış servis
+        // çağrısı satır kilidi tutarken yapılmaz). Başkasının farklı para birimli hesabına transfer yine 422
+        // CURRENCY_MISMATCH (yalnızca hesaplar arası döviz bozdurma destekleniyor).
+        Optional<FxQuote> fx = ownedOrEmpty(command.toIban())
+                .filter(to -> !to.getCurrency().equals(from.getCurrency())
+                        && command.amount().currency().equals(from.getCurrency()))
+                .map(to -> fxRates.rate(from.getCurrency().getCurrencyCode(), to.getCurrency().getCurrencyCode()));
+        Money credited = fx.map(q -> q.convert(command.amount())).orElse(null);
+        BigDecimal rate = fx.map(FxQuote::rate).orElse(null);
         try {
-            // Gün 17: kendi hesaplarım arasında farklı para birimi → döviz. Kur DB kilitlerinden ÖNCE alınır (dış
-            // servis çağrısı satır kilidi tutarken yapılmaz). Başkasının farklı para birimli hesabına transfer yine
-            // 422 CURRENCY_MISMATCH (yalnızca hesaplar arası döviz bozdurma destekleniyor).
-            Optional<Account> myTarget = ownedOrEmpty(command.toIban())
-                    .filter(to -> !to.getCurrency().equals(from.getCurrency())
-                            && command.amount().currency().equals(from.getCurrency()));
-            if (myTarget.isPresent()) {
-                FxQuote quote = fxRates.rate(from.getCurrency().getCurrencyCode(),
-                        myTarget.get().getCurrency().getCurrencyCode());
-                return executor.transferConverted(owned, quote.convert(command.amount()), quote.rate(),
-                        idempotencyKey, requestHash);
+            if (otpPolicy.requiresOtp(command.amount())) {
+                return startOtp(owned, credited, rate, idempotencyKey, requestHash);
             }
-            return executor.transfer(owned, idempotencyKey, requestHash);
+            return fx.isPresent()
+                    ? executor.transferConverted(owned, credited, rate, idempotencyKey, requestHash)
+                    : executor.transfer(owned, idempotencyKey, requestHash);
         } catch (DataIntegrityViolationException e) {
             // İkinci savunma hattı (Gün 17): Redis devre dışıyken aynı anahtarla eşzamanlı iki istek ikisi de buraya
             // gelebilir. İkincinin commit'i uq_transactions_idempotency_key'e takıldı ve GERİ ALINDI (para hareket
             // etmedi); kazananın sonucu döner.
             return storedResult(idempotencyKey, requestHash).orElseThrow(() -> e);
         }
+    }
+
+    /**
+     * Gün 17: 10.000 TL üstü. İşlem PENDING_OTP olarak commit edilir, SONRA kod gönderilir (Redis, DB
+     * transaction'ının dışında). Kod gönderilemezse işlem iptal edilir: onaylanamayacak bir işlem açık kalmasın.
+     */
+    private Transaction startOtp(TransferCommand command, Money credited, BigDecimal rate, String idempotencyKey,
+            String requestHash) {
+        Transaction pending = executor.prepareOtp(command, credited, rate, idempotencyKey, requestHash);
+        try {
+            otp.issue(pending);
+        } catch (RuntimeException e) {
+            executor.cancelPending(pending);
+            throw e;
+        }
+        return pending;
+    }
+
+    /**
+     * Gün 17: {@code POST /api/transfers/{id}/confirm}. Yalnızca GÖNDEREN onaylar. Sıra: sahiplik → durum → kod
+     * (Redis, atomik) → para hareketi (DB, kilitli). Tamamlanmış işlemin tekrar onayı aynı işlemi döner (çift tıklama).
+     */
+    public Transaction confirm(UUID id, String code) {
+        Transaction pending = sentByMe(id);
+        switch (pending.status()) {
+            case COMPLETED -> {
+                return pending;
+            }
+            case CANCELLED -> throw new TransferCancelledException();
+            case PENDING_OTP -> { }
+            default -> throw new TransferNotPendingException();
+        }
+        OtpService.Verification check = otp.verify(id, code);
+        switch (check.outcome()) {
+            case EXPIRED -> throw new OtpExpiredException();
+            case INVALID -> throw new OtpInvalidException(check.remainingAttempts());
+            case LOCKED -> {
+                executor.cancelPending(pending);
+                throw new TransferCancelledException();
+            }
+            case VALID -> { }
+        }
+        try {
+            return executor.completePending(pending);
+        } catch (BankingException e) {
+            // Kod doğru ama kurallar artık sağlanmıyor (bakiye harcandı, hesap bloke, günlük limit doldu): kod
+            // tüketildi, işlem iptal; kullanıcı asıl nedeni görür.
+            executor.cancelPending(pending);
+            throw e;
+        }
+    }
+
+    /** Gün 17: yeni kod (süre dolunca "Tekrar gönder"). En çok 3 gönderim; hatalı deneme sayacı sıfırlanmaz. */
+    public OtpService.OtpStatus resendOtp(UUID id) {
+        Transaction pending = sentByMe(id);
+        if (pending.status() == TransactionStatus.CANCELLED) {
+            throw new TransferCancelledException();
+        }
+        if (pending.status() != TransactionStatus.PENDING_OTP) {
+            throw new TransferNotPendingException();
+        }
+        return otp.issue(pending);
+    }
+
+    /** Onay bekleyen işlemin kalan süresi ve hakkı; değilse boş. */
+    public Optional<OtpService.OtpStatus> otpStatus(Transaction transfer) {
+        return transfer.status() == TransactionStatus.PENDING_OTP ? Optional.of(otp.status(transfer.id()))
+                : Optional.empty();
+    }
+
+    /** Gönderen hesap kullanıcının değilse 404 (alıcı da göremez: onay gönderenin işi). */
+    private Transaction sentByMe(UUID id) {
+        return transactions.findById(id)
+                .filter(t -> isMine(t.fromIban()))
+                .orElseThrow(() -> new TransferNotFoundException(id));
     }
 
     private Optional<Transaction> storedResult(String idempotencyKey, String requestHash) {

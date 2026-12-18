@@ -46,7 +46,7 @@ class TransactionEntity implements Persistable<UUID> {
     private String currency;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 10)
+    @Column(nullable = false, length = 12) // Gün 17: PENDING_OTP
     private TransactionStatus status;
 
     @Column(length = 140)

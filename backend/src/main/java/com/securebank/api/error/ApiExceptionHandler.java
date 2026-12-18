@@ -3,6 +3,12 @@ package com.securebank.api.error;
 import com.securebank.api.common.ApiException;
 import com.securebank.app.FxRateUnavailableException;
 import com.securebank.app.IdempotencyInProgressException;
+import com.securebank.app.OtpExpiredException;
+import com.securebank.app.OtpInvalidException;
+import com.securebank.app.OtpResendLimitException;
+import com.securebank.app.OtpUnavailableException;
+import com.securebank.app.TransferCancelledException;
+import com.securebank.app.TransferNotPendingException;
 import com.securebank.app.IdempotencyKeyReusedException;
 import com.securebank.app.TooManyTransfersException;
 import com.securebank.app.InvalidDateRangeException;
@@ -127,6 +133,9 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
             problem.setProperty("retryAfterSeconds", seconds);
             return ResponseEntity.status(status).header(HttpHeaders.RETRY_AFTER, String.valueOf(seconds)).body(problem);
         }
+        if (e instanceof OtpInvalidException invalid) {
+            problem.setProperty("remainingAttempts", invalid.remainingAttempts()); // Gün 17: önyüz "2 hakkın kaldı"
+        }
         if (e instanceof DailyLimitExceededException limit) {
             // Gün 12: önyüz kalan limiti gösterebilsin (tutar string, Gün 9 sözleşmesi)
             problem.setProperty("dailyLimit", MoneyResponse.from(limit.limit()));
@@ -227,6 +236,12 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
             case IdempotencyInProgressException x -> HttpStatus.CONFLICT; // Gün 17
             case TooManyTransfersException x -> HttpStatus.TOO_MANY_REQUESTS; // Gün 17
             case FxRateUnavailableException x -> HttpStatus.SERVICE_UNAVAILABLE; // Gün 17
+            case OtpInvalidException x -> HttpStatus.UNPROCESSABLE_CONTENT; // Gün 17: OTP
+            case OtpExpiredException x -> HttpStatus.GONE;
+            case OtpResendLimitException x -> HttpStatus.TOO_MANY_REQUESTS;
+            case OtpUnavailableException x -> HttpStatus.SERVICE_UNAVAILABLE;
+            case TransferCancelledException x -> HttpStatus.CONFLICT;
+            case TransferNotPendingException x -> HttpStatus.CONFLICT;
             case InsufficientBalanceException x -> HttpStatus.CONFLICT;
             case DuplicateAccountException x -> HttpStatus.CONFLICT;
             case AccountFrozenException x -> HttpStatus.LOCKED;
@@ -251,6 +266,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
             case 400 -> "Geçersiz istek";
             case 404 -> "Bulunamadı";
             case 409 -> "Çakışma";
+            case 410 -> "Süresi doldu"; // Gün 17
             case 422 -> "İşlenemeyen istek";
             case 401 -> "Kimlik doğrulama gerekli";
             case 423 -> "Kilitli";

@@ -140,6 +140,15 @@ yakalanır. Dev profilinde Flyway `db/demo` klasörünü de yükler, `DevDataSee
 - **İkinci savunma hattı:** `transactions.idempotency_key` UNIQUE. Redis'e ulaşılamazsa transfer durmaz; aynı anahtarla eşzamanlı iki istekten ikincisinin commit'i UNIQUE'e takılıp geri alınır ve kazananın sonucu döner.
 - Dakikalık sınır: kullanıcı başına 10 transfer denemesi (sabit pencere, `INCR rl:transfer:<kullanıcı>:<dakika>` + 60 sn `EXPIRE`). Aşılırsa 429 + `Retry-After` (pencerenin bitimine kalan saniye). Redis yoksa sınır uygulanmaz (fail-open).
 
+## OTP onayı (Gün 17)
+
+- TL karşılığı **10.000 TL'nin üstündeki** transfer `202 Accepted` + `status: PENDING_OTP` döner; para HENÜZ hareket etmez (kurallar ve günlük limit yine de hemen kontrol edilir). Döviz hesabında tutar TL'ye kur servisinden çevrilir; kur alınamazsa OTP istenir.
+- 6 haneli kod `SecureRandom` ile üretilir, Redis'te **özeti** saklanır (`otp:<işlem>`, 3 dk). Gönderim SMS simülasyonu: `securebank.sms` logger'ı (gerçek sistemde kod asla log'a yazılmaz).
+- `POST /api/transfers/{id}/confirm {"code":"123456"}`: doğru → 200 `COMPLETED` (kurallar yeniden kontrol, para hareketi ve koşullu `PENDING_OTP → COMPLETED` tek transaction'da). Yanlış → 422 `OTP_INVALID` + `remainingAttempts`. **3. hatalı deneme → 409 `TRANSFER_CANCELLED`**, işlem `CANCELLED`. Süre doldu → 410 `OTP_EXPIRED`. Kod biçimi hatalı → 400 (hak düşmez).
+- Doğrulama Lua ile atomik: aynı kodla gelen iki istekten yalnızca biri geçer.
+- `POST /api/transfers/{id}/otp`: yeni kod (en çok 3 gönderim, sonra 429 `OTP_RESEND_LIMIT`); hatalı deneme sayısı sıfırlanmaz.
+- Yalnızca gönderen onaylar (alıcı bile 404 alır). `GET /api/transfers/{id}` onay bekleyen işlemde `otpExpiresInSeconds` ve `otpRemainingAttempts` döner.
+
 ## SOAP kur servisi ve döviz transferi (Gün 17)
 
 - **Contract-first:** sözleşme `backend/src/main/resources/xsd/exchange-rates.xsd`. Java sınıfları derlemede üretilir (`jaxb2-maven-plugin`, xjc → `target/generated-sources/jaxb`), WSDL de aynı XSD'den: `GET /ws/exchangeRates.wsdl`.

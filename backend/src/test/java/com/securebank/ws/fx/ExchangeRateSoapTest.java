@@ -10,6 +10,7 @@ import com.securebank.app.FxRateUnavailableException;
 import com.securebank.support.FxTestRates;
 import java.math.BigDecimal;
 import java.net.http.HttpRequest;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -37,6 +38,11 @@ class ExchangeRateSoapTest extends ApiTestSupport {
     @BeforeEach
     void seed() {
         FxTestRates.seed(jdbc, caches);
+    }
+
+    @AfterEach
+    void clearRates() {
+        FxTestRates.clear(jdbc, caches);
     }
 
     @Test

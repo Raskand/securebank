@@ -1,6 +1,7 @@
 package com.securebank.core.repository;
 
 import com.securebank.core.model.Transaction;
+import com.securebank.core.model.TransactionStatus;
 import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
@@ -17,4 +18,13 @@ public interface TransactionRepository extends Repository<Transaction, UUID> {
 
     /** Bir IBAN'ın gönderen ya da alıcı olduğu işlemler, en yeniden eskiye. */
     List<Transaction> findByIban(String iban);
+
+    /**
+     * Gün 17: koşullu durum geçişi ({@code expected} → {@code next}). İşlem kaydı dışında hiçbir alan değişmez.
+     * Koşul veritabanında ({@code UPDATE ... WHERE status = expected}): aynı OTP'yi iki istek birden onaylasa bile
+     * yalnızca biri geçişi yapar.
+     *
+     * @return geçiş yapıldıysa {@code true}; işlem yok ya da durumu {@code expected} değilse {@code false}
+     */
+    boolean transition(UUID id, TransactionStatus expected, TransactionStatus next);
 }

@@ -1,7 +1,10 @@
 package com.securebank.api.transfer;
 
 import com.securebank.api.common.ApiException;
+import com.securebank.app.OtpService;
 import com.securebank.app.TransferApplicationService;
+import com.securebank.core.model.Transaction;
+import com.securebank.core.model.TransactionStatus;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -15,6 +18,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
@@ -52,15 +56,38 @@ public class TransferController {
             throw new ApiException(HttpStatus.BAD_REQUEST, "IDEMPOTENCY_KEY_REQUIRED",
                     "Idempotency-Key header zorunlu (en fazla " + MAX_KEY_LENGTH + " karakter).");
         }
-        var transfer = TransferResponse.from(transfers.transfer(idempotencyKey, request.toCommand()));
+        Transaction tx = transfers.transfer(idempotencyKey, request.toCommand());
         var location = ServletUriComponentsBuilder.fromCurrentRequest()
-                .path("/{id}").buildAndExpand(transfer.id()).toUri();
-        return ResponseEntity.created(location).body(transfer);
+                .path("/{id}").buildAndExpand(tx.id()).toUri();
+        // Gün 17: OTP bekleyen işlem henüz gerçekleşmedi: 202 Accepted (kabul edildi, sonuç onaya bağlı)
+        if (tx.status() == TransactionStatus.PENDING_OTP) {
+            var body = TransferResponse.from(tx, transfers.otpStatus(tx).orElse(null));
+            return ResponseEntity.accepted().location(location).body(body);
+        }
+        return ResponseEntity.created(location).body(TransferResponse.from(tx));
     }
 
     @GetMapping("/{id}")
-    @Operation(summary = "Transfer detayı")
+    @Operation(summary = "Transfer detayı", description = "Onay bekleyen işlemde kodun kalan süresi ve deneme hakkı.")
     public TransferResponse get(@PathVariable UUID id) {
-        return TransferResponse.from(transfers.get(id));
+        Transaction tx = transfers.get(id);
+        return TransferResponse.from(tx, transfers.otpStatus(tx).orElse(null));
+    }
+
+    @PostMapping("/{id}/confirm")
+    @Operation(summary = "Transferi SMS koduyla onayla (Gün 17)",
+            description = "Doğru kod → 200 COMPLETED. Hatalı → 422 OTP_INVALID (remainingAttempts). Süre doldu → 410 "
+                    + "OTP_EXPIRED. 3. hatalı deneme → 409 TRANSFER_CANCELLED (para hareket etmez).")
+    public TransferResponse confirm(@PathVariable UUID id, @Valid @RequestBody ConfirmTransferRequest request) {
+        return TransferResponse.from(transfers.confirm(id, request.code()));
+    }
+
+    @PostMapping("/{id}/otp")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    @Operation(summary = "Yeni onay kodu gönder (Gün 17)", description = "En çok 3 gönderim (429 OTP_RESEND_LIMIT); "
+            + "hatalı deneme hakkı yeniden gönderimde sıfırlanmaz.")
+    public TransferResponse resendOtp(@PathVariable UUID id) {
+        OtpService.OtpStatus status = transfers.resendOtp(id);
+        return TransferResponse.from(transfers.get(id), status);
     }
 }

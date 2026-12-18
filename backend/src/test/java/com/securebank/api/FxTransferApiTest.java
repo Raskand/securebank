@@ -6,6 +6,7 @@ import com.securebank.core.model.Account;
 import com.securebank.support.FxTestRates;
 import java.util.Currency;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,6 +36,11 @@ class FxTransferApiTest extends ApiTestSupport {
 
     private String balance(Account account) throws Exception {
         return json(get("/api/accounts/" + account.getIban()), "$.balance.amount");
+    }
+
+    @AfterEach
+    void clearRates() {
+        FxTestRates.clear(jdbc, caches);
     }
 
     @Test
