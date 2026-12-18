@@ -37,15 +37,20 @@ export function TransferOtpPage() {
       {transfer.isError && (
         <ErrorState error={transfer.error} onRetry={() => void transfer.refetch()} />
       )}
-      {/* Yeni kod gelince (önbellek güncellenir) adım yeniden kurulur: geri sayım ve giriş baştan */}
-      {transfer.isSuccess && <OtpStep key={transfer.dataUpdatedAt} transfer={transfer.data} />}
+      {transfer.isSuccess && <OtpStep transfer={transfer.data} refetch={transfer.refetch} />}
     </section>
   );
 }
 
 const RemainingSchema = z.number().int().min(0);
 
-function OtpStep({ transfer }: { transfer: Transfer }) {
+function OtpStep({
+  transfer,
+  refetch,
+}: {
+  transfer: Transfer;
+  refetch: () => Promise<{ data?: Transfer | undefined }>;
+}) {
   const navigate = useNavigate();
   const confirm = useConfirmTransfer(transfer.id);
   const resend = useResendOtp(transfer.id);
@@ -54,8 +59,15 @@ function OtpStep({ transfer }: { transfer: Transfer }) {
     null,
   );
   const [remaining, setRemaining] = useState(transfer.otpRemainingAttempts ?? 3);
-  const seconds = useCountdown(transfer.otpExpiresInSeconds ?? 0);
-  const expired = seconds === 0;
+  // Yeni kod gelince (Tekrar başlat) sayaç yeniden kurulur (key); kalan süre sunucudan
+  const [codeVersion, setCodeVersion] = useState(0);
+  const [codeSeconds, setCodeSeconds] = useState(transfer.otpExpiresInSeconds ?? 0);
+  const [timerExpired, setTimerExpired] = useState((transfer.otpExpiresInSeconds ?? 0) === 0);
+  // Gün 17 fix: sunucu 410 dediyse (kod tüketildi/süresi doldu) sayacı beklemeden "Tekrar başlat" görünür
+  const [serverExpired, setServerExpired] = useState(false);
+  const expired = timerExpired || serverExpired;
+  // Hatalı koddan sonra giriş yeniden kurulur: kutular temiz, odak ilk kutuda
+  const [attempt, setAttempt] = useState(0);
 
   // Başka bir sekmede onaylandıysa ya da iptal edildiyse (önbellekteki transfer)
   if (transfer.status === 'COMPLETED')
@@ -64,10 +76,18 @@ function OtpStep({ transfer }: { transfer: Transfer }) {
     return <Navigate to="/transfer" replace state={{ notice: CANCELLED_NOTICE }} />;
 
   const handleError = (error: AppError) => {
-    if (error.kind !== 'api') {
-      setMessage({
-        severity: 'error',
-        text: 'Bağlantı sorunu. Kod kullanılmadı; tekrar deneyebilirsin.',
+    if (error.kind !== 'api' || error.status >= 500) {
+      // Gün 17 fix: sonuç BELİRSİZ (ağ, zaman aşımı, 5xx): onay sunucuda tamamlanmış olabilir. "Kod kullanılmadı"
+      // demek yanlış güvence verirdi (kullanıcı vazgeçip yeniden transfer başlatabilir: çift ödeme). Durum sorulur.
+      void refetch().then((result) => {
+        if (result.data?.status === 'COMPLETED') {
+          void navigate(`/transfer/${transfer.id}/receipt`, { replace: true });
+          return;
+        }
+        setMessage({
+          severity: 'warning',
+          text: 'Onay sonucu doğrulanamadı. Transfer hâlâ onay bekliyor görünüyor; kodu tekrar girebilirsin. Yeni transfer başlatmadan önce hesap hareketlerini kontrol et.',
+        });
       });
       return;
     }
@@ -77,6 +97,7 @@ function OtpStep({ transfer }: { transfer: Transfer }) {
         const value = left.success ? left.data : Math.max(0, remaining - 1);
         setRemaining(value);
         setCode('');
+        setAttempt((n) => n + 1);
         setMessage({
           severity: 'error',
           text: `Kod hatalı. Kalan deneme hakkın: ${String(value)}.`,
@@ -84,9 +105,14 @@ function OtpStep({ transfer }: { transfer: Transfer }) {
         return;
       }
       case 'TRANSFER_CANCELLED':
-        void navigate('/transfer', { replace: true, state: { notice: CANCELLED_NOTICE } });
+        // Gün 17 fix: nedeni backend söylüyor (3 hatalı kod / onay süresi doldu); hepsi "3 hatalı kod" değil
+        void navigate('/transfer', {
+          replace: true,
+          state: { notice: error.problem.detail ?? CANCELLED_NOTICE },
+        });
         return;
       case 'OTP_EXPIRED':
+        setServerExpired(true);
         setMessage({ severity: 'warning', text: 'Kodun süresi doldu. Yeni kod iste.' });
         return;
       case 'OTP_RESEND_LIMIT':
@@ -117,7 +143,13 @@ function OtpStep({ transfer }: { transfer: Transfer }) {
     setMessage(null);
     setCode('');
     resend.mutate(undefined, {
-      onSuccess: (updated) => setRemaining(updated.otpRemainingAttempts ?? remaining),
+      onSuccess: (updated) => {
+        setRemaining(updated.otpRemainingAttempts ?? remaining);
+        setCodeSeconds(updated.otpExpiresInSeconds ?? 0);
+        setCodeVersion((v) => v + 1);
+        setTimerExpired((updated.otpExpiresInSeconds ?? 0) === 0);
+        setServerExpired(false);
+      },
       onError: (error) => {
         if (isAppError(error)) handleError(error);
       },
@@ -144,15 +176,22 @@ function OtpStep({ transfer }: { transfer: Transfer }) {
         }}
       >
         <OtpInput
+          key={attempt}
+          autoFocus
           value={code}
           onChange={setCode}
           disabled={expired || confirm.isPending}
           invalid={message?.severity === 'error'}
         />
         <div className="flex items-center justify-between text-sm text-fg-muted">
-          <span role="timer" aria-live="off" aria-label="Kalan süre">
-            {expired ? 'Süre doldu' : `Kalan süre ${formatSeconds(seconds)}`}
-          </span>
+          <Countdown
+            key={codeVersion}
+            seconds={codeSeconds}
+            expired={expired}
+            onExpire={() => {
+              setTimerExpired(true);
+            }}
+          />
           <span aria-live="polite">Kalan deneme hakkı: {remaining}</span>
         </div>
 
@@ -193,21 +232,40 @@ function OtpStep({ transfer }: { transfer: Transfer }) {
 }
 
 /**
- * Sunucunun verdiği kalan süreden geri sayım. Yeni kod gelince bileşen yeniden kurulur (key), sayaç baştan başlar.
- * Saat istemcide kayabilir ama sunucu süresi dolmuş kodu zaten reddeder (410); sayaç sadece kullanıcıya bilgi.
+ * Sunucunun verdiği kalan süreden geri sayım. Yeni kod gelince yeniden kurulur (key), sayaç baştan başlar. Süre bitince
+ * `onExpire` bir kez çağrılır (zamanlayıcı geri çağrısında, render sırasında değil). Saat istemcide kayabilir ama
+ * sunucu süresi dolmuş kodu zaten reddeder (410); sayaç sadece kullanıcıya bilgi.
  */
-function useCountdown(initialSeconds: number): number {
-  const [endsAt] = useState(() => Date.now() + initialSeconds * 1000);
+function Countdown({
+  seconds,
+  expired,
+  onExpire,
+}: {
+  seconds: number;
+  expired: boolean;
+  onExpire: () => void;
+}) {
+  const [endsAt] = useState(() => Date.now() + seconds * 1000);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => {
-      setNow(Date.now());
+      const current = Date.now();
+      setNow(current);
+      if (current >= endsAt) {
+        clearInterval(timer);
+        onExpire();
+      }
     }, 1000);
     return () => {
       clearInterval(timer);
     };
-  }, []);
-  return Math.max(0, Math.ceil((endsAt - now) / 1000));
+  }, [endsAt, onExpire]);
+  const left = Math.max(0, Math.ceil((endsAt - now) / 1000));
+  return (
+    <span role="timer" aria-live="off" aria-label="Kalan süre">
+      {expired || left === 0 ? 'Süre doldu' : `Kalan süre ${formatSeconds(left)}`}
+    </span>
+  );
 }
 
 function formatSeconds(total: number): string {

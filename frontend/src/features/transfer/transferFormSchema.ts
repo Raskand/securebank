@@ -78,6 +78,7 @@ export function buildTransferFormSchema(accounts: readonly Account[]) {
 export function toTransferRequest(
   values: TransferFormValues,
   accounts: readonly Account[],
+  expectedFxRate?: string,
 ): CreateTransferRequest {
   const from = accounts.find((a) => a.iban === values.fromIban);
   const amount = parseUserAmount(values.amount);
@@ -89,6 +90,7 @@ export function toTransferRequest(
     toIban: values.toIban,
     amount: { amount, currency: from.currency },
     ...(description ? { description } : {}),
+    ...(expectedFxRate ? { expectedFxRate } : {}),
   });
 }
 

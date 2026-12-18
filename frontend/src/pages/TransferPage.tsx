@@ -19,6 +19,7 @@ import { DailyLimitBar } from '../features/transfer/DailyLimitBar';
 import { transferErrorMessage, UNCERTAIN_MESSAGE } from '../features/transfer/errorMessage';
 import { FAILURE } from '../features/transfer/failureMessages';
 import { FxPreview } from '../features/transfer/FxPreview';
+import { useFxPreview } from '../features/transfer/useFxPreview';
 import { TransferConfirmDialog } from '../features/transfer/TransferConfirmDialog';
 import {
   buildTransferFormSchema,
@@ -106,6 +107,7 @@ function TransferForm({ accounts }: { accounts: readonly Account[] }) {
   const fxTarget = accounts.find(
     (a) => a.iban === normalizedTo && from !== undefined && a.currency !== from.currency,
   );
+  const fxPreview = useFxPreview(from, fxTarget, amountInput);
   // Gün 17: OTP ekranından iptal sonrası dönüş mesajı
   const location = useLocation();
   const notice = NoticeStateSchema.safeParse(location.state).data?.notice;
@@ -113,7 +115,12 @@ function TransferForm({ accounts }: { accounts: readonly Account[] }) {
 
   const onValid = async (values: TransferFormValues) => {
     setBanner(null);
-    const request = toTransferRequest(values, accounts);
+    // Gün 17 fix: dövizli transferde gösterilen kur istekte; işlem anında farklıysa 409 FX_RATE_CHANGED
+    const request = toTransferRequest(
+      values,
+      accounts,
+      fxTarget ? fxPreview.quote.data?.rate : undefined,
+    );
     // Gün 12: günlük limit (limit verisi bu hesabınsa)
     if (limits.data && from && exceedsRemaining(request.amount, limits.data.remainingToday)) {
       form.setError('amount', {
@@ -181,8 +188,22 @@ function TransferForm({ accounts }: { accounts: readonly Account[] }) {
           await requestDigest(request, idempotencyKey).catch(() => null),
         );
         setBanner({ severity: 'warning', text: UNCERTAIN_MESSAGE });
+      } else if (isAppError(error) && error.kind === 'api' && error.status === 429) {
+        // Gün 17 fix: sınır aşıldı, istek İŞLENMEDİ. Ama anahtar atılmaz: bu, sonucu belirsiz kalmış bir isteğin
+        // tekrarı olabilir; sonraki deneme yine aynı anahtarla gitmeli (yeni anahtar = olası çift transfer).
+        setBanner({ severity: 'warning', text: transferErrorMessage(error) });
       } else {
         idempotency.settle('definitive');
+        if (isAppError(error) && error.kind === 'api' && error.problem.code === 'FX_RATE_CHANGED') {
+          // Gün 17 fix: transfer yapılmadı; önizleme yeni kurla tazelenir, kullanıcı yeni tutarı görüp tekrar onaylar
+          void queryClient.invalidateQueries({ queryKey: ['fx'] });
+          setBanner({
+            severity: 'warning',
+            text: 'Kur değişti, transfer yapılmadı. Yeni kurla hesabına geçecek tutarı kontrol edip tekrar onayla.',
+          });
+          setPending(null);
+          return;
+        }
         // Gün 9: Spring'in doğrulama hataları (400 + errors) ilgili alanların altında
         if (
           applyFieldErrors(error, form.setError, ['fromIban', 'toIban', 'amount', 'description'], {
@@ -336,7 +357,7 @@ function TransferForm({ accounts }: { accounts: readonly Account[] }) {
             />
           )}
         />
-        {from && fxTarget && <FxPreview from={from} to={fxTarget} amountInput={amountInput} />}
+        {from && fxTarget && <FxPreview from={from} to={fxTarget} preview={fxPreview} />}
         {limits.data && <DailyLimitBar limits={limits.data} />}
 
         <Controller

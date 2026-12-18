@@ -119,6 +119,7 @@ function cancelled(): ApiError {
   return new ApiError(409, {
     title: 'Transfer iptal edildi',
     code: 'TRANSFER_CANCELLED',
+    cancelReason: 'WRONG_CODE',
     detail: '3 kez hatalı kod girildiği için transfer iptal edildi. Para hesabınızdan çıkmadı.',
   });
 }

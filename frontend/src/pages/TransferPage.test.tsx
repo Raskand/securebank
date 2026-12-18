@@ -694,4 +694,69 @@ describe('Gün 17: döviz önizlemesi ve transfer sınırı', () => {
 
     await expectAlert('Çok fazla işlem denemesi, lütfen bir dakika bekleyin.');
   });
+
+  it('Gün 17 fix: 429 ve 409 IDEMPOTENCY_IN_PROGRESS sonrası tekrar gönderim AYNI anahtarla gider', async () => {
+    let call = 0;
+    server.use(
+      http.post('*/api/transfers', () => {
+        call += 1;
+        if (call === 1)
+          return HttpResponse.json(
+            { status: 429, code: 'TOO_MANY_REQUESTS' },
+            { status: 429, headers: { 'Content-Type': 'application/problem+json' } },
+          );
+        if (call === 2)
+          return HttpResponse.json(
+            { status: 409, code: 'IDEMPOTENCY_IN_PROGRESS' },
+            { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+          );
+        return undefined; // asıl handler
+      }),
+    );
+    renderTransfer();
+    const user = await fillForm(IBANS.ELIF, '10');
+    for (let i = 0; i < 3; i++) {
+      await user.click(
+        within(await screen.findByRole('dialog')).getByRole('button', { name: 'Onayla' }),
+      );
+      if (i < 2) {
+        await screen.findAllByRole('alert');
+        await user.click(screen.getByRole('button', { name: 'Devam et' }));
+      }
+    }
+
+    await waitFor(() => {
+      expect(posts).toHaveLength(3);
+    });
+    expect(new Set(posts.map((p) => p.key)).size).toBe(1);
+  });
+
+  it('Gün 17 fix: döviz transferinde önizlemedeki kur istekte; kur değiştiyse uyarı', async () => {
+    server.use(
+      http.post(
+        '*/api/transfers',
+        () =>
+          HttpResponse.json(
+            { status: 409, code: 'FX_RATE_CHANGED', currentRate: '0.03000000' },
+            { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+          ),
+        { once: true },
+      ),
+    );
+    renderTransfer();
+    const user = userEvent.setup();
+    await screen.findByRole('form', { name: 'Transfer formu' });
+    await user.type(screen.getByLabelText('Alıcı IBAN'), IBANS.USD);
+    await user.type(screen.getByLabelText('Tutar'), '345');
+    await within(await screen.findByRole('region', { name: 'Döviz önizlemesi' })).findByText(
+      /\$10,00/,
+    );
+    await user.click(screen.getByRole('button', { name: 'Devam et' }));
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Onayla' }),
+    );
+
+    await expectAlert('Kur değişti, transfer yapılmadı');
+    expect(posts[0]?.body).toMatchObject({ expectedFxRate: '0.02898551' });
+  });
 });

@@ -156,5 +156,65 @@ describe('OTP onay ekranı (Gün 17)', () => {
     await user.click(screen.getByRole('button', { name: 'Onayla' }));
 
     expect(await screen.findByText('Kodun süresi doldu. Yeni kod iste.')).toBeInTheDocument();
+    // Gün 17 fix: sayacı beklemeden yeni kod istenebilir
+    expect(screen.getByRole('button', { name: 'Tekrar başlat' })).toBeInTheDocument();
+  });
+
+  it('Gün 17 fix: onay isteği ağ hatası alırsa "kod kullanılmadı" denmez; durum sorulur, tamamlandıysa dekonta gider', async () => {
+    const { user, router, id, code } = await startPendingTransfer();
+    server.use(
+      http.post(
+        '*/api/transfers/:id/confirm',
+        () => {
+          // Sunucu onayı işledi ama yanıt yolda kayboldu
+          const transfer = db.transfers.get(id);
+          if (transfer) db.transfers.set(id, { ...transfer, status: 'COMPLETED' });
+          return HttpResponse.error();
+        },
+        { once: true },
+      ),
+    );
+    await user.click(firstBox());
+    await user.paste(code);
+    await user.click(screen.getByRole('button', { name: 'Onayla' }));
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(`/transfer/${id}/receipt`);
+    });
+    expect(screen.queryByText(/Kod kullanılmadı/)).not.toBeInTheDocument();
+  });
+
+  it('Gün 17 fix: iptal nedeni backend’den (onay süresi doldu) gösterilir, hep "3 hatalı kod" denmez', async () => {
+    const { user, router, code } = await startPendingTransfer();
+    server.use(
+      http.post('*/api/transfers/:id/confirm', () =>
+        HttpResponse.json(
+          {
+            status: 409,
+            code: 'TRANSFER_CANCELLED',
+            cancelReason: 'EXPIRED',
+            detail:
+              'Transferin onay süresi doldu ve transfer iptal edildi. Para hesabınızdan çıkmadı.',
+          },
+          { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+        ),
+      ),
+    );
+    await user.click(firstBox());
+    await user.paste(code);
+    await user.click(screen.getByRole('button', { name: 'Onayla' }));
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/transfer');
+    });
+    expect(await screen.findByText(/onay süresi doldu/)).toBeInTheDocument();
+    expect(screen.queryByText(/3 kez hatalı/)).not.toBeInTheDocument();
+  });
+
+  it('ekran açılınca ilk kutu odakta', async () => {
+    await startPendingTransfer();
+    await waitFor(() => {
+      expect(firstBox()).toHaveFocus();
+    });
   });
 });

@@ -21,25 +21,27 @@ export const FailureReasonSchema = z.enum([
 ]);
 export type FailureReason = z.infer<typeof FailureReasonSchema>;
 
-export const CreateTransferRequestSchema = z
-  .object({
-    fromIban: IbanSchema,
-    toIban: IbanSchema,
-    amount: PositiveMoneySchema,
-    description: z.string().max(140).optional(),
-  })
-  .refine((r) => r.fromIban !== r.toIban, {
-    error: 'Gönderen ve alıcı hesap aynı olamaz',
-    path: ['toIban'],
-  });
-export type CreateTransferRequest = z.infer<typeof CreateTransferRequestSchema>;
-
 /** Gün 17: kur, backend'de BigDecimal (8 hane) → string. Number'a çevrilmez. */
 export const RateStringSchema = z
   .string()
   .regex(/^(0|[1-9]\d*)(\.\d{1,8})?$/, 'Geçersiz kur biçimi')
   .brand<'RateString'>();
 export type RateString = z.infer<typeof RateStringSchema>;
+
+export const CreateTransferRequestSchema = z
+  .object({
+    fromIban: IbanSchema,
+    toIban: IbanSchema,
+    amount: PositiveMoneySchema,
+    description: z.string().max(140).optional(),
+    /** Gün 17 fix: dövizli transferde kullanıcının önizlemede gördüğü kur; farklıysa backend 409 FX_RATE_CHANGED */
+    expectedFxRate: RateStringSchema.optional(),
+  })
+  .refine((r) => r.fromIban !== r.toIban, {
+    error: 'Gönderen ve alıcı hesap aynı olamaz',
+    path: ['toIban'],
+  });
+export type CreateTransferRequest = z.infer<typeof CreateTransferRequestSchema>;
 
 export const TransferSchema = z.object({
   id: z.uuid(),
