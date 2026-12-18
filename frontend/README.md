@@ -39,7 +39,8 @@ Tutarlar backend'den **string** gelir (`"125430.75"`, Java'da `BigDecimal`) ve �
 - **Idempotency:** form başına bir `Idempotency-Key` (`crypto.randomUUID()`, ilk gönderimde). Sonucu belirsiz kalan istek (ağ hatası, 5xx) **aynı** anahtarla tekrar gider; kesin sonuçtan sonra yeni anahtar.
 - **OTP:** 10.000 TL üstü transfer `202 PENDING_OTP` döner → `/transfer/:id/otp`. 6 kutulu kod girişi (yazınca odak ilerler, Backspace geri, yapıştırma dağıtılır, `autocomplete="one-time-code"`), sunucunun bildirdiği kalan süreden geri sayım, kalan deneme hakkı. Süre dolunca "Tekrar başlat" yeni kod ister. 3. hatalı kodda iptal mesajıyla transfer formuna dönülür. Mock modunda kod `123456`; MSW modunda tarayıcı konsoluna yazılır (`[MSW] SMS simülasyonu`).
 - **Döviz:** alıcı kendi farklı para birimli hesabınsa formda kur ve karşı tutar önizlemesi (`GET /api/fx/quote`, backend SOAP kur servisi). Kurla çarpma önyüzde yapılmaz: gösterilen tutar hesaba geçecek tutarla aynı.
-- **429:** dakikalık transfer sınırı aşılınca "Çok fazla işlem denemesi, lütfen bir dakika bekleyin."
+- **429:** dakikalık transfer sınırı aşılınca "Çok fazla işlem denemesi, lütfen bir dakika bekleyin." Anahtar 429'da ve 409 `IDEMPOTENCY_IN_PROGRESS`'te ATILMAZ (Gün 17 fix): önceki belirsiz isteğin tekrarı olabilir, yeni anahtar çift transfer demek.
+- **Gün 17 fix:** döviz isteği önizlemedeki kuru (`expectedFxRate`) taşır; kur değiştiyse transfer yapılmaz, uyarı çıkar. OTP onayında ağ hatası/5xx "kod kullanılmadı" demez, transferin durumunu sorup tamamlandıysa dekonta gider. İptal metni backend'den (3 hatalı kod / onay süresi doldu). 410'da "Tekrar başlat" hemen görünür.
 
 ## Komutlar
 

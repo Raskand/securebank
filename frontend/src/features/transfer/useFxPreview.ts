@@ -1,0 +1,23 @@
+import type { Account } from '../../domain/account';
+import { parseUserAmount, toMinorUnits } from '../../domain/decimal';
+import { DecimalStringSchema } from '../../domain/money';
+import { useDebouncedValue } from '../../shared/hooks/useDebouncedValue';
+import { useFxQuote } from './queries';
+
+/**
+ * Önizleme sorgusu sayfada: gösterilen kur, transfer isteğine `expectedFxRate` olarak da konur (Gün 17 fix: işlem
+ * anındaki kur farklıysa backend 409 döner, kullanıcı habersiz başka kurla işlem yapmaz).
+ */
+export function useFxPreview(
+  from: Account | undefined,
+  to: Account | undefined,
+  amountInput: string,
+) {
+  const debounced = useDebouncedValue(amountInput, 400);
+  const parsed = parseUserAmount(debounced);
+  const minor = parsed === null ? null : toMinorUnits(parsed);
+  const amount =
+    parsed !== null && minor !== null && minor > 0n ? DecimalStringSchema.parse(parsed) : undefined;
+  const quote = useFxQuote(from?.currency, to?.currency, amount);
+  return { quote, amount };
+}

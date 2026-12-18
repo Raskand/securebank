@@ -1,34 +1,27 @@
 import Alert from '@mui/material/Alert';
 import { ArrowRightLeft } from 'lucide-react';
 import type { Account } from '../../domain/account';
-import { parseUserAmount, toMinorUnits } from '../../domain/decimal';
-import { DecimalStringSchema, formatMoney } from '../../domain/money';
-import { useDebouncedValue } from '../../shared/hooks/useDebouncedValue';
-import { useFxQuote } from './queries';
+import { formatMoney } from '../../domain/money';
+import type { useFxPreview } from './useFxPreview';
 
 const rateFormat = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 4 });
 const dateFormat = new Intl.DateTimeFormat('tr-TR', { dateStyle: 'medium', timeZone: 'UTC' });
 
 /**
  * Gün 17: kendi döviz hesabıma transferde kur ve karşı tutar önizlemesi. Hesap backend'de (SOAP kur servisi,
- * BigDecimal, HALF_EVEN); burada sadece gösterilir, kurla çarpma yapılmaz: önizlemedeki tutar hesaba geçecek
- * tutarla birebir aynı. Tutar yazılırken 400 ms durunca sorulur.
+ * BigDecimal, aşağı yuvarlama); burada sadece gösterilir, kurla çarpma yapılmaz. Kur arada değişirse transfer 409 ile
+ * durur (beklenen kur istekte). Tutar yazılırken 400 ms durunca sorulur.
  */
 export function FxPreview({
   from,
   to,
-  amountInput,
+  preview,
 }: {
   from: Account;
   to: Account;
-  amountInput: string;
+  preview: ReturnType<typeof useFxPreview>;
 }) {
-  const debounced = useDebouncedValue(amountInput, 400);
-  const parsed = parseUserAmount(debounced);
-  const minor = parsed === null ? null : toMinorUnits(parsed);
-  const amount =
-    parsed !== null && minor !== null && minor > 0n ? DecimalStringSchema.parse(parsed) : undefined;
-  const quote = useFxQuote(from.currency, to.currency, amount);
+  const { quote, amount } = preview;
 
   if (quote.isError) {
     return (

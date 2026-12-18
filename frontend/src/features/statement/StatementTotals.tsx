@@ -1,5 +1,6 @@
 import { ArrowDownLeft, ArrowUpRight, Trophy } from 'lucide-react';
 import type { Statement } from '../../domain/statement';
+import { amountFor } from '../../domain/transaction';
 import { IbanText } from '../../shared/ui/IbanText';
 import { MoneyText } from '../../shared/ui/MoneyText';
 
@@ -50,7 +51,7 @@ export function StatementTotals({ statement }: { statement: Statement }) {
                     )}
                   </span>
                   <MoneyText
-                    money={t.amount}
+                    money={amountFor(t, statement.iban)}
                     direction={incoming ? 'incoming' : 'outgoing'}
                     className="font-medium"
                   />

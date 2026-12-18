@@ -141,11 +141,14 @@ interface TransferBody {
   toIban?: string;
   amount?: { amount?: string; currency?: string };
   description?: string;
+  expectedFxRate?: string;
 }
 
 /** Gün 17: kullanıcı başına dakikada 10 transfer denemesi (backend: TransferRateLimiter) */
 export const TRANSFER_RATE_LIMIT = 10;
 const OTP_SECONDS = 180;
+/** Gün 17 fix: işlemin ömrü (kodun değil) */
+const PENDING_MAX_AGE_MS = 10 * 60 * 1000;
 const OTP_MAX_ATTEMPTS = 3;
 
 /** Testler ve geliştirici için: son üretilen kod (backend'de SMS simülasyonu log'a yazar). */
@@ -260,6 +263,15 @@ const createTransfer: HttpResponseResolver = async ({ request }) => {
   const fxRate = to && to.currency !== from.currency ? mockRate(from.currency, to.currency) : null;
   if (body.amount?.currency !== from.currency || (to && to.currency !== from.currency && !fxRate))
     return fail(422, 'Para birimleri uyuşmuyor', 'CURRENCY_MISMATCH', 'amount');
+  // Gün 17 fix: önizlemedeki kur işlem anındakiyle aynı olmalı (backend: FX_RATE_CHANGED)
+  if (fxRate && body.expectedFxRate && Number(body.expectedFxRate) !== Number(fxRate)) {
+    db.idempotency.delete(key);
+    return problem(409, 'Çakışma', {
+      code: 'FX_RATE_CHANGED',
+      detail: 'Kur değişti. Yeni kurla karşı tutarı kontrol edip tekrar onaylayın.',
+      currentRate: fxRate,
+    });
+  }
   if (from.status !== 'ACTIVE' || (to && to.status !== 'ACTIVE'))
     return fail(423, 'Hesap işleme kapalı', 'ACCOUNT_NOT_ACTIVE', 'fromIban');
   if (toCents(from.balance.amount) < toCents(amount))
@@ -337,7 +349,13 @@ const confirmTransfer: HttpResponseResolver = async ({ params, request }) => {
       errors: { code: ['Kod 6 haneli olmalı'] },
     });
   if (transfer.status === 'COMPLETED') return HttpResponse.json(transfer);
-  if (transfer.status === 'CANCELLED') return cancelledProblem();
+  if (transfer.status === 'CANCELLED') return cancelledProblem('ALREADY_CANCELLED');
+  // Gün 17 fix: işlemin ömrü (backend: otp-pending-max-age, 10 dk)
+  if (Date.now() - Date.parse(transfer.createdAt) > PENDING_MAX_AGE_MS) {
+    db.otp.delete(transfer.id);
+    db.transfers.set(transfer.id, { ...transfer, status: 'CANCELLED' });
+    return cancelledProblem('EXPIRED');
+  }
   const otp = db.otp.get(transfer.id);
   if (!otp || otp.expiresAt <= Date.now())
     return problem(410, 'Süresi doldu', {
@@ -349,7 +367,7 @@ const confirmTransfer: HttpResponseResolver = async ({ params, request }) => {
     if (otp.wrong >= OTP_MAX_ATTEMPTS) {
       db.otp.delete(transfer.id);
       db.transfers.set(transfer.id, { ...transfer, status: 'CANCELLED' });
-      return cancelledProblem();
+      return cancelledProblem('WRONG_CODE');
     }
     return problem(422, 'Onay kodu hatalı', {
       code: 'OTP_INVALID',
@@ -371,7 +389,7 @@ const confirmTransfer: HttpResponseResolver = async ({ params, request }) => {
 const resendOtp: HttpResponseResolver = ({ params }) => {
   const transfer = db.transfers.get(String(params.id));
   if (!transfer) return problem(404, 'Transfer bulunamadı', { code: 'TRANSFER_NOT_FOUND' });
-  if (transfer.status === 'CANCELLED') return cancelledProblem();
+  if (transfer.status === 'CANCELLED') return cancelledProblem('ALREADY_CANCELLED');
   if (transfer.status !== 'PENDING_OTP')
     return problem(409, 'Çakışma', { code: 'TRANSFER_NOT_PENDING' });
   const sends = (db.otp.get(transfer.id)?.sends ?? 0) + 1;
@@ -384,10 +402,17 @@ const resendOtp: HttpResponseResolver = ({ params }) => {
   return HttpResponse.json({ ...transfer, ...otpFields(transfer.id) }, { status: 202 });
 };
 
-function cancelledProblem() {
+const CANCEL_DETAIL = {
+  WRONG_CODE: '3 kez hatalı kod girildiği için transfer iptal edildi. Para hesabınızdan çıkmadı.',
+  EXPIRED: 'Transferin onay süresi doldu ve transfer iptal edildi. Para hesabınızdan çıkmadı.',
+  ALREADY_CANCELLED: 'Bu transfer iptal edilmiş. Para hesabınızdan çıkmadı.',
+} as const;
+
+function cancelledProblem(reason: keyof typeof CANCEL_DETAIL) {
   return problem(409, 'Transfer iptal edildi', {
     code: 'TRANSFER_CANCELLED',
-    detail: '3 kez hatalı kod girildiği için transfer iptal edildi. Para hesabınızdan çıkmadı.',
+    detail: CANCEL_DETAIL[reason],
+    cancelReason: reason,
   });
 }
 

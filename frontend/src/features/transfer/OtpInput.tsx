@@ -18,12 +18,15 @@ export function OtpInput({
   disabled = false,
   invalid = false,
   label = 'Onay kodu',
+  autoFocus = false,
 }: {
   value: string;
   onChange: (value: string) => void;
   disabled?: boolean;
   invalid?: boolean;
   label?: string;
+  /** Gün 17 fix: ekran açılınca (ve hatalı koddan sonra yeniden kurulunca) ilk kutu odaklansın */
+  autoFocus?: boolean;
 }) {
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
   // Boş hane ' ' ile tutulur: ortadan bir hane silinince sonrakiler sola kaymasın
@@ -88,6 +91,7 @@ export function OtpInput({
           disabled={disabled}
           inputMode="numeric"
           autoComplete={index === 0 ? 'one-time-code' : 'off'}
+          autoFocus={autoFocus && index === 0}
           maxLength={index === 0 ? LENGTH : 1}
           aria-label={`Kod hanesi ${String(index + 1)}/${String(LENGTH)}`}
           aria-invalid={invalid || undefined}

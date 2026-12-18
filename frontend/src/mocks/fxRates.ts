@@ -42,8 +42,8 @@ export function mockRate(from: Currency, to: Currency): string | null {
   return inverse ? fromUnits(divHalfEven(ONE * ONE, toUnits(inverse, SCALE)), SCALE) : null;
 }
 
-/** tutar (2 hane) × kur (8 hane) → 2 hane, HALF_EVEN */
+/** tutar (2 hane) × kur (8 hane) → 2 hane, AŞAĞI (backend: RoundingMode.DOWN, müşteriye kesirli kuruş ödenmez) */
 export function convertAmount(amount: string, rate: string): string {
   const product = toUnits(amount, 2) * toUnits(rate, SCALE); // 10 hane
-  return fromUnits(divHalfEven(product, ONE), 2);
+  return fromUnits(product / ONE, 2); // BigInt bölmesi sıfıra doğru keser (pozitifte aşağı)
 }

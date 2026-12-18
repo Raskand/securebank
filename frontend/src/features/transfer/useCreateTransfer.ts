@@ -17,7 +17,9 @@ import {
  * - Ağ hatası / timeout: yanıt gelmedi, backend commit etmiş olabilir.
  * - 5xx (ve 408): gateway hata döndü ama arkadaki servis işlemi bitirmiş olabilir.
  * - Sözleşme hatası: 2xx geldi ama gövde bozuk; transfer büyük ihtimalle yapıldı.
- * Diğer 4xx'ler (403, 409, 422, 429…) KESİN: backend isteği reddetti, para hareket etmedi.
+ * Diğer 4xx'ler (403, 409, 422…) KESİN: backend isteği reddetti, para hareket etmedi. 429 ayrı: istek işlenmedi ama
+ * anahtar ATILMAZ (önceki belirsiz bir isteğin tekrarı olabilir; bkz. TransferPage).
+ * Gün 17 fix: 409 IDEMPOTENCY_IN_PROGRESS belirsiz.
  */
 export function isUncertain(error: unknown): boolean {
   if (!isAppError(error)) return true;
@@ -26,7 +28,13 @@ export function isUncertain(error: unknown): boolean {
     case 'contract':
       return true;
     case 'api':
-      return error.status >= 500 || error.status === 408;
+      // Gün 17 fix: 409 IDEMPOTENCY_IN_PROGRESS = ilk istek hâlâ işleniyor ya da sonucu Redis'e yazılamadı; para
+      // çıkmış olabilir. Kesin sayılıp anahtar atılırsa sonraki gönderim yeni anahtarla gider: çift transfer.
+      return (
+        error.status >= 500 ||
+        error.status === 408 ||
+        error.problem.code === 'IDEMPOTENCY_IN_PROGRESS'
+      );
   }
 }
 
