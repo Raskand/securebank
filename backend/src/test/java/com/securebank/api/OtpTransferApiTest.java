@@ -28,7 +28,9 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
  * Gün 17: 10.000 TL üstü transfer SMS koduyla onaylanır. SMS gönderici sahte: kodu log yerine testin yakalaması için
  * ({@code ArgumentCaptor}). Eşik gerçek değerinde (diğer testler için kapalı, bkz. test application.yml).
  */
-@TestPropertySource(properties = "securebank.transfers.otp-threshold-try=10000.00")
+// İşlem ömrü 2 gün: gece yarısını geçen onay testi için. Süre aşımı testi işlemi 3 gün eskitir.
+@TestPropertySource(properties = {"securebank.transfers.otp-threshold-try=10000.00",
+        "securebank.transfers.otp-pending-max-age=2d"})
 class OtpTransferApiTest extends ApiTestSupport {
 
     @MockitoBean
@@ -37,6 +39,8 @@ class OtpTransferApiTest extends ApiTestSupport {
     StringRedisTemplate redis;
     @Autowired
     TransactionRepository transactions;
+    @Autowired
+    org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     private HttpResponse<String> transfer(Account from, Account to, String amount) throws Exception {
         return post("/api/transfers", """
@@ -112,6 +116,7 @@ class OtpTransferApiTest extends ApiTestSupport {
         var third = confirm(id, bad);
         assertThat(third.statusCode()).isEqualTo(409);
         assertThat((String) json(third, "$.code")).isEqualTo("TRANSFER_CANCELLED");
+        assertThat((String) json(third, "$.cancelReason")).isEqualTo("WRONG_CODE");
         assertThat((String) json(get("/api/transfers/" + id), "$.status")).isEqualTo("CANCELLED");
         assertThat(confirm(id, lastCode()).statusCode()).isEqualTo(409); // doğru kod da artık işe yaramaz
         assertThat(balanceOf(from)).isEqualTo("20000.00");
@@ -209,5 +214,55 @@ class OtpTransferApiTest extends ApiTestSupport {
         assertThat((String) json(late, "$.code")).isEqualTo("INSUFFICIENT_BALANCE");
         assertThat((String) json(get("/api/transfers/" + id), "$.status")).isEqualTo("CANCELLED");
         verify(sms, atLeastOnce()).send(any(Transaction.class), anyString());
+    }
+
+    /** Gün 17 fix: İŞLEMİN ömrü. Süresi geçen işlem onaylanamaz, yeni kod da istenemez: iptal, para hareket etmez. */
+    @Test
+    void suresiGecenIslemOnaylanamazIptalEdilir() throws Exception {
+        Account from = myAccount(TRY, "20000.00");
+        Account to = someoneElsesAccount(TRY, "0.00");
+        String id = json(transfer(from, to, "15000.00"), "$.id");
+        String code = lastCode();
+        jdbc.update("UPDATE transactions SET created_at = now() - interval '3 days' WHERE id = ?::uuid", id);
+
+        var late = confirm(id, code);
+
+        assertThat(late.statusCode()).isEqualTo(409);
+        assertThat((String) json(late, "$.cancelReason")).isEqualTo("EXPIRED");
+        assertThat((String) json(get("/api/transfers/" + id), "$.status")).isEqualTo("CANCELLED");
+        assertThat(post("/api/transfers/" + id + "/otp", "").statusCode()).isEqualTo(409);
+        assertThat(balanceOf(from)).isEqualTo("20000.00");
+    }
+
+    /**
+     * Gün 17 fix (V7): dün başlatılıp bugün onaylanan transfer BUGÜNÜN limitine sayılır. Önceden limit created_at
+     * gününe göreydi: dünün toplamına (PENDING_OTP olduğu için) girmiyor, bugünün toplamına (dünkü işlem) da girmiyordu.
+     */
+    @Test
+    void geceYarisiniGecenOnayBugununLimitineSayilir() throws Exception {
+        Account from = myAccount(TRY, "60000.00");
+        Account to = someoneElsesAccount(TRY, "0.00");
+        String id = json(transfer(from, to, "15000.00"), "$.id");
+        String code = lastCode();
+        jdbc.update("UPDATE transactions SET created_at = now() - interval '1 day' WHERE id = ?::uuid", id);
+
+        assertThat(confirm(id, code).statusCode()).isEqualTo(200);
+
+        var limits = get("/api/accounts/" + from.getIban() + "/limits");
+        assertThat((String) json(limits, "$.usedToday.amount")).isEqualTo("15000.00");
+    }
+
+    /** Gün 17 fix: alıcı onay bekleyen transferi hareketlerinde ve detayda GÖRMEZ ("parayı yolladım" dolandırıcılığı). */
+    @Test
+    void aliciOnayBekleyenTransferiGormez() throws Exception {
+        Account theirs = someoneElsesAccount(TRY, "20000.00");
+        Account mine = myAccount(TRY, "0.00");
+        Transaction pending = new Transaction(UUID.randomUUID(), theirs.getIban(), mine.getIban(),
+                Money.of("15000.00", TRY), TransactionStatus.PENDING_OTP, Instant.now(), null);
+        transactions.save(pending);
+
+        java.util.List<String> ids = json(get("/api/accounts/" + mine.getIban() + "/transactions"), "$.content[*].id");
+        assertThat(ids).doesNotContain(pending.id().toString());
+        assertThat(get("/api/transfers/" + pending.id()).statusCode()).isEqualTo(404);
     }
 }

@@ -135,9 +135,10 @@ yakalanır. Dev profilinde Flyway `db/demo` klasörünü de yükler, `DevDataSee
 
 ## Idempotency ve transfer sınırı (Gün 17)
 
-- `Idempotency-Key` Redis'te: `SET idem:<kullanıcı>:<anahtar> "PENDING|<istek özeti>" NX EX 86400`. NX'i kazanan istek transferi yapar, değer `DONE|<özet>|<işlem id>` olur. Aynı anahtarla tekrar → ilk işlem döner (ikinci transfer yok); farklı gövde → 422; ilk istek sürerken gelen tekrar kısa süre bekler (çift tıklama), uzarsa 409 `IDEMPOTENCY_IN_PROGRESS`.
+- `Idempotency-Key` Redis'te: `SET idem:<kullanıcı>:<anahtar> "PENDING|<istek özeti>" NX EX 60`. NX'i kazanan istek transferi yapar, değer `DONE|<özet>|<işlem id>` olur. Aynı anahtarla tekrar → ilk işlem döner (ikinci transfer yok); farklı gövde → 422; ilk istek sürerken gelen tekrar kısa süre bekler (çift tıklama), uzarsa 409 `IDEMPOTENCY_IN_PROGRESS`.
 - İş hatası (yetersiz bakiye vb.) anahtarı tutmaz: para hareket etmedi, aynı anahtarla tekrar deneme kuralları yeniden değerlendirir.
-- **İkinci savunma hattı:** `transactions.idempotency_key` UNIQUE. Redis'e ulaşılamazsa transfer durmaz; aynı anahtarla eşzamanlı iki istekten ikincisinin commit'i UNIQUE'e takılıp geri alınır ve kazananın sonucu döner.
+- **İkinci savunma hattı:** `transactions.idempotency_key` UNIQUE. Idempotency Redis'e ulaşamazsa DB'ye düşer (aynı anahtarla eşzamanlı iki istekten ikincisinin commit'i UNIQUE'e takılıp geri alınır, kazananın sonucu döner). Not: oturum kontrolü (kara liste) ve OTP Redis'siz çalışmaz; Redis kesintisinde istekler zaten 503 alır, bu yol Redis yazımının tek tek başarısız olduğu durumlar için.
+- `PENDING` 60 sn, `DONE` 24 saat (Gün 17 fix): süreç commit'ten sonra çökse de anahtar en geç bir dakikada serbest kalır; tekrar gelen istek önce DB'deki kayda bakar, ikinci transfer olmaz.
 - Dakikalık sınır: kullanıcı başına 10 transfer denemesi (sabit pencere, `INCR rl:transfer:<kullanıcı>:<dakika>` + 60 sn `EXPIRE`). Aşılırsa 429 + `Retry-After` (pencerenin bitimine kalan saniye). Redis yoksa sınır uygulanmaz (fail-open).
 
 ## OTP onayı (Gün 17)
@@ -147,15 +148,17 @@ yakalanır. Dev profilinde Flyway `db/demo` klasörünü de yükler, `DevDataSee
 - `POST /api/transfers/{id}/confirm {"code":"123456"}`: doğru → 200 `COMPLETED` (kurallar yeniden kontrol, para hareketi ve koşullu `PENDING_OTP → COMPLETED` tek transaction'da). Yanlış → 422 `OTP_INVALID` + `remainingAttempts`. **3. hatalı deneme → 409 `TRANSFER_CANCELLED`**, işlem `CANCELLED`. Süre doldu → 410 `OTP_EXPIRED`. Kod biçimi hatalı → 400 (hak düşmez).
 - Doğrulama Lua ile atomik: aynı kodla gelen iki istekten yalnızca biri geçer.
 - `POST /api/transfers/{id}/otp`: yeni kod (en çok 3 gönderim, sonra 429 `OTP_RESEND_LIMIT`); hatalı deneme sayısı sıfırlanmaz.
+- **İşlemin ömrü 10 dk** (Gün 17 fix): kodun 3 dk'sı değil, işlemin kendisi. Süresi geçen işlem onaylanamaz, yeni kod istenemez; iptal edilir (409, `cancelReason: EXPIRED`). Günlük limit tamamlanma gününe göre sayılır (V7 `completed_at`).
+- Alıcı onay bekleyen/iptal edilen transferi hareketlerinde ve detayda görmez.
 - Yalnızca gönderen onaylar (alıcı bile 404 alır). `GET /api/transfers/{id}` onay bekleyen işlemde `otpExpiresInSeconds` ve `otpRemainingAttempts` döner.
 
 ## SOAP kur servisi ve döviz transferi (Gün 17)
 
 - **Contract-first:** sözleşme `backend/src/main/resources/xsd/exchange-rates.xsd`. Java sınıfları derlemede üretilir (`jaxb2-maven-plugin`, xjc → `target/generated-sources/jaxb`), WSDL de aynı XSD'den: `GET /ws/exchangeRates.wsdl`.
-- Uç: `POST /ws`, gövde `<GetExchangeRateRequest><from>USD</from><to>TRY</to></GetExchangeRateRequest>` → kur (8 hane), tarih, kaynak. Kur yoksa `<soap:Fault>` (Client). Kaynak saatlik toplanan `fx_rates` tablosu; ters yön (TRY→USD) 1 ÷ kur.
+- Uç: `POST /ws`, gövde `<GetExchangeRateRequest><from>USD</from><to>TRY</to></GetExchangeRateRequest>` → kur (8 hane), tarih, kaynak. Kur yoksa ya da 5 günden eskiyse `<soap:Fault>` (Client). İstek XSD'ye göre doğrulanır (`PayloadValidatingInterceptor`); beklenmeyen hata genel metinli Server fault olur. Kaynak saatlik toplanan `fx_rates` tablosu; ters yön (TRY→USD) 1 ÷ kur.
 - İstemci: `ExchangeRateClient` (`WebServiceTemplate` + JAXB), bağlantı 2 sn / okuma 5 sn zaman aşımı. Adres `FX_SOAP_URL`; boşsa uygulamanın kendi `/ws`'i.
 - Önbellek: `FxRateService.rate` `@Cacheable("fxRates")`, Redis'te `fxRates::USD-TRY`, 5 dk. Hata önbelleğe yazılmaz.
-- **Döviz transferi:** kendi hesaplarım arasında farklı para birimi (USD → TRY). Tutar gönderenin para biriminde; kur DB kilitlerinden önce alınır, karşı tutar alıcının kuruşuna HALF_EVEN yuvarlanır. İşlem kaydında `credited_amount`, `credited_currency`, `fx_rate` (V5); alıcının ekstresinde gelen tutar karşı tutar. Başkasının farklı para birimli hesabına transfer 422 `CURRENCY_MISMATCH`; kur alınamazsa 503 `FX_RATE_UNAVAILABLE` (para hareket etmez).
+- **Döviz transferi:** kendi hesaplarım arasında farklı para birimi (USD → TRY). Tutar gönderenin para biriminde; kur DB kilitlerinden önce alınır, karşı tutar alıcının kuruşuna AŞAĞI yuvarlanır (müşteriye kesirli kuruş ödenmez; HALF_EVEN gidiş-dönüşte arbitraj açıyordu). Kur 5 günden eskiyse kullanılmaz (503). İstek önizlemedeki kuru (`expectedFxRate`) taşıyabilir; işlem anındaki kur farklıysa 409 `FX_RATE_CHANGED` + `currentRate`. İşlem kaydında `credited_amount`, `credited_currency`, `fx_rate` (V5); alıcının ekstresinde gelen tutar karşı tutar. Başkasının farklı para birimli hesabına transfer 422 `CURRENCY_MISMATCH`; kur alınamazsa 503 `FX_RATE_UNAVAILABLE` (para hareket etmez).
 - Önizleme: `GET /api/fx/quote?from=USD&to=TRY&amount=100.00` → kur + karşı tutar.
 
 ```bash

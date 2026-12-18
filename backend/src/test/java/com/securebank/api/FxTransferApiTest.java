@@ -60,17 +60,20 @@ class FxTransferApiTest extends ApiTestSupport {
         assertThat(balance(tl)).isEqualTo("3450.00");
     }
 
-    /** Karşı tutar alıcı para biriminin kuruşuna yuvarlanır: 10,01 × 0,92 = 9,2092 → 9,21 */
+    /**
+     * Gün 17 fix: karşı tutar AŞAĞI yuvarlanır (müşteriye kesirli kuruş ödenmez; HALF_EVEN gidiş-dönüşte arbitraj
+     * açıyordu): 10,01 × 0,92 = 9,2092 → 9,20
+     */
     @Test
-    void karsiTutarKurusaYuvarlanir() throws Exception {
+    void karsiTutarKurusaAsagiYuvarlanir() throws Exception {
         Account usd = myAccount(USD, "10.01");
         Account eur = myAccount(EUR, "0.00");
 
         var response = post("/api/transfers", transfer(usd, eur, "10.01", "USD"),
                 "Idempotency-Key", UUID.randomUUID().toString());
 
-        assertThat((String) json(response, "$.creditedAmount.amount")).isEqualTo("9.21");
-        assertThat(balance(eur)).isEqualTo("9.21");
+        assertThat((String) json(response, "$.creditedAmount.amount")).isEqualTo("9.20");
+        assertThat(balance(eur)).isEqualTo("9.20");
     }
 
     @Test
@@ -115,5 +118,26 @@ class FxTransferApiTest extends ApiTestSupport {
         assertThat(response.statusCode()).isEqualTo(503);
         assertThat((String) json(response, "$.code")).isEqualTo("FX_RATE_UNAVAILABLE");
         assertThat(balance(usd)).isEqualTo("50.00");
+    }
+
+    /** Gün 17 fix: önizlemedeki kur işlem anındakiyle aynı değilse 409, para hareket etmez; aynıysa geçer. */
+    @Test
+    void onizlemedekiKurDegistiyse409() throws Exception {
+        Account usd = myAccount(USD, "100.00");
+        Account tl = myAccount(TRY, "0.00");
+        String body = """
+                {"fromIban":"%s","toIban":"%s","amount":{"amount":"10.00","currency":"USD"},"expectedFxRate":"%s"}""";
+
+        var changed = post("/api/transfers", body.formatted(usd.getIban(), tl.getIban(), "34.40000000"),
+                "Idempotency-Key", UUID.randomUUID().toString());
+        assertThat(changed.statusCode()).isEqualTo(409);
+        assertThat((String) json(changed, "$.code")).isEqualTo("FX_RATE_CHANGED");
+        assertThat((String) json(changed, "$.currentRate")).isEqualTo("34.50000000");
+        assertThat(balance(usd)).isEqualTo("100.00");
+
+        var same = post("/api/transfers", body.formatted(usd.getIban(), tl.getIban(), "34.5"),
+                "Idempotency-Key", UUID.randomUUID().toString());
+        assertThat(same.statusCode()).isEqualTo(201);
+        assertThat(balance(tl)).isEqualTo("345.00");
     }
 }

@@ -59,12 +59,16 @@ interface TransactionJpaRepository extends JpaRepository<TransactionEntity, UUID
      * atlar; aynı transaction'da daha önce yüklenmiş entity eski durumu göstermesin.
      */
     @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query("update TransactionEntity t set t.status = :next where t.id = :id and t.status = :expected")
+    @Query("""
+            update TransactionEntity t set t.status = :next, t.completedAt = :at
+            where t.id = :id and t.status = :expected""")
     int transition(@Param("id") UUID id, @Param("expected") TransactionStatus expected,
-            @Param("next") TransactionStatus next);
+            @Param("next") TransactionStatus next, @Param("at") Instant at);
 
     /**
      * Bir hesabın gönderen ya da alıcı olduğu işlemler, en yeniden eskiye (eşitlikte id: deterministik).
+     * Gün 17 fix: alıcı yalnızca TAMAMLANMIŞ işlemleri görür. Onay bekleyen (PENDING_OTP) ya da iptal edilen bir
+     * transferin alıcının hareketlerinde "+50.000" görünmesi "parayı yolladım" dolandırıcılığına malzeme olurdu.
      *
      * <p><b>Gün 11, N+1 düzeltmesi:</b> {@code join fetch} ile iki hesap AYNI sorguda gelir. Önceden (Gün 10) her işlem
      * alan nesnesine çevrilirken {@code fromAccount.getIban()} / {@code toAccount.getIban()} lazy proxy'leri ayrı ayrı
@@ -75,7 +79,8 @@ interface TransactionJpaRepository extends JpaRepository<TransactionEntity, UUID
             select t from TransactionEntity t
             join fetch t.fromAccount
             join fetch t.toAccount
-            where t.fromAccount.id = :accountId or t.toAccount.id = :accountId
+            where t.fromAccount.id = :accountId
+               or (t.toAccount.id = :accountId and t.status = com.securebank.core.model.TransactionStatus.COMPLETED)
             order by t.createdAt desc, t.id""")
     List<TransactionEntity> findByAccountId(@Param("accountId") UUID accountId);
 
@@ -87,11 +92,13 @@ interface TransactionJpaRepository extends JpaRepository<TransactionEntity, UUID
     @EntityGraph(attributePaths = {"fromAccount", "toAccount"})
     @Query(value = """
             select t from TransactionEntity t
-            where (t.fromAccount.id = :accountId or t.toAccount.id = :accountId)
+            where (t.fromAccount.id = :accountId
+                   or (t.toAccount.id = :accountId and t.status = com.securebank.core.model.TransactionStatus.COMPLETED))
               and t.createdAt >= :from and t.createdAt < :to""",
             countQuery = """
             select count(t) from TransactionEntity t
-            where (t.fromAccount.id = :accountId or t.toAccount.id = :accountId)
+            where (t.fromAccount.id = :accountId
+                   or (t.toAccount.id = :accountId and t.status = com.securebank.core.model.TransactionStatus.COMPLETED))
               and t.createdAt >= :from and t.createdAt < :to""")
     Page<TransactionEntity> findPage(@Param("accountId") UUID accountId, @Param("from") Instant from,
             @Param("to") Instant to, Pageable pageable);
@@ -125,7 +132,8 @@ interface TransactionJpaRepository extends JpaRepository<TransactionEntity, UUID
             where (t.fromAccount.id = :accountId or t.toAccount.id = :accountId)
               and t.status = com.securebank.core.model.TransactionStatus.COMPLETED
               and t.createdAt >= :from and t.createdAt < :to
-            order by t.amount desc, t.createdAt desc, t.id""")
+            order by case when t.toAccount.id = :accountId then coalesce(t.creditedAmount, t.amount)
+                          else t.amount end desc, t.createdAt desc, t.id""")
     List<TransactionEntity> findTopCompleted(@Param("accountId") UUID accountId, @Param("from") Instant from,
             @Param("to") Instant to, Pageable pageable);
 

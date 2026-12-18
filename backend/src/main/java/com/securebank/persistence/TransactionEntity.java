@@ -62,6 +62,10 @@ class TransactionEntity implements Persistable<UUID> {
     @Column(name = "fx_rate", precision = 20, scale = 8)
     private BigDecimal fxRate;
 
+    /** Gün 17 fix (V7): tamamlanma anı. Doğrudan tamamlanan işlemde created_at ile aynı; OTP'lide onay anı. */
+    @Column(name = "completed_at")
+    private Instant completedAt;
+
     @Column(name = "idempotency_key", length = 100, unique = true)
     private String idempotencyKey;
 
@@ -113,6 +117,7 @@ class TransactionEntity implements Persistable<UUID> {
             entity.fxRate = tx.fxRate();
         }
         entity.createdAt = tx.createdAt();
+        entity.completedAt = tx.status() == TransactionStatus.COMPLETED ? tx.createdAt() : null;
         return entity;
     }
 

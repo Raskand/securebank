@@ -8,6 +8,7 @@ import java.time.Duration;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
@@ -36,7 +37,6 @@ public class OtpService {
     public static final Duration TTL = Duration.ofMinutes(3);
     public static final int MAX_ATTEMPTS = 3;
     public static final int MAX_SENDS = 3;
-    private static final Duration COUNTER_TTL = Duration.ofMinutes(30);
 
     /** Dönüş: -1 doğru (kod silindi), -2 kod yok (süresi doldu), n ≥ 1 hatalı deneme sayısı (n ≥ 3: kod silindi). */
     private static final RedisScript<Long> VERIFY = new DefaultRedisScript<>("""
@@ -55,10 +55,18 @@ public class OtpService {
     private final StringRedisTemplate redis;
     private final OtpSender sender;
     private final SecureRandom random = new SecureRandom();
+    /**
+     * Gün 17 fix: sayaçlar (hatalı deneme, gönderim) İŞLEMİN ömrü kadar yaşar. Önceden 30 dk'ydı ve işlem süresizdi:
+     * iki yanlıştan sonra yarım saat bekleyen üç yeni hak alıyordu. Artık işlem de bu sürede iptal ediliyor
+     * ({@code TransferApplicationService.expireIfTooOld}); sayaç işlemden önce silinemez.
+     */
+    private final Duration counterTtl;
 
-    public OtpService(StringRedisTemplate redis, OtpSender sender) {
+    public OtpService(StringRedisTemplate redis, OtpSender sender,
+            @Value("${securebank.transfers.otp-pending-max-age:10m}") Duration pendingMaxAge) {
         this.redis = redis;
         this.sender = sender;
+        this.counterTtl = pendingMaxAge.plusMinutes(1);
     }
 
     /** Yeni kod üret, sakla, gönder. Önceki kod geçersiz olur. @throws OtpResendLimitException 3 gönderim aşıldı */
@@ -66,7 +74,7 @@ public class OtpService {
         UUID id = transfer.id();
         try {
             Long sends = redis.opsForValue().increment(key(id) + ":sends");
-            redis.expire(key(id) + ":sends", COUNTER_TTL);
+            redis.expire(key(id) + ":sends", counterTtl);
             if (sends != null && sends > MAX_SENDS) {
                 throw new OtpResendLimitException();
             }
@@ -84,7 +92,7 @@ public class OtpService {
         Long result;
         try {
             result = redis.execute(VERIFY, List.of(key(id), key(id) + ":wrong"), hash(id, code),
-                    String.valueOf(MAX_ATTEMPTS), String.valueOf(COUNTER_TTL.toSeconds()));
+                    String.valueOf(MAX_ATTEMPTS), String.valueOf(counterTtl.toSeconds()));
         } catch (DataAccessException e) {
             throw new OtpUnavailableException(e);
         }
