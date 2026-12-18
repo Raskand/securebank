@@ -97,4 +97,44 @@ class TransferValidatorTest {
         empty.close();
         assertEquals(FailureReason.ACCOUNT_NOT_ACTIVE, reasonOf(validator.validate(empty, to, tl("1.00"))));
     }
+
+    // ---- Gün 17: dövizli transfer ----
+
+    private Account usdAccount() {
+        return Account.open("TR120004600011888000012345", User.create("x", "hash", Role.CUSTOMER),
+                Currency.getInstance("USD"));
+    }
+
+    private static Money usd(String amount) {
+        return Money.of(amount, "USD");
+    }
+
+    @Test
+    void dovizliGecerliTransferdeIhlalYok() {
+        assertTrue(validator.validateConversion(from, usdAccount(), tl("34.50"), usd("1.00")).isEmpty());
+    }
+
+    @Test
+    void dovizliKarsiTutarAliciParaBirimindeOlmali() {
+        assertEquals(FailureReason.CURRENCY_MISMATCH,
+                reasonOf(validator.validateConversion(from, usdAccount(), tl("34.50"), tl("1.00"))));
+    }
+
+    @Test
+    void dovizliAyniParaBirimliHesaplarArasindaKullanilamaz() {
+        assertEquals(FailureReason.CURRENCY_MISMATCH,
+                reasonOf(validator.validateConversion(from, to, tl("1.00"), usd("1.00"))));
+    }
+
+    @Test
+    void dovizliBakiyeGonderilenTutarUzerinden() {
+        assertEquals(FailureReason.INSUFFICIENT_BALANCE,
+                reasonOf(validator.validateConversion(from, usdAccount(), tl("100.01"), usd("3.00"))));
+    }
+
+    @Test
+    void dovizliSiraAyni_once_istek() {
+        assertEquals(FailureReason.INVALID_AMOUNT,
+                reasonOf(validator.validateConversion(from, usdAccount(), tl("0"), usd("1.00"))));
+    }
 }

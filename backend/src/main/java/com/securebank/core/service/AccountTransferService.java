@@ -10,6 +10,7 @@ import com.securebank.core.repository.AccountRepository;
 import com.securebank.core.repository.TransactionRepository;
 import com.securebank.core.transfer.TransferValidator;
 import com.securebank.core.transfer.TransferViolation;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.util.Objects;
 
@@ -89,6 +90,34 @@ public class AccountTransferService {
         accounts.save(from);
         accounts.save(to);
         Transaction tx = Transaction.completed(from.getIban(), to.getIban(), amount, description, clock.instant());
+        transactions.save(tx);
+        audit.record("TRANSFER", tx);
+        return tx;
+    }
+
+    /**
+     * Gün 17: dövizli transfer. Gönderenden {@code debited} (onun para biriminde) çekilir, alıcıya {@code credited}
+     * (alıcının para biriminde) yatar. Kur ve karşı tutar dışarıdan gelir: bu katman kur servisini bilmez, uygulama
+     * katmanı kuru DB kilitlerinden ÖNCE alır (dış servis çağrısı satır kilidi tutarken yapılmaz).
+     */
+    public Transaction transferConverted(String fromIban, String toIban, Money debited, Money credited,
+                                         BigDecimal fxRate, String description) {
+        validator.validateRequest(fromIban, toIban, debited).ifPresent(v -> {
+            throw new TransferRejectedException(v.reason(), v.message());
+        });
+        Account from = accounts.findById(fromIban).orElseThrow(() -> new AccountNotFoundException(fromIban));
+        Account to = accounts.findById(toIban).orElseThrow(() -> new AccountNotFoundException(toIban));
+        validator.validateConversion(from, to, debited, credited).ifPresent(v -> {
+            throw toException(v, from, to);
+        });
+
+        from.withdraw(debited);
+        to.deposit(credited);
+
+        accounts.save(from);
+        accounts.save(to);
+        Transaction tx = Transaction.completedConverted(from.getIban(), to.getIban(), debited, credited, fxRate,
+                description, clock.instant());
         transactions.save(tx);
         audit.record("TRANSFER", tx);
         return tx;

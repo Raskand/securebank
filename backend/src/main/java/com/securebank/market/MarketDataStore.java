@@ -122,6 +122,21 @@ public class MarketDataStore {
         return result;
     }
 
+    /**
+     * Gün 17: bir çiftin en güncel kuru (SOAP kur servisi buradan okur). Tablo çiftleri {@link FxPair} yönünde tutar;
+     * ters yön (TRY→USD) çağıranın işi.
+     */
+    public Optional<StoredRate> latestRate(String base, String quote) {
+        return jdbc.query("""
+                SELECT rate, rate_date, source FROM fx_rates
+                WHERE base = ? AND quote = ? ORDER BY rate_date DESC LIMIT 1""",
+                (rs, n) -> new StoredRate(rs.getBigDecimal("rate"), rs.getObject("rate_date", LocalDate.class),
+                        rs.getString("source")), base, quote).stream().findFirst();
+    }
+
+    public record StoredRate(BigDecimal rate, LocalDate date, String source) {
+    }
+
     /** Aktif hisselerin son fiyatları, endeks sırasıyla (henüz hiç fiyatı olmayan sembol listede yok). */
     public List<StockRow> stocks() {
         return jdbc.query("""

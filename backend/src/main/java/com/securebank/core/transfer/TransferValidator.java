@@ -56,6 +56,34 @@ public final class TransferValidator {
         return Optional.empty();
     }
 
+    /**
+     * Gün 17: dövizli transfer kuralları. Gönderilen tutar gönderenin, karşı tutar alıcının para biriminde olmalı;
+     * diğer kurallar (aynı hesap, tutar, hesap durumu, bakiye) aynı ve aynı sırada.
+     */
+    public Optional<TransferViolation> validateConversion(Account from, Account to, Money debited, Money credited) {
+        Objects.requireNonNull(from, "from");
+        Objects.requireNonNull(to, "to");
+        Objects.requireNonNull(credited, "credited");
+        Optional<TransferViolation> request = validateRequest(from.getIban(), to.getIban(), debited);
+        if (request.isPresent()) {
+            return request;
+        }
+        if (!credited.isPositive()) {
+            return violation(FailureReason.INVALID_AMOUNT, "Karşı tutar sıfırdan büyük olmalı");
+        }
+        if (!from.getCurrency().equals(debited.currency()) || !to.getCurrency().equals(credited.currency())
+                || from.getCurrency().equals(to.getCurrency())) {
+            return violation(FailureReason.CURRENCY_MISMATCH, "Para birimleri uyuşmuyor");
+        }
+        if (!from.getStatus().allowsTransactions() || !to.getStatus().allowsTransactions()) {
+            return violation(FailureReason.ACCOUNT_NOT_ACTIVE, "Hesaplardan biri işleme kapalı");
+        }
+        if (!from.canWithdraw(debited)) {
+            return violation(FailureReason.INSUFFICIENT_BALANCE, "Yetersiz bakiye");
+        }
+        return Optional.empty();
+    }
+
     private static Optional<TransferViolation> violation(FailureReason reason, String message) {
         return Optional.of(new TransferViolation(reason, message));
     }

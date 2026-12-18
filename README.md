@@ -140,6 +140,20 @@ yakalanır. Dev profilinde Flyway `db/demo` klasörünü de yükler, `DevDataSee
 - **İkinci savunma hattı:** `transactions.idempotency_key` UNIQUE. Redis'e ulaşılamazsa transfer durmaz; aynı anahtarla eşzamanlı iki istekten ikincisinin commit'i UNIQUE'e takılıp geri alınır ve kazananın sonucu döner.
 - Dakikalık sınır: kullanıcı başına 10 transfer denemesi (sabit pencere, `INCR rl:transfer:<kullanıcı>:<dakika>` + 60 sn `EXPIRE`). Aşılırsa 429 + `Retry-After` (pencerenin bitimine kalan saniye). Redis yoksa sınır uygulanmaz (fail-open).
 
+## SOAP kur servisi ve döviz transferi (Gün 17)
+
+- **Contract-first:** sözleşme `backend/src/main/resources/xsd/exchange-rates.xsd`. Java sınıfları derlemede üretilir (`jaxb2-maven-plugin`, xjc → `target/generated-sources/jaxb`), WSDL de aynı XSD'den: `GET /ws/exchangeRates.wsdl`.
+- Uç: `POST /ws`, gövde `<GetExchangeRateRequest><from>USD</from><to>TRY</to></GetExchangeRateRequest>` → kur (8 hane), tarih, kaynak. Kur yoksa `<soap:Fault>` (Client). Kaynak saatlik toplanan `fx_rates` tablosu; ters yön (TRY→USD) 1 ÷ kur.
+- İstemci: `ExchangeRateClient` (`WebServiceTemplate` + JAXB), bağlantı 2 sn / okuma 5 sn zaman aşımı. Adres `FX_SOAP_URL`; boşsa uygulamanın kendi `/ws`'i.
+- Önbellek: `FxRateService.rate` `@Cacheable("fxRates")`, Redis'te `fxRates::USD-TRY`, 5 dk. Hata önbelleğe yazılmaz.
+- **Döviz transferi:** kendi hesaplarım arasında farklı para birimi (USD → TRY). Tutar gönderenin para biriminde; kur DB kilitlerinden önce alınır, karşı tutar alıcının kuruşuna HALF_EVEN yuvarlanır. İşlem kaydında `credited_amount`, `credited_currency`, `fx_rate` (V5); alıcının ekstresinde gelen tutar karşı tutar. Başkasının farklı para birimli hesabına transfer 422 `CURRENCY_MISMATCH`; kur alınamazsa 503 `FX_RATE_UNAVAILABLE` (para hareket etmez).
+- Önizleme: `GET /api/fx/quote?from=USD&to=TRY&amount=100.00` → kur + karşı tutar.
+
+```bash
+curl -s localhost:8080/ws/exchangeRates.wsdl | head
+curl -s -H 'Content-Type: text/xml' localhost:8080/ws -d '<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:fx="http://securebank.com/ws/fx"><soapenv:Body><fx:GetExchangeRateRequest><fx:from>USD</fx:from><fx:to>TRY</fx:to></fx:GetExchangeRateRequest></soapenv:Body></soapenv:Envelope>'
+```
+
 ## REST API (Gün 9)
 
 Swagger UI: http://localhost:8080/swagger-ui.html · OpenAPI: `/v3/api-docs`

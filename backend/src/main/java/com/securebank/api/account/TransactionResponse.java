@@ -9,10 +9,13 @@ import java.util.UUID;
 @JsonInclude(JsonInclude.Include.NON_NULL) // açıklama yoksa alan hiç yazılmaz: önyüzde `z.string().optional()`, null değil
 public record TransactionResponse(
         UUID id, String fromIban, String toIban, MoneyResponse amount, String status, String createdAt,
-        String description) {
+        String description, MoneyResponse creditedAmount, String fxRate) {
 
+    /** Gün 17: dövizli işlemde alıcıya geçen tutar ve kur (aynı para biriminde alanlar yok). */
     public static TransactionResponse from(Transaction tx) {
         return new TransactionResponse(tx.id(), tx.fromIban(), tx.toIban(), MoneyResponse.from(tx.amount()),
-                tx.status().name(), tx.createdAt().toString(), tx.description());
+                tx.status().name(), tx.createdAt().toString(), tx.description(),
+                tx.credited() == null ? null : MoneyResponse.from(tx.credited()),
+                tx.fxRate() == null ? null : tx.fxRate().toPlainString());
     }
 }

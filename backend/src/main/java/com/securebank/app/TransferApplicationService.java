@@ -25,11 +25,13 @@ public class TransferApplicationService {
     private final IdempotencyRecords records;
     private final CurrentUserProvider currentUser;
     private final TransferRateLimiter rateLimiter;
+    private final FxRateService fxRates;
 
     public TransferApplicationService(TransferExecutor executor, TransactionRepository transactions,
             AccountApplicationService accountService, IdempotencyStore idempotency, IdempotencyRecords records,
-            CurrentUserProvider currentUser, TransferRateLimiter rateLimiter) {
+            CurrentUserProvider currentUser, TransferRateLimiter rateLimiter, FxRateService fxRates) {
         this.currentUser = currentUser;
+        this.fxRates = fxRates;
         this.rateLimiter = rateLimiter;
         this.executor = executor;
         this.transactions = transactions;
@@ -60,10 +62,22 @@ public class TransferApplicationService {
         }
         // Gönderen hesap OTURUMDAKİ kullanıcının olmalı; değilse 404 (IDOR). Alıcı bankadaki herhangi bir hesap.
         Account from = accountService.ownedAccount(command.fromIban());
+        TransferCommand owned = new TransferCommand(from.getIban(), command.toIban(), command.amount(),
+                command.description());
         try {
-            return executor.transfer(
-                    new TransferCommand(from.getIban(), command.toIban(), command.amount(), command.description()),
-                    idempotencyKey, requestHash);
+            // Gün 17: kendi hesaplarım arasında farklı para birimi → döviz. Kur DB kilitlerinden ÖNCE alınır (dış
+            // servis çağrısı satır kilidi tutarken yapılmaz). Başkasının farklı para birimli hesabına transfer yine
+            // 422 CURRENCY_MISMATCH (yalnızca hesaplar arası döviz bozdurma destekleniyor).
+            Optional<Account> myTarget = ownedOrEmpty(command.toIban())
+                    .filter(to -> !to.getCurrency().equals(from.getCurrency())
+                            && command.amount().currency().equals(from.getCurrency()));
+            if (myTarget.isPresent()) {
+                FxQuote quote = fxRates.rate(from.getCurrency().getCurrencyCode(),
+                        myTarget.get().getCurrency().getCurrencyCode());
+                return executor.transferConverted(owned, quote.convert(command.amount()), quote.rate(),
+                        idempotencyKey, requestHash);
+            }
+            return executor.transfer(owned, idempotencyKey, requestHash);
         } catch (DataIntegrityViolationException e) {
             // İkinci savunma hattı (Gün 17): Redis devre dışıyken aynı anahtarla eşzamanlı iki istek ikisi de buraya
             // gelebilir. İkincinin commit'i uq_transactions_idempotency_key'e takıldı ve GERİ ALINDI (para hareket
@@ -86,6 +100,14 @@ public class TransferApplicationService {
         return transactions.findById(id)
                 .filter(t -> isMine(t.fromIban()) || isMine(t.toIban()))
                 .orElseThrow(() -> new TransferNotFoundException(id));
+    }
+
+    private Optional<Account> ownedOrEmpty(String iban) {
+        try {
+            return Optional.of(accountService.ownedAccount(iban));
+        } catch (AccountNotFoundException e) {
+            return Optional.empty();
+        }
     }
 
     private boolean isMine(String iban) {
