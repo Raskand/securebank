@@ -77,8 +77,8 @@ services:
     container_name: securebank-kafka-init
     depends_on:
       kafka: { condition: service_healthy }
-    entrypoint: ["/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "kafka:19092", "--create", "--if-not-exists",
-                 "--topic", "transfers", "--partitions", "3", "--replication-factor", "1"]
+    # transfers + bildirim servisinin dead letter topic'i (Gün 19, Gün 18 denetimi Sorun 4), aynı partition sayısı
+    entrypoint: ["/bin/sh", "-c", "for t in transfers transfers.DLT; do /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:19092 --create --if-not-exists --topic $$t --partitions 3 --replication-factor 1 || exit 1; done"]
     restart: "no"
 
   # ===== Gün 19: uygulamalar (her biri kendi multi-stage Dockerfile'ıyla) =====
