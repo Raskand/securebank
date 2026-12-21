@@ -759,4 +759,42 @@ describe('Gün 17: döviz önizlemesi ve transfer sınırı', () => {
     await expectAlert('Kur değişti, transfer yapılmadı');
     expect(posts[0]?.body).toMatchObject({ expectedFxRate: '0.02898551' });
   });
+
+  it('Gün 18: onay penceresinde kur ve hesaba geçecek tutar görünür', async () => {
+    renderTransfer();
+    const user = userEvent.setup();
+    await screen.findByRole('form', { name: 'Transfer formu' });
+    await user.type(screen.getByLabelText('Alıcı IBAN'), IBANS.USD);
+    await user.type(screen.getByLabelText('Tutar'), '345');
+    await within(await screen.findByRole('region', { name: 'Döviz önizlemesi' })).findByText(
+      /\$10,00/,
+    );
+    await user.click(screen.getByRole('button', { name: 'Devam et' }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('1 TRY = 0.02898551 USD')).toBeInTheDocument();
+    expect(within(dialog).getByText('Hesaba geçecek')).toBeInTheDocument();
+    expect(within(dialog).getByText(/\$10,00/)).toBeInTheDocument();
+  });
+
+  it('Gün 18: kur alınamazsa dövizli transfer gönderilmez', async () => {
+    server.use(
+      http.get('*/api/fx/quote', () =>
+        HttpResponse.json(
+          { status: 503, code: 'FX_RATE_UNAVAILABLE' },
+          { status: 503, headers: { 'Content-Type': 'application/problem+json' } },
+        ),
+      ),
+    );
+    renderTransfer();
+    const user = userEvent.setup();
+    await screen.findByRole('form', { name: 'Transfer formu' });
+    await user.type(screen.getByLabelText('Alıcı IBAN'), IBANS.USD);
+    await user.type(screen.getByLabelText('Tutar'), '345');
+    await user.click(screen.getByRole('button', { name: 'Devam et' }));
+
+    expect(await screen.findByText(/Güncel kur alınamadı/)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(posts).toHaveLength(0);
+  });
 });

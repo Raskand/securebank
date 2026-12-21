@@ -5,6 +5,7 @@ import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
+import type { FxQuote } from '../../domain/fx';
 import type { CreateTransferRequest } from '../../domain/transfer';
 import { IbanText } from '../../shared/ui/IbanText';
 import { MoneyText } from '../../shared/ui/MoneyText';
@@ -14,6 +15,8 @@ type Props = {
   pending: boolean;
   /** Sonucu belirsiz bir önceki istek var ve bu istek ondan farklı içerikte. */
   uncertainWarning?: boolean;
+  /** Gün 18: dövizli transfer: onaylanan kur ve alıcı hesaba geçecek tutar. */
+  fx?: FxQuote | undefined;
   onConfirm: () => void;
   onCancel: () => void;
 };
@@ -23,6 +26,7 @@ export function TransferConfirmDialog({
   request,
   pending,
   uncertainWarning = false,
+  fx,
   onConfirm,
   onCancel,
 }: Props) {
@@ -60,6 +64,18 @@ export function TransferConfirmDialog({
             <dd className="text-lg font-semibold">
               <MoneyText money={request.amount} />
             </dd>
+            {fx?.converted && (
+              <>
+                <dt className="text-fg-muted">Kur</dt>
+                <dd>
+                  1 {fx.from} = {fx.rate} {fx.to}
+                </dd>
+                <dt className="text-fg-muted">Hesaba geçecek</dt>
+                <dd className="font-semibold">
+                  <MoneyText money={fx.converted} />
+                </dd>
+              </>
+            )}
             {request.description && (
               <>
                 <dt className="text-fg-muted">Açıklama</dt>
