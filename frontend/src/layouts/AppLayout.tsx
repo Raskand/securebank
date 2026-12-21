@@ -114,7 +114,9 @@ export function AppLayout() {
   return (
     <Box sx={{ display: 'flex', minHeight: '100vh' }}>
       <SessionWatcher />
-      <AppBar position="fixed" sx={{ zIndex: (t) => t.zIndex.drawer + 1 }}>
+      {/* Gün 18: yazdırırken (dekont) üst bar, menü ve boşluğu basılmaz. displayPrint: MUI'nin kendi stiliyle aynı
+          katmanda; Tailwind'in print:hidden'ı MUI'nin display kuralına yenilebiliyor (katmansız CSS önce gelir) */}
+      <AppBar position="fixed" sx={{ zIndex: (t) => t.zIndex.drawer + 1, displayPrint: 'none' }}>
         <Toolbar sx={{ minHeight: { xs: 64 }, px: { xs: 2, md: 3 }, gap: 1 }}>
           <IconButton
             color="inherit"
@@ -169,7 +171,10 @@ export function AppLayout() {
         </Toolbar>
       </AppBar>
 
-      <Box component="aside" sx={{ width: { md: DRAWER_WIDTH }, flexShrink: { md: 0 } }}>
+      <Box
+        component="aside"
+        sx={{ width: { md: DRAWER_WIDTH }, flexShrink: { md: 0 }, displayPrint: 'none' }}
+      >
         {/* Mobil: açılır-kapanır menü */}
         <Drawer
           variant="temporary"
@@ -197,8 +202,8 @@ export function AppLayout() {
       </Box>
 
       {/* İçerik alanı: yerleşim Tailwind ile */}
-      <main className="min-w-0 flex-1 px-4 py-6 md:px-8 md:py-8">
-        <Toolbar sx={{ minHeight: { xs: 64 } }} />
+      <main className="min-w-0 flex-1 px-4 py-6 md:px-8 md:py-8 print:p-0">
+        <Toolbar sx={{ minHeight: { xs: 64 }, displayPrint: 'none' }} />
         <div className="mx-auto max-w-5xl">
           <Outlet />
         </div>

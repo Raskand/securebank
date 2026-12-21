@@ -145,7 +145,7 @@ describe('Roller (Gün 15)', () => {
 
     const error: unknown = await services
       .resolve(Tokens.admin)
-      .freeze(IBANS.TRY)
+      .freeze(IBANS.TRY, 'Doğrudan çağrı denemesi')
       .catch((e: unknown) => e);
 
     expect(isAppError(error) && error.kind === 'api' && error.status).toBe(403);
@@ -157,10 +157,13 @@ describe('Roller (Gün 15)', () => {
 
     const nav = await screen.findByRole('navigation', { name: 'Ana menü' });
     expect(nav).toHaveTextContent('Admin');
-    await user.type(await screen.findByLabelText('IBAN'), IBANS.USD);
-    await user.click(screen.getByRole('button', { name: 'Dondur' }));
+    await user.type(await screen.findByLabelText('IBAN veya kullanıcı adı'), IBANS.USD);
+    await user.click(await screen.findByRole('button', { name: /^Dondur: TR56/ }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText(/Gerekçe/), 'Şüpheli işlem incelemesi');
+    await user.click(within(dialog).getByRole('button', { name: 'Dondur' }));
 
-    expect(await screen.findByText(/hesabı donduruldu/)).toHaveTextContent('TR56 ****');
+    expect(await screen.findByText(/hesabı: Bloke/)).toHaveTextContent('TR56 ****');
   });
 });
 
