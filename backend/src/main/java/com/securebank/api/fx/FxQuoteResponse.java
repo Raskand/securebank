@@ -9,5 +9,13 @@ import com.securebank.api.common.MoneyResponse;
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record FxQuoteResponse(String from, String to, String rate, String rateDate, MoneyResponse amount,
-        MoneyResponse converted) {
+        MoneyResponse converted, Boolean stale) {
+
+    /**
+     * Gün 19: kur servisi erişilemezken son başarılı kur döndüyse {@code true}; taze kurda alan yok (NON_NULL). Önyüz
+     * kullanıcıya "son bilinen kur" diyebilir.
+     */
+    public static Boolean staleFlag(boolean fallback) {
+        return fallback ? Boolean.TRUE : null;
+    }
 }

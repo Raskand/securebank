@@ -10,6 +10,7 @@ import org.springframework.core.env.Environment;
 import org.springframework.oxm.jaxb.Jaxb2Marshaller;
 import org.springframework.stereotype.Component;
 import org.springframework.ws.WebServiceException;
+import org.springframework.ws.soap.client.SoapFaultClientException;
 import org.springframework.ws.client.core.WebServiceTemplate;
 import org.springframework.ws.transport.http.HttpUrlConnectionMessageSender;
 
@@ -54,9 +55,12 @@ public class ExchangeRateClient {
             GetExchangeRateResponse response = (GetExchangeRateResponse) template.marshalSendAndReceive(url(), request);
             return new FxQuote(response.getFrom(), response.getTo(), response.getRate(),
                     response.getRateDate().toGregorianCalendar().toZonedDateTime().toLocalDate(), response.getSource());
+        } catch (SoapFaultClientException e) {
+            // Gün 19: servis ÇALIŞIYOR ve "bu çiftin kuru yok" dedi: iş sonucu. Devre kesicide hata sayılmaz.
+            throw new FxRateUnavailableException(from, to, e, false);
         } catch (WebServiceException e) {
-            // SOAP Fault (bilinmeyen çift), bağlantı hatası, zaman aşımı: hepsi "kur şu an yok"
-            throw new FxRateUnavailableException(from, to, e);
+            // Bağlantı hatası, zaman aşımı, 5xx: teknik arıza. Devre kesici bunları sayar.
+            throw new FxRateUnavailableException(from, to, e, true);
         }
     }
 

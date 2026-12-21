@@ -1,8 +1,12 @@
 package com.securebank.app;
 
 import com.securebank.ws.fx.ExchangeRateClient;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 
@@ -19,23 +23,53 @@ import org.springframework.stereotype.Service;
  *
  * <p><b>Neden 5 dk?</b> Kaynak kurlar saatlik güncelleniyor; 5 dk, SOAP çağrısını dakikada bir çifte indirir ve
  * kullanıcının önizlemede gördüğü kurla transferdeki kurun farklı olma ihtimalini küçük tutar.
+ *
+ * <p><b>Gün 19: devre kesici + fallback.</b> Çağrı {@code fxCircuitBreaker}'dan geçer ({@code FxCircuitBreakerConfig}).
+ * Teknik arızada ya da devre açıkken SON BAŞARILI kur ({@link LastKnownRates}, en fazla 1 saatlik) döner; o da yoksa
+ * 503. Fallback kur önbelleğe yazılmaz ({@code unless}): servis düzelir düzelmez taze kura dönülür. Dövizli transfer
+ * fallback kurla da yapılabilir; kullanıcı önizlemede aynı kuru görür ({@code expectedFxRate} tutarlılığı korur).
  */
 @Service
 public class FxRateService {
 
     public static final String CACHE = "fxRates";
+    private static final Logger log = LoggerFactory.getLogger(FxRateService.class);
 
     private final ExchangeRateClient client;
+    private final CircuitBreaker breaker;
+    private final LastKnownRates lastKnown;
 
-    public FxRateService(ExchangeRateClient client) {
+    public FxRateService(ExchangeRateClient client, CircuitBreaker fxCircuitBreaker, LastKnownRates lastKnown) {
         this.client = client;
+        this.breaker = fxCircuitBreaker;
+        this.lastKnown = lastKnown;
     }
 
-    @Cacheable(cacheNames = CACHE, key = "#from + '-' + #to")
+    @Cacheable(cacheNames = CACHE, key = "#from + '-' + #to", unless = "#result.fallback()")
     public FxQuote rate(String from, String to) {
         if (from.equals(to)) {
             return new FxQuote(from, to, BigDecimal.ONE, LocalDate.now(), "IDENTITY");
         }
-        return client.getRate(from, to);
+        try {
+            FxQuote fresh = breaker.executeSupplier(() -> client.getRate(from, to));
+            lastKnown.remember(fresh);
+            return fresh;
+        } catch (CallNotPermittedException e) {
+            return fallback(from, to, e);
+        } catch (FxRateUnavailableException e) {
+            if (!e.isTechnical()) {
+                throw e; // "bu kur yok": eski bir kur da doğru cevap olmaz
+            }
+            return fallback(from, to, e);
+        }
+    }
+
+    private FxQuote fallback(String from, String to, RuntimeException cause) {
+        FxQuote last = lastKnown.find(from, to)
+                .orElseThrow(() -> cause instanceof FxRateUnavailableException fx ? fx
+                        : new FxRateUnavailableException(from, to, cause));
+        log.warn("Kur servisi kullanılamıyor ({}); {}-{} için son bilinen kur kullanılıyor", breaker.getState(), from,
+                to);
+        return last;
     }
 }
