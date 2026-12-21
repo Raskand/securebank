@@ -29,16 +29,27 @@ class AdminAndCorsApiTest extends ApiTestSupport {
         return JsonPath.read(response.body(), "$.accessToken");
     }
 
+    private static final String REASON = "{\"reason\":\"Şüpheli işlem incelemesi\"}";
+
     private java.net.http.HttpResponse<String> postAs(String bearer, String path) throws Exception {
+        return postAs(bearer, path, REASON);
+    }
+
+    private java.net.http.HttpResponse<String> postAs(String bearer, String path, String body) throws Exception {
         return send(HttpRequest.newBuilder(uri(path)).header("Authorization", "Bearer " + bearer)
-                .POST(HttpRequest.BodyPublishers.noBody()).build());
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build());
+    }
+
+    private java.net.http.HttpResponse<String> getAs(String bearer, String path) throws Exception {
+        return send(HttpRequest.newBuilder(uri(path)).header("Authorization", "Bearer " + bearer).GET().build());
     }
 
     @Test
     void musteriYoneticiUcunu403Alir() throws Exception {
         Account account = myAccount(TRY, "100.00");
 
-        var response = post("/api/admin/accounts/" + account.getIban() + "/freeze", "");
+        var response = post("/api/admin/accounts/" + account.getIban() + "/freeze", REASON);
 
         assertThat(response.statusCode()).isEqualTo(403);
         assertThat((String) json(response, "$.code")).isEqualTo("FORBIDDEN");
@@ -71,11 +82,68 @@ class AdminAndCorsApiTest extends ApiTestSupport {
         var active = postAs(admin, "/api/admin/accounts/" + mine.getIban() + "/unfreeze");
         assertThat((String) json(active, "$.status")).isEqualTo("ACTIVE");
         // Gün 15 fix: yönetici işlemleri audit'te (işlemle aynı transaction'da), IBAN maskeli
+        // Gün 18: gerekçe de denetimde
         assertThat(jdbc.queryForList("select action from audit_logs where detail = ? order by id", String.class,
-                "account=" + mine.getId() + ", iban=" + com.securebank.core.model.IbanMask.mask(mine.getIban())))
+                "account=" + mine.getId() + ", iban=" + com.securebank.core.model.IbanMask.mask(mine.getIban())
+                        + ", reason=Şüpheli işlem incelemesi"))
                 .containsExactly("ACCOUNT_FREEZE", "ACCOUNT_UNFREEZE");
         assertThat(jdbc.queryForObject("select count(*) from audit_logs where detail = ?", Integer.class,
                 mine.getIban())).isZero();
+    }
+
+    @Test
+    void gerekcesizDondurma400VeHesapDegismez() throws Exception {
+        Account mine = myAccount(TRY, "100.00");
+
+        var response = postAs(adminToken(), "/api/admin/accounts/" + mine.getIban() + "/freeze", "{\"reason\":\" \"}");
+
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(accounts.findById(mine.getIban()).orElseThrow().getStatus().name()).isEqualTo("ACTIVE");
+    }
+
+    @Test
+    void gerekcedekiSatirSonuDenetimeTekSatirYazilir() throws Exception {
+        Account mine = myAccount(TRY, "100.00");
+
+        var response = postAs(adminToken(), "/api/admin/accounts/" + mine.getIban() + "/freeze",
+                "{\"reason\":\"İnceleme\\nACCOUNT_UNFREEZE sahte\"}");
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(jdbc.queryForObject("select detail from audit_logs where detail like ? order by id desc limit 1",
+                String.class, "account=" + mine.getId() + "%")).endsWith("reason=İnceleme ACCOUNT_UNFREEZE sahte");
+    }
+
+    @Test
+    void yoneticiIbanVeyaKullaniciAdiylaArar() throws Exception {
+        Account mine = myAccount(TRY, "100.00");
+        String admin = adminToken();
+        String ibanPart = mine.getIban().substring(10, 20);
+        String spaced = ibanPart.substring(0, 4) + " " + ibanPart.substring(4);
+
+        var byIban = getAs(admin, "/api/admin/accounts?query=" + spaced.replace(" ", "%20"));
+        var byUser = getAs(admin, "/api/admin/accounts?query=" + me.getUsername().toUpperCase());
+
+        assertThat(byIban.statusCode()).isEqualTo(200);
+        assertThat(JsonPath.<java.util.List<String>>read(byIban.body(), "$[*].iban")).contains(mine.getIban());
+        assertThat(JsonPath.<java.util.List<String>>read(byUser.body(), "$[*].ownerUsername")).containsOnly(me.getUsername());
+        // Bakiye arama sonucunda yok (veri minimizasyonu)
+        assertThat(byUser.body()).doesNotContain("balance");
+    }
+
+    @Test
+    void kisaVeyaJokerAramaHesapListelemez() throws Exception {
+        myAccount(TRY, "100.00");
+        String admin = adminToken();
+
+        assertThat(getAs(admin, "/api/admin/accounts?query=TR").body()).isEqualTo("[]");
+        // "%" LIKE joker karakteri değil, düz metin aranır
+        assertThat(getAs(admin, "/api/admin/accounts?query=%25%25%25").body()).isEqualTo("[]");
+        assertThat(getAs(admin, "/api/admin/accounts?query=___").body()).isEqualTo("[]");
+    }
+
+    @Test
+    void musteriAramaUcunu403Alir() throws Exception {
+        assertThat(get("/api/admin/accounts?query=abc").statusCode()).isEqualTo(403);
     }
 
     @Test

@@ -145,6 +145,6 @@ class AccountControllerWebMvcTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
 
-        verify(adminAccounts, never()).freeze(any());
+        verify(adminAccounts, never()).freeze(any(), any());
     }
 }

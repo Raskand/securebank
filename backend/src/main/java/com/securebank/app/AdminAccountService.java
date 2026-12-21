@@ -6,6 +6,7 @@ import com.securebank.core.model.IbanMask;
 import com.securebank.core.repository.AccountRepository;
 import com.securebank.persistence.AuthAuditLog;
 import java.util.List;
+import java.util.Locale;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,30 +30,53 @@ public class AdminAccountService {
         this.audit = audit;
     }
 
+    /** Gün 18: arama terimi en az bu kadar karakter (tek harfle tüm müşterileri listelemek yok). */
+    public static final int MIN_QUERY = 3;
+    public static final int MAX_RESULTS = 20;
+
+    /**
+     * Gün 18: IBAN ya da kullanıcı adı parçasıyla arama. IBAN boşluklu yazılabilir (önyüz gruplu gösteriyor).
+     * Terim çok kısaysa boş sonuç; en fazla {@value #MAX_RESULTS} hesap.
+     */
+    @Transactional(readOnly = true)
+    public List<Account> search(String query) {
+        String trimmed = query == null ? "" : query.strip();
+        if (trimmed.length() < MIN_QUERY) {
+            return List.of();
+        }
+        String ibanPart = trimmed.replaceAll("\\s+", "").toUpperCase(Locale.ROOT);
+        return accounts.search(ibanPart, trimmed.toLowerCase(Locale.ROOT), MAX_RESULTS);
+    }
+
+    /** Gün 18: gerekçe zorunlu ve denetim kaydına yazılır (kim, ne zaman, hangi hesap, NEDEN). */
     @Transactional
-    public Account freeze(String iban) {
+    public Account freeze(String iban, String reason) {
         Account account = locked(iban);
         account.freeze();
         // audit_logs.detail kuralı: IBAN MASKELİ (V1 şeması); log/denetim kaydı kişisel veri deposu olmasın
         audit.recordInTransaction("ACCOUNT_FREEZE", currentUser.currentUser().getUsername(),
-                auditDetail(account));
+                auditDetail(account, reason));
         return accounts.save(account);
     }
 
     @Transactional
-    public Account unfreeze(String iban) {
+    public Account unfreeze(String iban, String reason) {
         Account account = locked(iban);
         account.activate();
-        audit.recordInTransaction("ACCOUNT_UNFREEZE", currentUser.currentUser().getUsername(), auditDetail(account));
+        audit.recordInTransaction("ACCOUNT_UNFREEZE", currentUser.currentUser().getUsername(),
+                auditDetail(account, reason));
         return accounts.save(account);
     }
 
     /**
      * Gün 15 fix-2: maskeli IBAN tek başına hesabı kesin tanımlamaz (aynı son 4 hane); denetçi için hesabın iç kimliği
-     * (UUID, kişisel veri değil) de yazılır.
+     * (UUID, kişisel veri değil) de yazılır. Gün 18: gerekçe tek satıra indirilir (satır sonuyla sahte kayıt
+     * eklenemesin, log injection) ve DB sütununa (500) sığacak şekilde kesilir.
      */
-    private static String auditDetail(Account account) {
-        return "account=" + account.getId() + ", iban=" + IbanMask.mask(account.getIban());
+    static String auditDetail(Account account, String reason) {
+        String oneLine = reason == null ? "" : reason.replaceAll("\\p{Cntrl}+", " ").strip();
+        String safeReason = oneLine.length() > 200 ? oneLine.substring(0, 200) : oneLine;
+        return "account=" + account.getId() + ", iban=" + IbanMask.mask(account.getIban()) + ", reason=" + safeReason;
     }
 
     private Account locked(String iban) {
