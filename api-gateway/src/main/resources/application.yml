@@ -1,0 +1,47 @@
+# Gün 19: API Gateway. Yerelde 8081 (bank-service 8080'de); compose'da da 8081, dışarıya sadece bu açık.
+server:
+  port: ${SERVER_PORT:8081}
+
+spring:
+  application:
+    name: api-gateway
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+  cloud:
+    gateway:
+      server:
+        webflux:
+          routes:
+            # Sıra önemli: ilk eşleşen rota kazanır. Transfer oluşturma kendi rotasında: sadece ona sınır.
+            - id: transfers-create
+              uri: ${BANK_SERVICE_URL:http://localhost:8080}
+              predicates:
+                - Path=/api/transfers
+                - Method=POST
+              filters:
+                # Token bucket (Redis, Lua betiği, atomik). Saniyede 1 jeton dolar, kova 60 jeton, her istek 6 jeton:
+                # sürekli hızda dakikada 10 istek, art arda en fazla 10. Aşılınca 429.
+                - name: RequestRateLimiter
+                  args:
+                    redis-rate-limiter.replenishRate: ${TRANSFER_RATE_REPLENISH:1}
+                    redis-rate-limiter.burstCapacity: ${TRANSFER_RATE_BURST:60}
+                    redis-rate-limiter.requestedTokens: ${TRANSFER_RATE_COST:6}
+                    key-resolver: "#{@userKeyResolver}"
+            - id: bank-api
+              uri: ${BANK_SERVICE_URL:http://localhost:8080}
+              predicates:
+                - Path=/api/**
+
+securebank:
+  auth:
+    # bank-service ile AYNI anahtar (HS256). Varsayılanı yok: verilmezse gateway açılmaz (dev profili hariç).
+    jwt-secret: ${JWT_SECRET:}
+    issuer: securebank
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

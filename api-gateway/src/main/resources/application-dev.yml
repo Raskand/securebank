@@ -1,0 +1,4 @@
+# Gün 19: SADECE yerel geliştirme (bank-service'in application-dev.yml'ındaki anahtarla aynı)
+securebank:
+  auth:
+    jwt-secret: ${JWT_SECRET:dev-only-jwt-secret-not-for-production-use-0123456789}
