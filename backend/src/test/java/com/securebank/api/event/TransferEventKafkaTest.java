@@ -68,7 +68,7 @@ class TransferEventKafkaTest extends ApiTestSupport {
         Account to = someoneElsesAccount(TRY, "0.00");
 
         var response = post("/api/transfers", transfer(from, to, "250.00"), "Idempotency-Key", UUID.randomUUID().toString());
-        assertThat(response.statusCode()).isEqualTo(422);
+        assertThat(response.statusCode()).isEqualTo(409); // yetersiz bakiye: transaction geri alındı
 
         String fromMask = IbanMask.mask(from.getIban());
         assertThat(readAll(Duration.ofSeconds(3))).noneMatch(r -> r.value().contains(fromMask));
