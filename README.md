@@ -594,6 +594,15 @@ npm run lint && npm run typecheck
 npm run build        # üretim: API_MODE=http; msw/mock modları üretimde reddedilir (fail-closed)
 ```
 
+**Docker (Gün 19):** `frontend/Dockerfile` çok aşamalı (Node 22 ile `npm ci` + `npm run build` → root olmayan
+`nginx-unprivileged`). `nginx/default.conf.template`: SPA fallback (`try_files … /index.html`), `/api/` → `api-gateway`
+(aynı origin: CORS yok, refresh cookie aynı sitede), `/assets/` bir yıl `immutable` (dosya adında içerik hash'i),
+`index.html` ve `config.js` önbelleğe alınmaz. Güvenlik başlıkları (`nginx/security-headers.conf`, her location include
+eder çünkü nginx'te alt bloktaki `add_header` üsttekileri miras almaz): CSP (`script-src 'self'`, inline script yok;
+`style-src` için `'unsafe-inline'` MUI/emotion gereği), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`.
+`config.js` konteyner açılırken ortam değişkenlerinden üretilir (aynı imaj her ortamda). `docker compose up --build` →
+`http://localhost`.
+
 **Dekont ve yönetici ekranı (Gün 18):** `/transfer/:id/receipt` işlem no, tarih, maskeli IBAN'lar, tutar ve durumla;
 "Yazdır" `window.print()` + print CSS (üst bar, menü ve düğmeler basılmaz; MUI bileşenlerinde `displayPrint`, çünkü
 katmansız emotion stili Tailwind'in `print:hidden`'ını ezebiliyor). `/admin` (yalnızca ADMIN): IBAN ya da kullanıcı
