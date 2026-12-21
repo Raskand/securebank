@@ -10,6 +10,7 @@ import java.text.ParseException;
 import java.time.Clock;
 import java.util.Date;
 import java.util.Optional;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -28,6 +29,7 @@ class JwtVerifier {
     private final String issuer;
     private final Clock clock;
 
+    @Autowired // iki kurucu var: Spring'in hangisini kullanacağı açıkça (diğeri testler için, Clock'lu)
     JwtVerifier(@Value("${securebank.auth.jwt-secret}") String secret,
             @Value("${securebank.auth.issuer}") String issuer) {
         this(secret, issuer, Clock.systemUTC());
