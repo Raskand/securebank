@@ -18,6 +18,12 @@ export const CANCELLED_NOTICE =
   '3 kez hatalı kod girildiği için transfer iptal edildi. Hesabından para çıkmadı.';
 
 /**
+ * Gün 18 (Gün 17 fix denetimi, Sorun 3): sayfa açıldığında transfer zaten iptal. Nedenini bilmiyoruz (süre aşımı, başka
+ * sekmede hatalı kod...): "3 hatalı kod" demek yanlış olabilir, nötr metin.
+ */
+export const ALREADY_CANCELLED_NOTICE = 'Bu transfer iptal edilmiş. Hesabından para çıkmadı.';
+
+/**
  * Gün 17: 10.000 TL üstü transferin SMS onayı. Backend: POST /transfers/:id/confirm (doğru → COMPLETED, hatalı → 422 +
  * kalan hak, süre doldu → 410, 3. hata → 409 TRANSFER_CANCELLED), POST /transfers/:id/otp (yeni kod).
  */
@@ -34,10 +40,11 @@ export function TransferOtpPage() {
   return (
     <section className="mx-auto max-w-xl space-y-6">
       {transfer.isPending && <Skeleton variant="rounded" height={280} />}
-      {transfer.isError && (
+      {/* Gün 18: veri varken (ör. doğrulama refetch'i başarısız) adım ekrandan kalkmaz; girilen durum korunur */}
+      {transfer.isError && !transfer.data && (
         <ErrorState error={transfer.error} onRetry={() => void transfer.refetch()} />
       )}
-      {transfer.isSuccess && <OtpStep transfer={transfer.data} refetch={transfer.refetch} />}
+      {transfer.data && <OtpStep transfer={transfer.data} refetch={transfer.refetch} />}
     </section>
   );
 }
@@ -49,7 +56,7 @@ function OtpStep({
   refetch,
 }: {
   transfer: Transfer;
-  refetch: () => Promise<{ data?: Transfer | undefined }>;
+  refetch: () => Promise<{ data?: Transfer | undefined; isError: boolean }>;
 }) {
   const navigate = useNavigate();
   const confirm = useConfirmTransfer(transfer.id);
@@ -73,13 +80,25 @@ function OtpStep({
   if (transfer.status === 'COMPLETED')
     return <Navigate to={`/transfer/${transfer.id}/receipt`} replace />;
   if (transfer.status === 'CANCELLED')
-    return <Navigate to="/transfer" replace state={{ notice: CANCELLED_NOTICE }} />;
+    return <Navigate to="/transfer" replace state={{ notice: ALREADY_CANCELLED_NOTICE }} />;
 
   const handleError = (error: AppError) => {
     if (error.kind !== 'api' || error.status >= 500) {
       // Gün 17 fix: sonuç BELİRSİZ (ağ, zaman aşımı, 5xx): onay sunucuda tamamlanmış olabilir. "Kod kullanılmadı"
       // demek yanlış güvence verirdi (kullanıcı vazgeçip yeniden transfer başlatabilir: çift ödeme). Durum sorulur.
+      // Gün 18: uyarı refetch BAŞLAMADAN görünür (yavaş ağda kullanıcı "ne oldu?" diye beklemesin)
+      setMessage({
+        severity: 'warning',
+        text: 'Onay sonucu doğrulanamadı, transfer durumu kontrol ediliyor…',
+      });
       void refetch().then((result) => {
+        if (result.isError) {
+          setMessage({
+            severity: 'warning',
+            text: 'Onay sonucu doğrulanamadı ve transfer durumu da alınamadı. Yeni transfer başlatmadan önce hesap hareketlerini kontrol et.',
+          });
+          return;
+        }
         if (result.data?.status === 'COMPLETED') {
           void navigate(`/transfer/${transfer.id}/receipt`, { replace: true });
           return;

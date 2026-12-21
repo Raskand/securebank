@@ -19,7 +19,8 @@ import { DailyLimitBar } from '../features/transfer/DailyLimitBar';
 import { transferErrorMessage, UNCERTAIN_MESSAGE } from '../features/transfer/errorMessage';
 import { FAILURE } from '../features/transfer/failureMessages';
 import { FxPreview } from '../features/transfer/FxPreview';
-import { useFxPreview } from '../features/transfer/useFxPreview';
+import { currentQuote, useFxPreview } from '../features/transfer/useFxPreview';
+import type { FxQuote } from '../domain/fx';
 import { TransferConfirmDialog } from '../features/transfer/TransferConfirmDialog';
 import {
   buildTransferFormSchema,
@@ -83,6 +84,8 @@ function TransferForm({ accounts }: { accounts: readonly Account[] }) {
   const [pending, setPending] = useState<{
     request: CreateTransferRequest;
     digest: string | null;
+    /** Gün 18: dövizli transferde onaylanan kur ve karşılığı (dialog'da gösterilir). */
+    fx: FxQuote | undefined;
   } | null>(null);
   const pendingRequest = pending?.request ?? null;
   const [banner, setBanner] = useState<{
@@ -116,11 +119,16 @@ function TransferForm({ accounts }: { accounts: readonly Account[] }) {
   const onValid = async (values: TransferFormValues) => {
     setBanner(null);
     // Gün 17 fix: dövizli transferde gösterilen kur istekte; işlem anında farklıysa 409 FX_RATE_CHANGED
-    const request = toTransferRequest(
-      values,
-      accounts,
-      fxTarget ? fxPreview.quote.data?.rate : undefined,
-    );
+    // Gün 18 (Gün 17 fix denetimi, Sorun 2): kur alınamadıysa ya da önizleme bu tutara ait değilse (debounce /
+    // keepPreviousData) gönderme: expectedFxRate'siz istek kullanıcının görmediği bir kurla işlenirdi.
+    const fxQuote = fxTarget ? currentQuote(fxPreview, values.amount) : undefined;
+    if (fxTarget && !fxQuote) {
+      form.setError('amount', {
+        message: 'Güncel kur alınamadı. Kur önizlemesi görünmeden dövizli transfer gönderilemez.',
+      });
+      return;
+    }
+    const request = toTransferRequest(values, accounts, fxQuote?.rate);
     // Gün 12: günlük limit (limit verisi bu hesabınsa)
     if (limits.data && from && exceedsRemaining(request.amount, limits.data.remainingToday)) {
       form.setError('amount', {
@@ -131,7 +139,11 @@ function TransferForm({ accounts }: { accounts: readonly Account[] }) {
     const salt = idempotency.uncertainSalt;
     try {
       // Özet sadece belirsiz bir önceki istek varsa gerekli (karşılaştırma için, aynı tuzla)
-      setPending({ request, digest: salt ? await requestDigest(request, salt) : null });
+      setPending({
+        request,
+        digest: salt ? await requestDigest(request, salt) : null,
+        fx: fxQuote,
+      });
     } catch {
       // crypto.subtle güvensiz bağlamda (HTTPS/localhost dışı) yok: sessizce hiçbir şey olmaması yerine söyle
       setBanner({
@@ -266,7 +278,7 @@ function TransferForm({ accounts }: { accounts: readonly Account[] }) {
                 onClick={() => {
                   const retry = banner.retry;
                   setBanner(null);
-                  if (retry) setPending({ request: retry, digest: null });
+                  if (retry) setPending({ request: retry, digest: null, fx: undefined });
                 }}
               >
                 Tekrar dene
@@ -389,6 +401,7 @@ function TransferForm({ accounts }: { accounts: readonly Account[] }) {
 
       <TransferConfirmDialog
         request={pendingRequest}
+        fx={pending?.fx}
         pending={mutation.isPending}
         uncertainWarning={pending !== null && idempotency.differsFromUncertain(pending.digest)}
         onConfirm={() => void confirm()}

@@ -5,6 +5,7 @@ import com.securebank.core.model.Account;
 import com.securebank.core.model.Transaction;
 import com.securebank.core.model.TransactionStatus;
 import com.securebank.core.repository.TransactionRepository;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -19,10 +20,13 @@ class JpaTransactionRepository implements TransactionRepository {
 
     private final TransactionJpaRepository transactions;
     private final AccountJpaRepository accounts;
+    /** Gün 18 (Gün 17 fix denetimi önerisi): completed_at uygulamanın saatinden; testte sabitlenebilir. */
+    private final Clock clock;
 
-    JpaTransactionRepository(TransactionJpaRepository transactions, AccountJpaRepository accounts) {
+    JpaTransactionRepository(TransactionJpaRepository transactions, AccountJpaRepository accounts, Clock clock) {
         this.transactions = transactions;
         this.accounts = accounts;
+        this.clock = clock;
     }
 
     @Override
@@ -40,7 +44,7 @@ class JpaTransactionRepository implements TransactionRepository {
     @Transactional
     public boolean transition(UUID id, TransactionStatus expected, TransactionStatus next) {
         // Gün 17 fix: tamamlanma anı kaydedilir; günlük limit onay gününe göre sayılır (V7)
-        Instant completedAt = next == TransactionStatus.COMPLETED ? Instant.now() : null;
+        Instant completedAt = next == TransactionStatus.COMPLETED ? clock.instant() : null;
         return transactions.transition(id, expected, next, completedAt) == 1;
     }
 

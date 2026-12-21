@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
@@ -208,6 +208,47 @@ describe('OTP onay ekranı (Gün 17)', () => {
       expect(router.state.location.pathname).toBe('/transfer');
     });
     expect(await screen.findByText(/onay süresi doldu/)).toBeInTheDocument();
+    expect(screen.queryByText(/3 kez hatalı/)).not.toBeInTheDocument();
+  });
+
+  it('Gün 18: ağ hatasından sonra transfer hâlâ bekliyorsa uyarı çıkar, kod ekranı kalır', async () => {
+    const { user, code } = await startPendingTransfer();
+    server.use(
+      http.post('*/api/transfers/:id/confirm', () => HttpResponse.error(), { once: true }),
+    );
+    await user.click(firstBox());
+    await user.paste(code);
+    await user.click(screen.getByRole('button', { name: 'Onayla' }));
+
+    expect(await screen.findByText(/hâlâ onay bekliyor görünüyor/)).toBeInTheDocument();
+    expect(boxes()).toHaveLength(6);
+  });
+
+  it('Gün 18: doğrulama refetch’i de başarısız olursa adım ekrandan kalkmaz, ayrı uyarı çıkar', async () => {
+    const { user, code } = await startPendingTransfer();
+    server.use(
+      http.post('*/api/transfers/:id/confirm', () => HttpResponse.error(), { once: true }),
+      http.get('*/api/transfers/:id', () => HttpResponse.error()),
+    );
+    await user.click(firstBox());
+    await user.paste(code);
+    await user.click(screen.getByRole('button', { name: 'Onayla' }));
+
+    expect(await screen.findByText(/transfer durumu da alınamadı/)).toBeInTheDocument();
+    expect(boxes()).toHaveLength(6);
+    expect(screen.getByRole('heading', { name: 'Transfer onayı (OTP)' })).toBeInTheDocument();
+  });
+
+  it('Gün 18: açılışta iptal edilmiş transfer nötr metinle forma döner', async () => {
+    const { id } = await startPendingTransfer();
+    const transfer = db.transfers.get(id);
+    if (transfer) db.transfers.set(id, { ...transfer, status: 'CANCELLED' });
+    cleanup(); // yeni sayfa açılışı: önbellek boş, transfer sunucudan iptal olarak gelir
+    renderRoute(`/transfer/${id}/otp`, { container: createHttpTestContainer() });
+
+    expect(
+      await screen.findByText('Bu transfer iptal edilmiş. Hesabından para çıkmadı.'),
+    ).toBeInTheDocument();
     expect(screen.queryByText(/3 kez hatalı/)).not.toBeInTheDocument();
   });
 

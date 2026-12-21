@@ -270,7 +270,7 @@ Swagger UI: http://localhost:8080/swagger-ui.html · OpenAPI: `/v3/api-docs`
 
 ```
 Aggregate  (cost=8.17..8.18 rows=1 width=32)
-  ->  Index Scan using ix_transactions_from_account_created_at on transactions t  (cost=0.14..8.17 rows=1 width=20)
+  ->  Index Scan using ix_transactions_daily_total on transactions t  (cost=0.14..8.17 rows=1 width=20)
         Index Cond: ((from_account_id = '…'::uuid) AND (created_at >= '2026-12-09 21:00:00+00'::timestamp with time zone)
                      AND (created_at < '2026-12-10 21:00:00+00'::timestamp with time zone))
         Filter: ((status)::text = 'COMPLETED'::text)

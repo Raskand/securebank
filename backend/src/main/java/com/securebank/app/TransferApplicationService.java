@@ -148,7 +148,10 @@ public class TransferApplicationService {
             case PENDING_OTP -> { }
             default -> throw new TransferNotPendingException();
         }
-        expireIfTooOld(pending);
+        Optional<Transaction> raced = expireIfTooOld(pending);
+        if (raced.isPresent()) {
+            return finalState(raced.get());
+        }
         OtpService.Verification check = otp.verify(id, code);
         switch (check.outcome()) {
             case EXPIRED -> throw new OtpExpiredException();
@@ -178,7 +181,9 @@ public class TransferApplicationService {
         if (pending.status() != TransactionStatus.PENDING_OTP) {
             throw new TransferNotPendingException();
         }
-        expireIfTooOld(pending);
+        if (expireIfTooOld(pending).isPresent()) {
+            throw new TransferNotPendingException(); // bu arada tamamlandı: yeni kod anlamsız
+        }
         return otp.issue(pending);
     }
 
@@ -187,11 +192,26 @@ public class TransferApplicationService {
      * yeni kod istenip onaylanabiliyor (hazırlık anındaki kurla döviz: bedava opsiyon), deneme sayaçları da Redis'te
      * süresi dolunca sıfırlanıyordu. Süresi geçen işlem iptal edilir; kullanıcı transferi yeniden başlatır.
      */
-    private void expireIfTooOld(Transaction pending) {
-        if (pending.createdAt().plus(pendingMaxAge).isBefore(clock.instant())) {
-            executor.cancelPending(pending);
+    private Optional<Transaction> expireIfTooOld(Transaction pending) {
+        if (!pending.createdAt().plus(pendingMaxAge).isBefore(clock.instant())) {
+            return Optional.empty();
+        }
+        if (executor.cancelPending(pending)) {
             throw new TransferCancelledException(TransferCancelledException.Reason.EXPIRED);
         }
+        // Gün 18 (Gün 17 fix denetimi, Sorun 1): iptal 0 satır güncelledi: tam sınırda başlayan bir onay bizden önce
+        // commit etti (koşullu UPDATE onun commit'ini bekledi). "Süresi doldu, para çıkmadı" demek yanlış olurdu;
+        // güncel durum döner (büyük olasılıkla COMPLETED).
+        return Optional.of(sentByMe(pending.id()));
+    }
+
+    /** Yarışta kazananın sonucu: tamamlandıysa işlem, iptal edildiyse 409. */
+    private static Transaction finalState(Transaction current) {
+        return switch (current.status()) {
+            case COMPLETED -> current;
+            case CANCELLED -> throw new TransferCancelledException(TransferCancelledException.Reason.ALREADY_CANCELLED);
+            default -> throw new TransferNotPendingException();
+        };
     }
 
     /** Onay bekleyen işlemin kalan süresi ve hakkı; değilse boş. */

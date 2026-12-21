@@ -135,5 +135,7 @@ class ExchangeRateSoapTest extends ApiTestSupport {
 
         assertThat(response.body()).contains("Fault").doesNotContain("NullPointerException")
                 .doesNotContain("at com.securebank");
+        // Gün 18 (Gün 17 fix denetimi): hata İSTEMCİNİN (Client fault), sunucu hatası değil
+        assertThat(response.body()).containsPattern(":Client</faultcode>");
     }
 }
