@@ -111,13 +111,16 @@ class SqlRoutinesTest {
             return jdbc.queryForList("""
                     EXPLAIN SELECT COALESCE(SUM(t.amount), 0) FROM transactions t
                     WHERE t.from_account_id = ? AND t.status = 'COMPLETED'
-                      AND t.created_at >= ('2026-12-10'::timestamp AT TIME ZONE 'Europe/Istanbul')
-                      AND t.created_at < ('2026-12-11'::timestamp AT TIME ZONE 'Europe/Istanbul')""",
+                      AND COALESCE(t.completed_at, t.created_at)
+                          >= ('2026-12-10'::timestamp AT TIME ZONE 'Europe/Istanbul')
+                      AND COALESCE(t.completed_at, t.created_at)
+                          < ('2026-12-11'::timestamp AT TIME ZONE 'Europe/Istanbul')""",
                     String.class, mine.getId());
         });
 
         log.info("EXPLAIN fn_daily_transfer_total sorgusu:\n{}", String.join("\n", plan));
-        assertThat(String.join("\n", plan)).contains("ix_transactions_from_account_created_at");
+        // Gün 18: V7'den beri fonksiyonun gerçek sorgusu (COALESCE) ve onun index'i (V8)
+        assertThat(String.join("\n", plan)).contains("ix_transactions_daily_total");
     }
 
     @Test

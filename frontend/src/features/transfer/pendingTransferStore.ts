@@ -18,7 +18,12 @@ export type UncertainTransfer = { key: string; digest: string | null };
  * Anahtar sırası sabit: CreateTransferRequestSchema.parse çıktısı.
  */
 export async function requestDigest(request: CreateTransferRequest, salt: string): Promise<string> {
-  const bytes = new TextEncoder().encode(`${salt}:${JSON.stringify(request)}`);
+  // Gün 18: beklenen kur özete girmez. Belirsiz bir istekten sonra kur tazelenirse aynı transfer "farklı istek"
+  // sayılıp yanlış uyarı çıkıyordu; kur değiştiyse backend zaten 409 FX_RATE_CHANGED döner.
+  const body = JSON.stringify(request, (key, value: unknown) =>
+    key === 'expectedFxRate' ? undefined : value,
+  );
+  const bytes = new TextEncoder().encode(`${salt}:${body}`);
   const hash = await crypto.subtle.digest('SHA-256', bytes);
   return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('');
 }

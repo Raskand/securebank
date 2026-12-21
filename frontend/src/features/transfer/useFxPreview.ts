@@ -1,4 +1,5 @@
 import type { Account } from '../../domain/account';
+import type { FxQuote } from '../../domain/fx';
 import { parseUserAmount, toMinorUnits } from '../../domain/decimal';
 import { DecimalStringSchema } from '../../domain/money';
 import { useDebouncedValue } from '../../shared/hooks/useDebouncedValue';
@@ -20,4 +21,20 @@ export function useFxPreview(
     parsed !== null && minor !== null && minor > 0n ? DecimalStringSchema.parse(parsed) : undefined;
   const quote = useFxQuote(from?.currency, to?.currency, amount);
   return { quote, amount };
+}
+
+/**
+ * Gün 18: gönderimde kullanılabilecek önizleme: yüklenmiş, önceki sorgunun yer tutucusu değil ve TAM BU tutar için.
+ * Kullanıcı tutarı değiştirip debounce dolmadan gönderirse eski tutarın kuru/karşılığı onaylanmaz.
+ */
+export function currentQuote(
+  preview: ReturnType<typeof useFxPreview>,
+  amountInput: string,
+): FxQuote | undefined {
+  const data = preview.quote.data;
+  if (!data || preview.quote.isPlaceholderData || preview.quote.isError) return undefined;
+  const parsed = parseUserAmount(amountInput);
+  if (parsed === null || data.amount === undefined) return undefined;
+  const minor = toMinorUnits(parsed);
+  return minor !== null && minor === toMinorUnits(data.amount.amount) ? data : undefined;
 }
