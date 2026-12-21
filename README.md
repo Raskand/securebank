@@ -1,5 +1,7 @@
 # 🏦 SecureBank
 
+[![CI](https://github.com/Raskand/securebank/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Raskand/securebank/actions/workflows/ci.yml)
+
 Hesaptan hesaba para transferi yapan, güvenliği ön planda tutan full stack bir bankacılık uygulaması.
 **Java 21 + Spring Boot 4** backend ve **React + TypeScript + MUI** önyüz, 20 günlük bir bootcamp boyunca adım adım geliştiriliyor.
 
@@ -100,7 +102,47 @@ flowchart LR
 2. Tekrar tanıma bellekte (son 10.000 olay): servis yeniden başlarsa, commit edilmemiş son olay iki kez bildirilebilir.
    Kalıcı çözüm: bildirim servisinin kendi DB'sinde `eventId` UNIQUE.
 
-Yerelde: `docker compose up -d --wait` (Kafka dahil) → bank-service → `cd notification-service && mvn spring-boot:run`.
+Yerelde: `docker compose up -d --wait postgres redis kafka` → bank-service → `cd notification-service && mvn spring-boot:run`.
+
+## API Gateway (Gün 19)
+
+`api-gateway/` (Spring Cloud Gateway, WebFlux, port 8081): dışarıya açık tek kapı. `/api/**` → bank-service.
+
+- **JWT gateway'de de doğrulanır** (HS256 imza, süre, issuer, `sub`, `jti`; `alg: none` reddedilir). Geçersiz token
+  bank-service'e hiç ulaşmaz, 401 gövdesi bank-service'inkiyle aynı (önyüz iki kaynağı ayırt etmeden refresh akışına girer).
+  **Neden token yine de bank-service'e geçiyor (ve orada yeniden doğrulanıyor)?** Gateway'in yapamadıkları: çıkış yapılmış
+  token'ın kara listesi (Redis'te oturum), kullanıcının hâlâ var/aktif olması, rol bazlı yetki (`@PreAuthorize`). Gateway
+  bunları da yapsaydı bank-service'in verisine bağımlı, ikinci bir güvenlik merkezi olurdu. Ayrıca derinlemesine savunma:
+  gateway yanlış yapılandırılsa ya da atlatılsa servis yine korunur. Bedeli: imza iki kez doğrulanır (HMAC, mikrosaniyeler).
+  Açık uçlar: `POST /api/auth/{register,login,refresh,logout}` (bank-service'teki `SecurityConfig` ile aynı liste).
+- **Hız sınırı:** `POST /api/transfers` kullanıcı başına Redis `RequestRateLimiter` (token bucket, Lua ile atomik):
+  saniyede 1 jeton, kova 60, istek başı 6 jeton → sürekli hızda dakikada 10, art arda en fazla 10; aşılınca **429**.
+  Anahtar doğrulanmış `sub` (IP değil: NAT arkasındaki kullanıcılar birbirini kısıtlamaz, IP değiştiren sınırı aşamaz).
+  bank-service'teki Gün 17 sınırı yerinde kalır (gateway'siz erişimde de geçerli).
+
+Yerelde: `cd api-gateway && SPRING_PROFILES_ACTIVE=dev mvn spring-boot:run` → `http://localhost:8081/api/...`.
+
+## Docker ve CI/CD (Gün 19)
+
+**Tek komut:** `docker compose up --build` → PostgreSQL, Redis, Kafka, bank-service, notification-service, api-gateway.
+API `http://localhost:8081/api` (gateway; demo kullanıcı `aras`, şifre `DEV_DEMO_PASSWORD`). bank-service'in portu
+dışarıya **yayınlanmaz**: JWT ve hız sınırı atlatılamaz. Başlatma sırası healthcheck'lerle (`depends_on: service_healthy`):
+altyapı → bank-service (`/actuator/health` UP) → gateway.
+
+**Dockerfile'lar (her serviste, multi-stage):** 1) `maven:3.9-eclipse-temurin-21` ile derleme; önce sadece `pom.xml`
+kopyalanır (bağımlılık katmanı kod değişince yeniden indirilmez), BuildKit Maven önbelleği. Spring Boot jar'ı katmanlarına
+ayrılır (`-Djarmode=tools extract --layers`). 2) `eclipse-temurin:21-jre-alpine`: sadece JRE ve katmanlar (az değişenden çok
+değişene: bağımlılıklar → loader → uygulama; kod değişince yalnız son katman değişir), root olmayan kullanıcı,
+`MaxRAMPercentage` (heap konteyner belleğine göre).
+
+**CI (`.github/workflows/ci.yml`, her push ve PR):** `hygiene` (conflict işareti, üretilen dosya) · `guard` (korunan
+düzeltmeler, migration'lar) · `build` (her servis `mvn verify`: birim + Spring Boot + Testcontainers'lı `*IT`) · `kurulum`
+(README'deki yerel kurulum + Kafka olayı) · `docker` (üç imaj + `scripts/compose-smoke.sh`: tüm sistem konteynerde, gateway
+üzerinden giriş, tokensiz 401, transfer → bildirim, 11. transfer 429, bank-service dışarıya kapalı) · `frontend`.
+
+**Sıfır kesintiyle deploy (tasarım notu):** rolling (örnekler tek tek yenilenir; readiness probe geçmeden trafik almaz;
+Flyway migration'ları geriye uyumlu: önce sütun ekle, kod geçince eskisini sil) ya da blue-green (yeni sürüm yanında
+ayağa kalkar, gateway/yük dengeleyici tek seferde çevrilir, sorun olursa geri çevrilir).
 
 ## API Gateway (Gün 19)
 
@@ -156,7 +198,7 @@ docker compose down -v
 
 # 1. Altyapı: PostgreSQL + Redis + Kafka (Gün 18). --wait: hepsi "healthy" olana kadar bekler
 cp .env.example .env
-docker compose up -d --wait
+docker compose up -d --wait postgres redis kafka   # Gün 19: sadece altyapı (tüm sistem: aşağıda)
 
 # 2. Backend (dev profili: şifre ve JWT anahtarı varsayılanları sadece yerel). Bu terminal meşgul kalır.
 cd backend
@@ -618,7 +660,7 @@ klavyeyle tamamlanabilir (testli: `TransferPage.test.tsx` → "sadece klavye").
 
 ### Uçtan uca manuel senaryo (Gün 14)
 
-Gerçek backend'le (`docker compose up -d --wait`, `SPRING_PROFILES_ACTIVE=dev mvn spring-boot:run`,
+Gerçek backend'le (`docker compose up -d --wait postgres redis kafka`, `SPRING_PROFILES_ACTIVE=dev mvn spring-boot:run`,
 `VITE_USE_MOCKS=false npm run dev`), her sürümden önce:
 
 1. **Kayıt** `/register`: zayıf şifrede kurallar kırmızı, gönderilmez; geçerli şifreyle kayıt → giriş ekranı, ad dolu.
