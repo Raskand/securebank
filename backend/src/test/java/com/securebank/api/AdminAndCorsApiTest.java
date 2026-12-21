@@ -102,6 +102,29 @@ class AdminAndCorsApiTest extends ApiTestSupport {
     }
 
     @Test
+    void bosluklaUzatilmisGerekce400() throws Exception {
+        Account mine = myAccount(TRY, "100.00");
+
+        var response = postAs(adminToken(), "/api/admin/accounts/" + mine.getIban() + "/freeze",
+                "{\"reason\":\"a    \"}");
+
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(accounts.findById(mine.getIban()).orElseThrow().getStatus().name()).isEqualTo("ACTIVE");
+    }
+
+    @Test
+    void aramaDenetimeTerimsizYazilir() throws Exception {
+        Account mine = myAccount(TRY, "100.00");
+        String term = mine.getIban().substring(8, 20);
+
+        getAs(adminToken(), "/api/admin/accounts?query=" + term);
+
+        String detail = jdbc.queryForObject("select detail from audit_logs where action = 'ADMIN_ACCOUNT_SEARCH' "
+                + "and detail like ? order by id desc limit 1", String.class, "%" + mine.getId() + "%");
+        assertThat(detail).contains("queryLength=12", "results=1").doesNotContain(term);
+    }
+
+    @Test
     void gerekcedekiSatirSonuDenetimeTekSatirYazilir() throws Exception {
         Account mine = myAccount(TRY, "100.00");
 

@@ -45,7 +45,17 @@ public class AdminAccountService {
             return List.of();
         }
         String ibanPart = trimmed.replaceAll("\\s+", "").toUpperCase(Locale.ROOT);
-        return accounts.search(ibanPart, trimmed.toLowerCase(Locale.ROOT), MAX_RESULTS);
+        List<Account> found = accounts.search(ibanPart, trimmed.toLowerCase(Locale.ROOT), MAX_RESULTS);
+        // Gün 19 (Gün 18 denetimi önerisi): "kim hangi müşteriyi aradı" da denetimde. Terimin kendisi yazılmaz (IBAN ya da
+        // kullanıcı adı: kişisel veri); uzunluğu ve bulunan hesapların iç kimlikleri yeter.
+        audit.record("ADMIN_ACCOUNT_SEARCH", currentUser.currentUser().getUsername(), auditSearchDetail(trimmed, found));
+        return found;
+    }
+
+    static String auditSearchDetail(String query, List<Account> found) {
+        String ids = String.join(",", found.stream().map(a -> a.getId().toString()).toList());
+        String detail = "queryLength=" + query.length() + ", results=" + found.size() + ", accounts=" + ids;
+        return detail.length() > 500 ? detail.substring(0, 497) + "..." : detail;
     }
 
     /** Gün 18: gerekçe zorunlu ve denetim kaydına yazılır (kim, ne zaman, hangi hesap, NEDEN). */
