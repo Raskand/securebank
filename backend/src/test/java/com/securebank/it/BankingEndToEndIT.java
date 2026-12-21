@@ -82,7 +82,7 @@ class BankingEndToEndIT extends ApiTestSupport {
     void tokensiz401MusteriAdminUcuna403() throws Exception {
         assertThat(getAnonymous("/api/accounts").statusCode()).isEqualTo(401);
         Account account = myAccount(TRY, "0");
-        var response = post("/api/admin/accounts/" + account.getIban() + "/freeze", "");
+        var response = post("/api/admin/accounts/" + account.getIban() + "/freeze", "{\"reason\":\"deneme gerekçe\"}");
         assertThat(response.statusCode()).isEqualTo(403);
         assertThat((String) json(response, "$.code")).isEqualTo("FORBIDDEN");
     }

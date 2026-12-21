@@ -50,6 +50,19 @@ interface AccountJpaRepository extends JpaRepository<AccountEntity, UUID> {
     List<UUID> findIdsByIbanIn(@Param("ibans") Collection<String> ibans);
 
     boolean existsByIbanAndIdNot(String iban, UUID id);
+
+    /**
+     * Gün 18: yönetici araması. LIKE özel karakterleri ({@code %}, {@code _}) çağıranda kaçışlanır: "%" aramak tüm
+     * hesapları listelemesin. Sahip aynı sorguda (EntityGraph: N+1 yok); sonuç sayısı {@code Pageable} ile sınırlı.
+     */
+    @EntityGraph(attributePaths = "owner")
+    @Query("""
+            select a from AccountEntity a join a.owner u
+            where a.iban like concat('%', :iban, '%') escape '!'
+               or lower(u.username) like concat('%', :username, '%') escape '!'
+            order by u.username, a.iban""")
+    List<AccountEntity> search(@Param("iban") String iban, @Param("username") String username,
+            org.springframework.data.domain.Pageable page);
 }
 
 interface TransactionJpaRepository extends JpaRepository<TransactionEntity, UUID> {

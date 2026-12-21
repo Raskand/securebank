@@ -7,6 +7,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -69,6 +70,17 @@ class JpaAccountRepository implements AccountRepository {
         accounts.findIdsByIbanIn(canonical).stream()
                 .sorted()
                 .forEach(accounts::findByIdForUpdate);
+    }
+
+    @Override
+    public List<Account> search(String ibanPart, String usernamePart, int limit) {
+        return accounts.search(escapeLike(ibanPart), escapeLike(usernamePart), PageRequest.of(0, limit)).stream()
+                .map(AccountEntity::toDomain).toList();
+    }
+
+    /** LIKE kaçışı ('!' kaçış karakteri: ters bölü JPQL/SQL/Java'da ayrı ayrı kaçış ister, okunmaz olur). */
+    private static String escapeLike(String value) {
+        return value.replace("!", "!!").replace("%", "!%").replace("_", "!_");
     }
 
     @Override

@@ -20,4 +20,17 @@ public interface AccountRepository extends Repository<Account, String> {
      * <p>Varsayılan: hiçbir şey yapmaz (bellek içi depo; kilidi çağıran yönetir).
      */
     default void lockForUpdate(Collection<String> ibans) {}
+
+    /**
+     * Gün 18: yönetici araması. IBAN parçası ({@code ibanPart}, boşluksuz büyük harf) ya da kullanıcı adı parçası
+     * ({@code usernamePart}, küçük harf) içeren hesaplar, en fazla {@code limit} tane. Varsayılan: bellek içi tarama
+     * (çekirdek testleri); JPA adaptörü tek sorguyla yapar.
+     */
+    default List<Account> search(String ibanPart, String usernamePart, int limit) {
+        return findAll().stream()
+                .filter(a -> a.getIban().contains(ibanPart)
+                        || a.getOwner().getUsername().toLowerCase(java.util.Locale.ROOT).contains(usernamePart))
+                .limit(limit)
+                .toList();
+    }
 }
