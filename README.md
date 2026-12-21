@@ -104,6 +104,9 @@ flowchart LR
   servis açılınca tüketici grubu kaldığı offset'ten devam eder. CI'daki `kurulum` işi bunu uçtan uca dener: servis
   kapalıyken transfer → servis açılır → bekleyen olay işlenir, log'da tam IBAN yok.
 - **Kafka kapalıysa:** transfer yine başarılı (`max.block.ms` 3 sn, hata log'lanır, `TransferWithoutKafkaTest`).
+  Gün 19 (Gün 18 denetimi): gönderim istek thread'inden ayrıldı (2 thread'lik, 1000'lik kuyruklu `transferEventExecutor`);
+  AFTER_COMMIT dinleyicisi DB bağlantısını 3 sn tutmuyor. Topic'i uygulama değil compose'daki `kafka-init` oluşturuyor
+  (Kafka geç açılsa da topic oluşur).
 - **En az bir kez teslim:** offset, dinleyici başarıyla döndükten sonra commit edilir; tekrar gelen olay `eventId` ile tanınır.
 - **Bozuk mesaj:** log'lanıp atlanır (partition'ı tıkamaz); gönderim hatası ise tekrar denenir.
 
@@ -314,7 +317,8 @@ Swagger UI: http://localhost:8080/swagger-ui.html · OpenAPI: `/v3/api-docs`
 | `GET /api/accounts/{iban}/limits` · `/monthly-summary?month=` (Gün 12) | 200 | 404 |
 | `GET /api/markets/fx` · `/stocks` (ui-refactors-2) | 200 | 401 |
 | `POST /api/auth/register` · `/login` · `/refresh` · `/logout`, `GET /api/auth/me` (Gün 13, 15) | 201 / 200 / 204 | 400 `WEAK_PASSWORD`, 409 `USERNAME_TAKEN`, 401 `INVALID_CREDENTIALS` / `REFRESH_INVALID`, 423 `LOGIN_LOCKED`, 503 `AUTH_UNAVAILABLE` |
-| `POST /api/admin/accounts/{iban}/freeze` · `/unfreeze` (Gün 15, ADMIN) | 200 | 403 `FORBIDDEN`, 404 |
+| `GET /api/admin/accounts?query=` (Gün 18, ADMIN) | 200 (en çok 20; terim 3 karakterden kısaysa `[]`; bakiye yok; arama denetimde) | 403 `FORBIDDEN` |
+| `POST /api/admin/accounts/{iban}/freeze` · `/unfreeze` (Gün 15, ADMIN) + `{"reason": "…"}` (Gün 18, 5–200, kırpılmış) | 200 | 400 gerekçe, 403 `FORBIDDEN`, 404 |
 | `POST /api/transfers` + `Idempotency-Key` | 201 + `Location` | 400 `VALIDATION_FAILED` / `IDEMPOTENCY_KEY_REQUIRED`, 404, 409 `INSUFFICIENT_BALANCE` / `IDEMPOTENCY_IN_PROGRESS`, 422 `SAME_ACCOUNT` / `CURRENCY_MISMATCH` / `IDEMPOTENCY_KEY_REUSED` / `DAILY_LIMIT_EXCEEDED`, 423 `ACCOUNT_NOT_ACTIVE`, 429 `TOO_MANY_REQUESTS` (+ `Retry-After`) |
 | `GET /api/transfers/{id}` | 200 | 404 `TRANSFER_NOT_FOUND` |
 
@@ -356,13 +360,16 @@ Swagger UI: http://localhost:8080/swagger-ui.html · OpenAPI: `/v3/api-docs`
 
 ```
 Aggregate  (cost=8.17..8.18 rows=1 width=32)
-  ->  Index Scan using ix_transactions_daily_total on transactions t  (cost=0.14..8.17 rows=1 width=20)
-        Index Cond: ((from_account_id = '…'::uuid) AND (created_at >= '2026-12-09 21:00:00+00'::timestamp with time zone)
-                     AND (created_at < '2026-12-10 21:00:00+00'::timestamp with time zone))
-        Filter: ((status)::text = 'COMPLETED'::text)
+  ->  Index Scan using ix_transactions_daily_total on transactions t  (cost=0.14..8.16 rows=1 width=20)
+        Index Cond: ((from_account_id = '…'::uuid)
+                     AND (COALESCE(completed_at, created_at) >= '2026-12-09 21:00:00+00'::timestamp with time zone)
+                     AND (COALESCE(completed_at, created_at) < '2026-12-10 21:00:00+00'::timestamp with time zone))
 ```
 
-Okuma: hesap eşitliği ve gün aralığı **index koşulu** (Index Cond), yani sadece o hesabın o günkü satırları okunur. `status` ise index'te yok, okunan az sayıda satırda **filtre**. İstanbul günü 10 Aralık = UTC 9 Aralık 21:00 → 10 Aralık 21:00. Index olmasaydı tüm tablo taranırdı (Seq Scan + Filter); milyonlarca işlemde her transferin limit kontrolü tüm tabloyu okurdu.
+(Gün 19: CI log'undaki gerçek çıktı; V8 index'i ile.) Okuma: hesap eşitliği ve gün aralığı **index koşulu** (Index
+Cond), yani sadece o hesabın o günkü satırları okunur. Aralık sütunu bir **ifade** (`COALESCE(completed_at, created_at)`,
+V7: OTP'li transfer onaylandığı güne sayılır); index de aynı ifade üzerinde kurulu olduğu için kullanılabiliyor. **Filter
+satırı yok:** index kısmi (`WHERE status = 'COMPLETED'`), tamamlanmamış satırlar index'te hiç bulunmuyor. İstanbul günü 10 Aralık = UTC 9 Aralık 21:00 → 10 Aralık 21:00. Index olmasaydı tüm tablo taranırdı (Seq Scan + Filter); milyonlarca işlemde her transferin limit kontrolü tüm tabloyu okurdu.
 
 ## Kimlik doğrulama (Gün 13)
 
@@ -608,6 +615,15 @@ bunu önleyen satır içi betiği CSP'deki `script-src 'self'` ile çalışmaz, 
 edildi. Mobil (375 px): hesap detayı başlığı alt alta, maskeli IBAN tek satır ve sığmazsa ORTADAKİ yıldızlar kısalır
 (son 4 hane hep görünür). Playwright: `smoke` (akış), `responsive` (375 px'te taşma yok), `demo` (kilit → transfer →
 dekont → OTP), `screenshots` (README görselleri, yalnız `SCREENSHOTS=1`).
+
+**Docker (Gün 19):** `frontend/Dockerfile` çok aşamalı (Node 22 ile `npm ci` + `npm run build` → root olmayan
+`nginx-unprivileged`). `nginx/default.conf.template`: SPA fallback (`try_files … /index.html`), `/api/` → `api-gateway`
+(aynı origin: CORS yok, refresh cookie aynı sitede), `/assets/` bir yıl `immutable` (dosya adında içerik hash'i),
+`index.html` ve `config.js` önbelleğe alınmaz. Güvenlik başlıkları (`nginx/security-headers.conf`, her location include
+eder çünkü nginx'te alt bloktaki `add_header` üsttekileri miras almaz): CSP (`script-src 'self'`, inline script yok;
+`style-src` için `'unsafe-inline'` MUI/emotion gereği), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`.
+`config.js` konteyner açılırken ortam değişkenlerinden üretilir (aynı imaj her ortamda). `docker compose up --build` →
+`http://localhost`.
 
 **Dekont ve yönetici ekranı (Gün 18):** `/transfer/:id/receipt` işlem no, tarih, maskeli IBAN'lar, tutar ve durumla;
 "Yazdır" `window.print()` + print CSS (üst bar, menü ve düğmeler basılmaz; MUI bileşenlerinde `displayPrint`, çünkü

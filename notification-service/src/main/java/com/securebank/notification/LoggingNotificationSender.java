@@ -12,6 +12,12 @@ class LoggingNotificationSender implements NotificationSender {
 
     @Override
     public void send(TransferCompleted event) {
+        if (event.isConverted()) {
+            log.info("Bildirim gönderildi: transfer={} {} -> {} {} {} (hesaba geçen {} {})", event.transferId(),
+                    event.fromIban(), event.toIban(), event.amount(), event.currency(), event.creditedAmount(),
+                    event.creditedCurrency());
+            return;
+        }
         log.info("Bildirim gönderildi: transfer={} {} -> {} {} {}", event.transferId(), event.fromIban(),
                 event.toIban(), event.amount(), event.currency());
     }

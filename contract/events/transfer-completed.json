@@ -5,5 +5,7 @@
   "toIban": "TR64****5678",
   "amount": "1250.00",
   "currency": "TRY",
-  "completedAt": "2026-12-19T11:42:07.512Z"
+  "completedAt": "2026-12-19T11:42:07.512Z",
+  "creditedAmount": "36.23",
+  "creditedCurrency": "USD"
 }

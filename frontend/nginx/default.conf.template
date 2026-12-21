@@ -1,0 +1,39 @@
+# Gün 19: SecureBank önyüzü. Tek kaynak (origin): SPA ve /api aynı adreste → CORS yok, refresh cookie'si aynı sitede.
+server {
+    listen 8080;
+    server_name _;
+    root /usr/share/nginx/html;
+    server_tokens off;
+
+    # API → gateway (JWT doğrulaması ve hız sınırı orada). proxy_pass'te yol yok: /api/... olduğu gibi iletilir.
+    location /api/ {
+        proxy_pass ${API_UPSTREAM};
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 30s;
+        include /etc/nginx/snippets/security-headers.conf;
+    }
+
+    # Vite çıktısı: dosya adında içerik hash'i var (index-3f9a1c.js) → içerik değişirse ad değişir, sonsuza dek önbelleğe alınabilir
+    location /assets/ {
+        try_files $uri =404;
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        include /etc/nginx/snippets/security-headers.conf;
+    }
+
+    # index.html ve config.js asla önbelleğe alınmaz: yeni sürüm yayınlanınca tarayıcı yeni asset adlarını hemen görsün
+    location = /config.js {
+        add_header Cache-Control "no-store" always;
+        include /etc/nginx/snippets/security-headers.conf;
+    }
+
+    # SPA fallback: /accounts/TR33... gibi derin bağlantılar sunucuda dosya değil, React Router'ın rotası
+    location / {
+        try_files $uri $uri/ /index.html;
+        add_header Cache-Control "no-cache" always;
+        include /etc/nginx/snippets/security-headers.conf;
+    }
+}
