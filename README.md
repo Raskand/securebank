@@ -141,6 +141,24 @@ düzeltmeler, migration'lar) · `build` (her servis `mvn verify`: birim + Spring
 Flyway migration'ları geriye uyumlu: önce sütun ekle, kod geçince eskisini sil) ya da blue-green (yeni sürüm yanında
 ayağa kalkar, gateway/yük dengeleyici tek seferde çevrilir, sorun olursa geri çevrilir).
 
+## API Gateway (Gün 19)
+
+`api-gateway/` (Spring Cloud Gateway, WebFlux, port 8081): dışarıya açık tek kapı. `/api/**` → bank-service.
+
+- **JWT gateway'de de doğrulanır** (HS256 imza, süre, issuer, `sub`, `jti`; `alg: none` reddedilir). Geçersiz token
+  bank-service'e hiç ulaşmaz, 401 gövdesi bank-service'inkiyle aynı (önyüz iki kaynağı ayırt etmeden refresh akışına girer).
+  **Neden token yine de bank-service'e geçiyor (ve orada yeniden doğrulanıyor)?** Gateway'in yapamadıkları: çıkış yapılmış
+  token'ın kara listesi (Redis'te oturum), kullanıcının hâlâ var/aktif olması, rol bazlı yetki (`@PreAuthorize`). Gateway
+  bunları da yapsaydı bank-service'in verisine bağımlı, ikinci bir güvenlik merkezi olurdu. Ayrıca derinlemesine savunma:
+  gateway yanlış yapılandırılsa ya da atlatılsa servis yine korunur. Bedeli: imza iki kez doğrulanır (HMAC, mikrosaniyeler).
+  Açık uçlar: `POST /api/auth/{register,login,refresh,logout}` (bank-service'teki `SecurityConfig` ile aynı liste).
+- **Hız sınırı:** `POST /api/transfers` kullanıcı başına Redis `RequestRateLimiter` (token bucket, Lua ile atomik):
+  saniyede 1 jeton, kova 60, istek başı 6 jeton → sürekli hızda dakikada 10, art arda en fazla 10; aşılınca **429**.
+  Anahtar doğrulanmış `sub` (IP değil: NAT arkasındaki kullanıcılar birbirini kısıtlamaz, IP değiştiren sınırı aşamaz).
+  bank-service'teki Gün 17 sınırı yerinde kalır (gateway'siz erişimde de geçerli).
+
+Yerelde: `cd api-gateway && SPRING_PROFILES_ACTIVE=dev mvn spring-boot:run` → `http://localhost:8081/api/...`.
+
 ## Transfer akışı
 
 1. `Idempotency-Key` Redis'te kontrol edilir (aynı istek iki kez işlenmez).
