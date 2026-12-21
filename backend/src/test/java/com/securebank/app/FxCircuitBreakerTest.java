@@ -132,12 +132,15 @@ class FxCircuitBreakerTest extends ApiTestSupport {
     @Test
     void yariAcikDenemelerBasariliysaKapanir() {
         when(client.getRate("USD", "TRY")).thenReturn(usdTry);
+        when(client.getRate("EUR", "TRY"))
+                .thenReturn(new FxQuote("EUR", "TRY", new BigDecimal("37.25"), LocalDate.of(2026, 12, 18), "TCMB"));
         fxCircuitBreaker.transitionToOpenState();
         fxCircuitBreaker.transitionToHalfOpenState(); // bekleme süresi (30 sn) doldu
 
+        // İki farklı çift: ikinci çağrı önbellekten dönüp devre kesiciyi atlamasın
         rates.rate("USD", "TRY");
-        clearCache();
-        rates.rate("USD", "TRY");
+        rates.rate("EUR", "TRY");
+        verify(client).getRate("EUR", "TRY");
 
         assertThat(fxCircuitBreaker.getState()).isEqualTo(CircuitBreaker.State.CLOSED);
     }
