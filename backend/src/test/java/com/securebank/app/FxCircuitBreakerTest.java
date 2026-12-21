@@ -53,7 +53,9 @@ class FxCircuitBreakerTest extends ApiTestSupport {
     private void clearCache() {
         var cache = caches.getCache(FxRateService.CACHE);
         if (cache != null) {
-            cache.clear();
+            // invalidate: hemen ve kesin (Spring 6.1+). clear() ertelenmiş/asenkron temizleyebilir; sonraki çağrı
+            // hâlâ önbellekten okuyabiliyordu (CI'da görüldü)
+            cache.invalidate();
         }
     }
 
