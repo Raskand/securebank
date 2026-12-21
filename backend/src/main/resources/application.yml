@@ -61,6 +61,14 @@ securebank:
   fx:
     soap-url: ${FX_SOAP_URL:}
     max-rate-age: 5d
+    # Gün 19: devre kesici (FxCircuitBreakerConfig) ve son bilinen kurun en fazla yaşı
+    fallback-max-age: 1h
+    circuit-breaker:
+      window: 10
+      minimum-calls: 5
+      failure-rate: 50
+      open-for: 30s
+      half-open-calls: 2
 
   # Gün 15: JWT oturumu. JWT_SECRET kodda YOK (dev profili hariç): verilmezse uygulama açılmaz.
   auth:

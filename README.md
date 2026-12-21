@@ -275,6 +275,17 @@ curl -s localhost:8080/ws/exchangeRates.wsdl | head
 curl -s -H 'Content-Type: text/xml' localhost:8080/ws -d '<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:fx="http://securebank.com/ws/fx"><soapenv:Body><fx:GetExchangeRateRequest><fx:from>USD</fx:from><fx:to>TRY</fx:to></fx:GetExchangeRateRequest></soapenv:Body></soapenv:Envelope>'
 ```
 
+## Devre kesici ve son bilinen kur (Gün 19)
+
+Kur servisi çağrısı (`FxRateService` → SOAP) bir **Resilience4j devre kesicisinden** geçer (`FxCircuitBreakerConfig`):
+son 10 çağrının en az 5'i yapıldıysa ve yarısı teknik hataysa (bağlantı, zaman aşımı) devre **OPEN** olur; 30 sn
+boyunca servis hiç çağrılmaz. Sonra **HALF_OPEN**: 2 deneme çağrısı başarılıysa **CLOSED**, değilse yine OPEN.
+"Bu çiftin kuru yok" (SOAP Fault) iş sonucudur, hata sayılmaz.
+
+Fallback: Redis'teki **son başarılı kur** (`fx:last:USD-TRY`, en fazla 1 saatlik). Yanıtta `"stale": true`; fallback
+önbelleğe yazılmaz (servis düzelince hemen taze kura dönülür). 1 saatten eski kurla para çevrilmez: kayıt yoksa 503
+`FX_RATE_UNAVAILABLE`. Testler: `FxCircuitBreakerTest`.
+
 ## REST API (Gün 9)
 
 Swagger UI: http://localhost:8080/swagger-ui.html · OpenAPI: `/v3/api-docs`

@@ -11,10 +11,23 @@ import java.util.Currency;
  * Gün 17: bir kur: 1 {@code from} = {@code rate} {@code to}. Redis önbelleğine yazıldığı için {@link Serializable}
  * (önbellek değeri JDK serileştirmesiyle saklanıyor); alanlar String/BigDecimal/LocalDate, hepsi serileştirilebilir.
  */
-public record FxQuote(String from, String to, BigDecimal rate, LocalDate rateDate, String source)
+public record FxQuote(String from, String to, BigDecimal rate, LocalDate rateDate, String source, boolean fallback)
         implements Serializable {
 
     private static final long serialVersionUID = 1L;
+
+    /** Kaynaktan taze gelen kur (Gün 17 çağrıları). */
+    public FxQuote(String from, String to, BigDecimal rate, LocalDate rateDate, String source) {
+        this(from, to, rate, rateDate, source, false);
+    }
+
+    /**
+     * Gün 19: devre kesici açıkken ya da kur servisi hata verirken kullanılan SON BAŞARILI kur. Önbelleğe yazılmaz
+     * (servis düzelince hemen taze kura dönülsün), API yanıtında {@code stale: true}.
+     */
+    public FxQuote asFallback() {
+        return new FxQuote(from, to, rate, rateDate, source, true);
+    }
 
     /**
      * Gönderilen tutarın karşılığı, alıcı para biriminin kuruş hanesine AŞAĞI yuvarlanmış (Gün 17 fix, denetim).
