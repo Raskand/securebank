@@ -115,6 +115,17 @@ jobs:
           DEV_DEMO_PASSWORD: ci_only_demo_password
         run: scripts/kurulum-smoke.sh
 
+  # Gün 19: her servisin multi-stage Docker imajı ve TÜM sistemin tek komutla (docker compose up --build) uçtan uca
+  # testi: gateway (JWT, hız sınırı) → bank-service → Kafka → notification-service. Bkz. scripts/compose-smoke.sh
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: İmajlar ve tüm sistem
+        env:
+          DEV_DEMO_PASSWORD: ci_only_demo_password
+        run: scripts/compose-smoke.sh
+
   frontend:
     runs-on: ubuntu-latest
     defaults:
