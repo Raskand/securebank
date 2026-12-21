@@ -19,6 +19,23 @@ export function TransferSummary({ transfer }: { transfer: Transfer }) {
       <dd className="text-2xl font-semibold">
         <MoneyText money={transfer.amount} />
       </dd>
+      {/* Gün 19 (Gün 18 denetimi): döviz transferinde kur ve alıcı hesaba geçen tutar, onay penceresindekiyle aynı */}
+      {transfer.creditedAmount && (
+        <>
+          <dt className="text-fg-muted">Hesaba geçen</dt>
+          <dd className="font-semibold">
+            <MoneyText money={transfer.creditedAmount} />
+          </dd>
+        </>
+      )}
+      {transfer.fxRate && transfer.creditedAmount && (
+        <>
+          <dt className="text-fg-muted">Kur</dt>
+          <dd>
+            1 {transfer.amount.currency} = {transfer.fxRate} {transfer.creditedAmount.currency}
+          </dd>
+        </>
+      )}
       <dt className="text-fg-muted">Gönderen</dt>
       <dd>
         <IbanText iban={transfer.fromIban} />
