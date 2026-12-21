@@ -1,5 +1,7 @@
 # Gün 8: yerel geliştirme altyapısı.  docker compose up -d   ·   docker compose ps (hepsi "healthy" olmalı)
-# Gün 18: + Kafka (KRaft). Uygulamalar (bank-service, notification-service) şimdilik makinede çalışır; Gün 19'da compose'a girer.
+# Gün 18: + Kafka (KRaft).
+# Gün 19: tüm sistem tek komutla:  docker compose up --build   → API: http://localhost:8081/api (gateway)
+#   Sadece altyapı (uygulamaları IDE'den çalıştırırken): docker compose up -d --wait postgres redis kafka
 # Şifreler .env dosyasından ya da kabuktan gelir; verilmezse geliştirme varsayılanı kullanılır (sadece yerel).
 services:
   postgres:
@@ -65,6 +67,75 @@ services:
       test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
       interval: 5s
       timeout: 10s
+      retries: 20
+
+  # Gün 19 (Gün 18 denetimi, Sorun 1): topic'i uygulamadan BAĞIMSIZ, Kafka hazır olunca bir kez oluştur. Önceden
+  # bank-service'in KafkaAdmin'i oluşturuyordu: Kafka açılışta yoksa topic hiç oluşmuyor (otomatik oluşturma kapalı),
+  # bank-service yeniden başlatılana kadar her olay kayboluyordu. --if-not-exists: tekrar çalıştırmak zararsız.
+  kafka-init:
+    image: apache/kafka:4.0.0
+    container_name: securebank-kafka-init
+    depends_on:
+      kafka: { condition: service_healthy }
+    entrypoint: ["/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "kafka:19092", "--create", "--if-not-exists",
+                 "--topic", "transfers", "--partitions", "3", "--replication-factor", "1"]
+    restart: "no"
+
+  # ===== Gün 19: uygulamalar (her biri kendi multi-stage Dockerfile'ıyla) =====
+  bank-service:
+    build: ./backend
+    container_name: securebank-bank-service
+    environment:
+      # dev profili: demo kullanıcılar (aras/admin) ve yerel varsayılanlar. Gerçek ortamda prod profili + gerçek sırlar.
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+      DB_URL: jdbc:postgresql://postgres:5432/securebank
+      DB_USERNAME: ${DB_USERNAME:-securebank}
+      DB_PASSWORD: ${DB_PASSWORD:-securebank_dev}
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      KAFKA_BOOTSTRAP_SERVERS: kafka:19092
+      JWT_SECRET: ${JWT_SECRET:-dev-only-jwt-secret-not-for-production-use-0123456789}
+      DEV_DEMO_PASSWORD: ${DEV_DEMO_PASSWORD:-Demo.Sifre.2026}
+      MARKET_SYNC_ENABLED: ${MARKET_SYNC_ENABLED:-true}
+    # Port YAYINLANMIYOR: dışarıdan sadece gateway üzerinden erişilir (JWT + hız sınırı atlatılamaz)
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      kafka-init: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health | grep -q UP"]
+      interval: 5s
+      timeout: 3s
+      start_period: 40s
+      retries: 30
+
+  notification-service:
+    build: ./notification-service
+    container_name: securebank-notification-service
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:19092
+    depends_on:
+      kafka-init: { condition: service_completed_successfully }
+
+  api-gateway:
+    build: ./api-gateway
+    container_name: securebank-api-gateway
+    ports:
+      - "127.0.0.1:8081:8081"
+    environment:
+      BANK_SERVICE_URL: http://bank-service:8080
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      # bank-service ile AYNI imza anahtarı
+      JWT_SECRET: ${JWT_SECRET:-dev-only-jwt-secret-not-for-production-use-0123456789}
+    depends_on:
+      bank-service: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8081/actuator/health | grep -q UP"]
+      interval: 5s
+      timeout: 3s
+      start_period: 20s
       retries: 20
 
 volumes:

@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Gün 19: TÜM sistem konteynerde, tek komutla (docker compose up --build) ve uçtan uca:
+#   gateway üzerinden giriş → hesaplar → transfer → bildirim servisi olayı işledi → kullanıcı başına 11. transfer 429
+#   → bank-service dışarıya kapalı. CI'daki "docker" işi çalıştırır.
+# Yerelde: scripts/compose-smoke.sh --evet   (DİKKAT: docker compose down -v ile yerel verileri siler)
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+if [ "${CI:-}" != "true" ] && [ "${1:-}" != "--evet" ]; then
+  echo "Bu betik 'docker compose down -v' ile yerel verileri SİLER. Devam: scripts/compose-smoke.sh --evet"
+  exit 2
+fi
+API="http://localhost:8081/api"
+export MARKET_SYNC_ENABLED=false   # dış kaynaklara gitmesin
+DEMO_PASSWORD="${DEV_DEMO_PASSWORD:-Demo.Sifre.2026}"
+export DEV_DEMO_PASSWORD="$DEMO_PASSWORD"
+
+cleanup() {
+  if [ "${SMOKE_FAILED:-}" = "1" ]; then docker compose logs --tail=80 || true; fi
+  docker compose down -v >/dev/null 2>&1 || true
+}
+trap 'SMOKE_FAILED=1' ERR
+trap cleanup EXIT
+
+echo "1/6 Temiz başlangıç ve tek komut: docker compose up --build (healthcheck'ler geçene kadar)"
+docker compose down -v
+docker compose up -d --build --wait --wait-timeout 300
+
+echo "2/6 Gateway üzerinden giriş"
+TOKEN="$(curl -fsS -X POST "$API/auth/login" -H 'Content-Type: application/json' \
+  -d "{\"username\":\"aras\",\"password\":\"$DEMO_PASSWORD\"}" | jq -r .accessToken)"
+[ -n "$TOKEN" ] && [ "$TOKEN" != "null" ] || { echo "::error::Giriş başarısız"; exit 1; }
+COUNT="$(curl -fsS "$API/accounts" -H "Authorization: Bearer $TOKEN" | jq length)"
+echo "   $COUNT hesap"
+
+echo "3/6 Tokensiz istek gateway'de 401"
+CODE="$(curl -s -o /dev/null -w '%{http_code}' "$API/accounts")"
+[ "$CODE" = "401" ] || { echo "::error::Tokensiz istek $CODE döndü"; exit 1; }
+
+transfer() {
+  curl -s -o /dev/null -D /tmp/compose-smoke-headers -w '%{http_code}' -X POST "$API/transfers" \
+    -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+    -H "Idempotency-Key: $(cat /proc/sys/kernel/random/uuid)" \
+    -d '{"fromIban":"TR330006100519786457841326","toIban":"TR640006200000000012345678","amount":{"amount":"1.00","currency":"TRY"}}'
+}
+
+echo "4/6 Transfer ve bildirim servisi"
+FIRST="$(transfer)"
+[ "$FIRST" = "201" ] || { echo "::error::Transfer $FIRST döndü"; exit 1; }
+for i in $(seq 1 30); do
+  if docker compose logs notification-service 2>/dev/null | grep -q "Bildirim gönderildi"; then
+    docker compose logs notification-service | grep "Bildirim gönderildi" | head -1; break
+  fi
+  [ "$i" -eq 30 ] && { echo "::error::Bildirim servisi olayı işlemedi"; exit 1; }
+  sleep 1
+done
+
+echo "5/6 Gateway hız sınırı: dakikada 10 transfer, 11. istek 429"
+for i in $(seq 2 10); do
+  CODE="$(transfer)"; [ "$CODE" = "201" ] || { echo "::error::$i. transfer $CODE döndü"; exit 1; }
+done
+CODE="$(transfer)"
+[ "$CODE" = "429" ] || { echo "::error::11. transfer $CODE döndü (429 bekleniyordu)"; exit 1; }
+grep -qi '^x-ratelimit-remaining' /tmp/compose-smoke-headers \
+  || { echo "::error::429 gateway'den gelmedi (X-RateLimit başlığı yok)"; exit 1; }
+
+echo "6/6 bank-service dışarıya kapalı"
+if curl -fsS -m 3 http://localhost:8080/actuator/health >/dev/null 2>&1; then
+  echo "::error::bank-service 8080 dışarıdan erişilebilir"; exit 1
+fi
+echo "Compose testi geçti: tüm sistem tek komutla ayakta, gateway → bank-service → Kafka → notification-service."
