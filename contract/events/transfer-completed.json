@@ -1,0 +1,9 @@
+{
+  "eventId": "8f14e45f-ceea-467a-9575-6a1f2c3b4d5e",
+  "transferId": "3c9a1f2e-7b4d-4e8a-9c1d-2f6e8a0b1c3d",
+  "fromIban": "TR33****1326",
+  "toIban": "TR64****5678",
+  "amount": "1250.00",
+  "currency": "TRY",
+  "completedAt": "2026-12-19T11:42:07.512Z"
+}

@@ -2,7 +2,8 @@
 # Profil bazlı ayarlar: application-dev.yml (docker compose ile yerel geliştirme).
 spring:
   application:
-    name: securebank
+    # Gün 18: mono-repo'da iki servis var (bank-service + notification-service); log ve Kafka client-id'de ayırt edilir
+    name: bank-service
   datasource:
     # ${AD:varsayılan} → ortam değişkeni yoksa varsayılan. Şifrenin varsayılanı yok: verilmezse uygulama açılmaz.
     url: ${DB_URL:jdbc:postgresql://localhost:5432/securebank}
@@ -23,6 +24,17 @@ spring:
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
+  # Gün 18: TransferCompleted olayı. Kafka erişilemezse transfer BEKLEMESİN: send() en fazla max.block.ms bloke olur
+  # (varsayılan 60 sn: her transfer isteği 1 dakika asılı kalırdı), sonra hata log'lanır, transfer yine başarılı.
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
+        max.block.ms: 3000
+        request.timeout.ms: 10000
+        delivery.timeout.ms: 30000
   # Gün 17: SOAP (MessageDispatcherServlet) adresi; WSDL /ws/exchangeRates.wsdl
   webservices:
     path: /ws
