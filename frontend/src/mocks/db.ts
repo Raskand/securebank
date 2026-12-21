@@ -17,6 +17,8 @@ interface Db {
   otp: Map<string, { code: string; wrong: number; sends: number; expiresAt: number }>;
   /** Gün 17: dakikalık transfer denemesi (backend: Redis rl:transfer:<kullanıcı>:<dakika>) */
   transferAttempts: number[];
+  /** Gün 18: yönetici dondurma/açma gerekçeleri (backend: audit_logs) */
+  adminReasons: { iban: string; action: string; reason: string }[];
 }
 
 function fresh(): Db {
@@ -27,6 +29,7 @@ function fresh(): Db {
     idempotency: new Map(),
     otp: new Map(),
     transferAttempts: [],
+    adminReasons: [],
   };
 }
 

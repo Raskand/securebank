@@ -50,3 +50,25 @@
     @apply rounded-lg border border-divider bg-surface p-4;
   }
 }
+
+/*
+ * Gün 18: dekont yazdırma. Katmansız (unlayered): MUI'nin emotion stilleriyle aynı öncelikte. Sayfa beyaz, kart
+ * çerçevesiz, renkler mürekkep dostu; tarayıcının başlık/URL satırı için kenar boşluğu.
+ */
+@media print {
+  @page {
+    margin: 16mm;
+  }
+  body {
+    background: #fff !important;
+    color: #000 !important;
+  }
+  .receipt {
+    border: none !important;
+    padding: 0 !important;
+    max-width: none !important;
+  }
+  .receipt * {
+    color: #000 !important;
+  }
+}
