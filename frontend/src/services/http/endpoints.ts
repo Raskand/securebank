@@ -39,6 +39,7 @@ export const Endpoints = {
   /** ui-refactors-2: saatlik toplanan piyasa verisi (backend DB'den okur) */
   /** Gün 15: yönetici (ADMIN) */
   admin: {
+    accounts: '/admin/accounts',
     freeze: (iban: string) => `/admin/accounts/${encodeURIComponent(iban)}/freeze`,
     unfreeze: (iban: string) => `/admin/accounts/${encodeURIComponent(iban)}/unfreeze`,
   },
