@@ -39,6 +39,8 @@ class FxCircuitBreakerTest extends ApiTestSupport {
     CacheManager caches;
     @Autowired
     StringRedisTemplate redis;
+    @Autowired
+    LastKnownRates lastKnown;
 
     private final FxQuote usdTry = new FxQuote("USD", "TRY", new BigDecimal("34.5"), LocalDate.of(2026, 12, 18), "TCMB");
 
@@ -65,10 +67,12 @@ class FxCircuitBreakerTest extends ApiTestSupport {
 
     @Test
     void servisDusunceSonBilinenKurStaleOlarakDoner() throws Exception {
-        when(client.getRate("USD", "TRY")).thenReturn(usdTry).thenThrow(down("USD", "TRY"));
+        when(client.getRate("EUR", "TRY"))
+                .thenReturn(new FxQuote("EUR", "TRY", new BigDecimal("37.25"), LocalDate.of(2026, 12, 18), "TCMB"));
+        lastKnown.remember(usdTry); // USD-TRY için daha önce başarılı bir çağrı olmuş, şimdi servis çöktü
+        when(client.getRate("USD", "TRY")).thenThrow(down("USD", "TRY"));
 
-        var fresh = get("/api/fx/quote?from=USD&to=TRY&amount=100.00");
-        clearCache(); // 5 dk'lık önbellek doldu
+        var fresh = get("/api/fx/quote?from=EUR&to=TRY&amount=100.00");
         var stale = get("/api/fx/quote?from=USD&to=TRY&amount=100.00");
 
         assertThat(fresh.statusCode()).isEqualTo(200);
@@ -81,10 +85,9 @@ class FxCircuitBreakerTest extends ApiTestSupport {
 
     @Test
     void fallbackOnbellegeYazilmazServisDuzelinceTazeKur() {
-        when(client.getRate("USD", "TRY")).thenReturn(usdTry).thenThrow(down("USD", "TRY"))
+        lastKnown.remember(usdTry); // daha önce başarılı bir çağrı olmuş
+        when(client.getRate("USD", "TRY")).thenThrow(down("USD", "TRY"))
                 .thenReturn(new FxQuote("USD", "TRY", new BigDecimal("35.0"), LocalDate.of(2026, 12, 19), "TCMB"));
-        rates.rate("USD", "TRY");
-        clearCache();
 
         assertThat(rates.rate("USD", "TRY").fallback()).isTrue();
         FxQuote recovered = rates.rate("USD", "TRY"); // önbellekte fallback YOK: servis tekrar soruldu
