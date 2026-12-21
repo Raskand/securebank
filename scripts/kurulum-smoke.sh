@@ -39,6 +39,7 @@ docker compose down -v
 echo "2/7 PostgreSQL, Redis ve Kafka: docker compose up -d --wait (healthcheck'ler geçene kadar bekler)"
 # Gün 19: compose'da uygulamalar da var; burada sadece altyapı (uygulama aşağıda jar olarak)
 docker compose up -d --wait postgres redis kafka
+docker compose run --rm kafka-init   # transfers topic'i (Gün 18 denetimi, Sorun 1)
 
 echo "3/7 Uygulama derleniyor ve başlatılıyor (dev profili)"
 (cd backend && mvn -B -q -DskipTests package)
