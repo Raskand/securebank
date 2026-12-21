@@ -30,7 +30,22 @@ React Hook Form + Zod · MSW · Vitest + React Testing Library · Playwright · 
 Redis · Kafka · Spring-WS (SOAP) · Spring Cloud Gateway · Resilience4j ·
 JUnit 5 · Mockito · Testcontainers · Docker Compose · GitHub Actions
 
-## Mimari (hedef)
+## Ekran görüntüleri (Gün 20)
+
+Masaüstü (1280 px) ve mobil (375 px). Yeniden üretmek: `cd frontend && SCREENSHOTS=1 npx playwright test playwright/screenshots.spec.ts`.
+
+| Giriş | Hesaplarım | Ekstre |
+|---|---|---|
+| ![Giriş](docs/ekran-goruntuleri/01-giris.png) | ![Hesaplarım](docs/ekran-goruntuleri/02-hesaplarim.png) | ![Ekstre](docs/ekran-goruntuleri/03-ekstre.png) |
+| **Transfer onayı** | **OTP** | **Dekont** |
+| ![Transfer](docs/ekran-goruntuleri/04-transfer.png) | ![OTP](docs/ekran-goruntuleri/05-otp.png) | ![Dekont](docs/ekran-goruntuleri/06-dekont.png) |
+| **Yönetici** | **Koyu tema** | **Mobil (ekstre)** |
+| ![Yönetici](docs/ekran-goruntuleri/07-yonetici.png) | ![Koyu tema](docs/ekran-goruntuleri/08-koyu-tema.png) | ![Mobil](docs/ekran-goruntuleri/03-ekstre-mobil.png) |
+
+Mobil görünümün tamamı `docs/ekran-goruntuleri/*-mobil.png`. 375 px'te yatay taşma CI'da test ediliyor
+(`playwright/responsive.spec.ts`); demo senaryosu: [docs/demo-senaryosu.md](docs/demo-senaryosu.md).
+
+## Mimari
 
 ```
   ┌───────────────────────┐
@@ -544,6 +559,13 @@ npm run test:coverage
 npm run lint && npm run typecheck
 npm run build        # üretim: API_MODE=http; msw/mock modları üretimde reddedilir (fail-closed)
 ```
+
+**Final cilası (Gün 20):** açık/koyu tema (MUI `colorSchemes`, `<html class="dark">`; Tailwind renkleri aynı CSS
+değişkenlerinden geldiği için birlikte döner; tercih `localStorage`'da). Açılışta kısa bir açık tema anı olabilir: MUI'nin
+bunu önleyen satır içi betiği CSP'deki `script-src 'self'` ile çalışmaz, satır içi betiğe izin vermek yerine kabul
+edildi. Mobil (375 px): hesap detayı başlığı alt alta, maskeli IBAN tek satır ve sığmazsa ORTADAKİ yıldızlar kısalır
+(son 4 hane hep görünür). Playwright: `smoke` (akış), `responsive` (375 px'te taşma yok), `demo` (kilit → transfer →
+dekont → OTP), `screenshots` (README görselleri, yalnız `SCREENSHOTS=1`).
 
 **Dekont ve yönetici ekranı (Gün 18):** `/transfer/:id/receipt` işlem no, tarih, maskeli IBAN'lar, tutar ve durumla;
 "Yazdır" `window.print()` + print CSS (üst bar, menü ve düğmeler basılmaz; MUI bileşenlerinde `displayPrint`, çünkü

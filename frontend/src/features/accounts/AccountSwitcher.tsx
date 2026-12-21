@@ -58,7 +58,7 @@ export function AccountSwitcher({ accounts, selected, onSelect }: Props) {
               {CURRENCY_LABEL[selected.currency]}
             </span>
           </span>
-          <IbanText iban={selected.iban} className="block truncate text-sm text-fg-muted" />
+          <IbanText iban={selected.iban} className="flex text-sm text-fg-muted" />
         </span>
         <StatusChip status={selected.status} />
         <ChevronDown
@@ -69,7 +69,7 @@ export function AccountSwitcher({ accounts, selected, onSelect }: Props) {
       </button>
 
       <div className="px-5 py-6">
-        <div className="mb-4 flex items-center gap-1 text-sm text-fg-muted">
+        <div className="mb-4 flex min-w-0 items-center gap-1 text-sm text-fg-muted">
           <span>IBAN</span>
           <IbanText iban={selected.iban} copyable />
         </div>
