@@ -77,6 +77,13 @@
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-webservices</artifactId>
     </dependency>
+    <!-- Gün 19: kur servisi çağrısına devre kesici. Çekirdek kütüphane (Spring Boot starter'ı değil): ayarlar
+         FxCircuitBreakerConfig'te açıkça. -->
+    <dependency>
+      <groupId>io.github.resilience4j</groupId>
+      <artifactId>resilience4j-circuitbreaker</artifactId>
+      <version>2.3.0</version>
+    </dependency>
     <dependency>
       <groupId>wsdl4j</groupId>
       <artifactId>wsdl4j</artifactId>

@@ -50,7 +50,7 @@ public class FxController {
             converted = MoneyResponse.from(quote.convert(money));
         }
         return new FxQuoteResponse(quote.from(), quote.to(), quote.rate().toPlainString(),
-                quote.rateDate().toString(), given, converted);
+                quote.rateDate().toString(), given, converted, FxQuoteResponse.staleFlag(quote.fallback()));
     }
 
     private static Money parse(String amount, String currency) {
