@@ -93,6 +93,8 @@ function TransferForm({ accounts }: { accounts: readonly Account[] }) {
     text: string;
     /** Gün 11: 409 çakışmasında "Tekrar dene" aynı isteği yeniden onaya getirir. */
     retry?: CreateTransferRequest;
+    /** Gün 19 (Gün 18 denetimi): tekrar onay penceresi aynı kuru ve karşı tutarı göstersin */
+    retryFx?: FxQuote | undefined;
   } | null>(null);
   const queryClient = useQueryClient();
   const mutation = useCreateTransfer();
@@ -239,6 +241,7 @@ function TransferForm({ accounts }: { accounts: readonly Account[] }) {
             severity: 'warning',
             text: 'Hesabın aynı anda başka bir işlemle güncellendi; transfer yapılmadı. Güncel bakiyeyle tekrar deneyebilirsin.',
             retry: request,
+            retryFx: pending.fx,
           });
           setPending(null);
           return;
@@ -276,9 +279,9 @@ function TransferForm({ accounts }: { accounts: readonly Account[] }) {
                 color="inherit"
                 size="small"
                 onClick={() => {
-                  const retry = banner.retry;
+                  const { retry, retryFx } = banner;
                   setBanner(null);
-                  if (retry) setPending({ request: retry, digest: null, fx: undefined });
+                  if (retry) setPending({ request: retry, digest: null, fx: retryFx });
                 }}
               >
                 Tekrar dene

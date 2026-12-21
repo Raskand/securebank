@@ -42,6 +42,22 @@ describe('Dekont (Gün 18)', () => {
     print.mockRestore();
   });
 
+  it('Gün 19: döviz transferinin dekontunda kur ve hesaba geçen tutar', async () => {
+    seedTransfer({
+      fromIban: IBANS.USD as Transfer['fromIban'],
+      toIban: IBANS.TRY as Transfer['toIban'],
+      amount: { amount: '10.00' as Transfer['amount']['amount'], currency: 'USD' },
+      creditedAmount: { amount: '345.00' as Transfer['amount']['amount'], currency: 'TRY' },
+      fxRate: '34.50000000' as NonNullable<Transfer['fxRate']>,
+    });
+    renderRoute(`/transfer/${ID}/receipt`, { container: createHttpTestContainer() });
+
+    const summary = await screen.findByLabelText('Transfer bilgileri');
+    expect(summary).toHaveTextContent('Hesaba geçen');
+    expect(summary).toHaveTextContent('₺345,00');
+    expect(summary).toHaveTextContent('1 USD = 34.50000000 TRY');
+  });
+
   it('iptal edilen transferin dekontu durumu açıkça söyler', async () => {
     seedTransfer({ status: 'CANCELLED' });
     renderRoute(`/transfer/${ID}/receipt`, { container: createHttpTestContainer() });
