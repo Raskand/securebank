@@ -1,5 +1,6 @@
 import { delay, http, HttpResponse, type HttpResponseResolver } from 'msw';
 import { AccountSchema, OpenAccountRequestSchema, type Account } from '../domain/account';
+import { ADMIN_SEARCH_MIN, AccountStatusChangeSchema } from '../domain/admin';
 import { RegisterRequestSchema } from '../domain/auth';
 import { passwordViolations } from '../domain/passwordPolicy';
 import { IbanSchema } from '../domain/iban';
@@ -34,6 +35,11 @@ export function problem(status: number, title: string, extra: Partial<ProblemDet
     { type: 'about:blank', title, status, ...extra } satisfies ProblemDetail,
     { status, headers: { 'Content-Type': 'application/problem+json' } },
   );
+}
+
+/** Gün 18: sahte veride hesap sahibinin kullanıcı adı (backend'de users.username; seed'deki ad-soyad aras'a ait). */
+function ownerUsername(account: Account): string {
+  return account.ownerName === 'Aras Kandemir' ? 'aras' : account.ownerName.toLowerCase();
 }
 
 function findAccount(raw: string | readonly string[] | undefined): Account | undefined {
@@ -660,14 +666,48 @@ export const handlers = [
     mockAuth.logoutCalls += 1;
     return new HttpResponse(null, { status: 204 });
   }),
-  // Gün 15: yönetici uçları (backend: @PreAuthorize ADMIN)
-  http.post(`${API}/admin/accounts/:iban/:action`, ({ params }) => {
+  // Gün 18: yönetici araması (backend: en az 3 karakter, en fazla 20, bakiye yok)
+  http.get(`${API}/admin/accounts`, ({ request }) => {
     if (mockSession.get()?.role !== 'ADMIN') {
       return problem(403, 'Yetki yok', { code: 'FORBIDDEN', detail: 'Bu işlem için yetkin yok.' });
+    }
+    const term = (new URL(request.url).searchParams.get('query') ?? '').trim();
+    if (term.length < ADMIN_SEARCH_MIN) return HttpResponse.json([]);
+    const iban = term.replace(/\s+/g, '').toUpperCase();
+    const user = term.toLowerCase();
+    return HttpResponse.json(
+      db.accounts
+        .filter((a) => a.iban.includes(iban) || ownerUsername(a).includes(user))
+        .slice(0, 20)
+        .map((a) => ({
+          id: a.id,
+          iban: a.iban,
+          ownerUsername: ownerUsername(a),
+          currency: a.currency,
+          status: a.status,
+        })),
+    );
+  }),
+  // Gün 15: yönetici uçları (backend: @PreAuthorize ADMIN). Gün 18: gerekçe zorunlu (5–200)
+  http.post(`${API}/admin/accounts/:iban/:action`, async ({ params, request }) => {
+    if (mockSession.get()?.role !== 'ADMIN') {
+      return problem(403, 'Yetki yok', { code: 'FORBIDDEN', detail: 'Bu işlem için yetkin yok.' });
+    }
+    const body = AccountStatusChangeSchema.safeParse(await request.json().catch(() => null));
+    if (!body.success) {
+      return problem(400, 'Geçersiz istek', {
+        code: 'VALIDATION_FAILED',
+        detail: 'Gerekçe 5–200 karakter olmalı',
+      });
     }
     const account = findAccount(params.iban);
     if (!account) return notFound(params.iban);
     account.status = params.action === 'freeze' ? 'FROZEN' : 'ACTIVE';
+    db.adminReasons.push({
+      iban: account.iban,
+      action: String(params.action),
+      reason: body.data.reason,
+    });
     return HttpResponse.json(account);
   }),
 ];

@@ -467,6 +467,13 @@ npm run lint && npm run typecheck
 npm run build        # üretim: API_MODE=http; msw/mock modları üretimde reddedilir (fail-closed)
 ```
 
+**Dekont ve yönetici ekranı (Gün 18):** `/transfer/:id/receipt` işlem no, tarih, maskeli IBAN'lar, tutar ve durumla;
+"Yazdır" `window.print()` + print CSS (üst bar, menü ve düğmeler basılmaz; MUI bileşenlerinde `displayPrint`, çünkü
+katmansız emotion stili Tailwind'in `print:hidden`'ını ezebiliyor). `/admin` (yalnızca ADMIN): IBAN ya da kullanıcı
+adıyla arama (`GET /api/admin/accounts?query=`, 300 ms debounce, 3 karakterden kısa terimde istek yok), sonuç tablosu
+(maskeli IBAN, bakiye yok), onay penceresi + zorunlu gerekçeyle dondurma/açma. Dondurulan hesap müşteri tarafında
+"Bloke" görünür ve transferde seçilemez.
+
 **Klasör yapısı (feature-based, Gün 7):**
 ```
 src/
