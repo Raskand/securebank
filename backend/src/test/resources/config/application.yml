@@ -3,6 +3,11 @@
 securebank:
   market:
     enabled: false
+  # Gün 18: API testlerinde Kafka yok (CI'da sadece PostgreSQL ve Redis servisi var). Olay akışı
+  # TransferEventKafkaTest'te gömülü (embedded, KRaft) broker'la sınanıyor.
+  events:
+    kafka:
+      enabled: false
   # Gün 15: testlere özel JWT anahtarı (gerçek bir sır değil)
   auth:
     jwt-secret: test-only-jwt-secret-0123456789-abcdefghij

@@ -53,6 +53,52 @@ JUnit 5 · Mockito · Testcontainers · Docker Compose · GitHub Actions
               └─────────────────────┘
 ```
 
+## Mikroservisler ve olaylar (Gün 18)
+
+Repo bir **mono-repo**: her servis kendi Maven projesi, kendi `pom.xml`'i, kendi süreci. Aralarında kod paylaşımı yok;
+tek ortak şey Kafka'daki olayın sözleşmesi ([`contract/events/transfer-completed.json`](contract/events/transfer-completed.json)).
+
+| Klasör | Servis (`spring.application.name`) | Bounded context | Verisi |
+|---|---|---|---|
+| `backend/` | `bank-service` | Hesap, transfer, kimlik, kur | PostgreSQL + Redis (yalnızca bu servis) |
+| `notification-service/` | `notification-service` | Bildirim | Yok (Gün 18: log; kalıcı tekrar tanıma için kendi DB'si gelecek) |
+
+> Kabul kriteri `bank-service/` klasörünü istiyordu. `backend/` klasörü **taşınmadı**: CI, kurulum betiği, korunan dosya
+> listesi ve 17 günlük git geçmişi bu yola bağlı; taşımak hiçbir davranış kazandırmadan hepsini kırardı. Servisin adı
+> (`bank-service`) uygulama adında, log'larda ve Kafka client-id'sinde.
+
+```mermaid
+flowchart LR
+  subgraph BankCtx["Bounded context: Bankacılık (bank-service)"]
+    API["REST /api/transfers"] --> TX["TransferExecutor<br/>@Transactional, satır kilitleri"]
+    TX --> DB[("PostgreSQL")]
+    TX -. "publishEvent<br/>(transaction içinde)" .-> L["@TransactionalEventListener<br/>AFTER_COMMIT"]
+  end
+  L -- "TransferCompleted<br/>key = transferId, IBAN maskeli" --> K[["Kafka topic: transfers<br/>3 partition, KRaft"]]
+  subgraph NotifCtx["Bounded context: Bildirim (notification-service)"]
+    C["@KafkaListener<br/>group: notification-service"] --> S["NotificationSender<br/>(Gün 18: log)"]
+  end
+  K --> C
+```
+
+- **Commit'ten sonra:** olay transaction içinde yayınlanır ama Kafka'ya `AFTER_COMMIT` dinleyicisi gönderir. Rollback olan
+  (ör. yetersiz bakiye) transferin olayı hiç gitmez; "para gönderildi" bildirimi gerçekleşmemiş bir transfer için çıkmaz.
+- **Bildirim servisi kapalıysa:** transfer etkilenmez (servisler arası senkron çağrı yok). Olaylar Kafka'da bekler;
+  servis açılınca tüketici grubu kaldığı offset'ten devam eder. CI'daki `kurulum` işi bunu uçtan uca dener: servis
+  kapalıyken transfer → servis açılır → bekleyen olay işlenir, log'da tam IBAN yok.
+- **Kafka kapalıysa:** transfer yine başarılı (`max.block.ms` 3 sn, hata log'lanır, `TransferWithoutKafkaTest`).
+- **En az bir kez teslim:** offset, dinleyici başarıyla döndükten sonra commit edilir; tekrar gelen olay `eventId` ile tanınır.
+- **Bozuk mesaj:** log'lanıp atlanır (partition'ı tıkamaz); gönderim hatası ise tekrar denenir.
+
+**Bilinen sınırlar (bilinçli):**
+1. Kafka'nın kendisi erişilemezken tamamlanan transferin olayı **kaybolur** (commit oldu, gönderim başarısız). Çözüm
+   **transactional outbox**: olay aynı DB transaction'ında bir `outbox` tablosuna yazılır, ayrı bir yayıncı (ya da CDC,
+   Debezium) Kafka'ya taşır. Para ile olay arasında "ikisi de ya da hiçbiri" garantisi böyle sağlanır.
+2. Tekrar tanıma bellekte (son 10.000 olay): servis yeniden başlarsa, commit edilmemiş son olay iki kez bildirilebilir.
+   Kalıcı çözüm: bildirim servisinin kendi DB'sinde `eventId` UNIQUE.
+
+Yerelde: `docker compose up -d --wait` (Kafka dahil) → bank-service → `cd notification-service && mvn spring-boot:run`.
+
 ## Transfer akışı
 
 1. `Idempotency-Key` Redis'te kontrol edilir (aynı istek iki kez işlenmez).
@@ -87,7 +133,7 @@ MSW (sahte API) ile geliştirilir, 9. günden itibaren her akşam o gün yazıla
 # 0. (İsteğe bağlı) Sıfırdan başlamak: konteynerler VE veriler (volume) silinir
 docker compose down -v
 
-# 1. Altyapı: PostgreSQL + Redis. --wait: ikisi de "healthy" olana kadar bekler
+# 1. Altyapı: PostgreSQL + Redis + Kafka (Gün 18). --wait: hepsi "healthy" olana kadar bekler
 cp .env.example .env
 docker compose up -d --wait
 
@@ -99,6 +145,9 @@ curl localhost:8080/actuator/health         # {"status":"UP", ...}
 (cd backend && mvn test)                    # birim + slice + Spring Boot testleri (PostgreSQL ve Redis açık olmalı)
 (cd backend && mvn verify)                  # + *IT: Testcontainers kendi PostgreSQL/Redis'ini açar (Docker gerekli)
 
+# 2b. (Gün 18) Bildirim servisi: YENİ bir terminalde. Transfer olaylarını Kafka'dan okuyup log'a "Bildirim gönderildi" yazar
+cd notification-service && mvn spring-boot:run
+
 # 3. Önyüz: YENİ bir terminalde, repo kökünden
 cd frontend
 npm install
@@ -107,7 +156,7 @@ VITE_USE_MOCKS=false npm run dev            # gerçek backend: /api → localhos
 npm run test
 ```
 
-Ortam değişkenleri (`.env.example`): `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `REDIS_HOST`, `REDIS_PORT`,
+Ortam değişkenleri (`.env.example`): `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `REDIS_HOST`, `REDIS_PORT`, `KAFKA_BOOTSTRAP_SERVERS` (Gün 18, varsayılan `localhost:9092`),
 `MARKET_SYNC_ENABLED` (piyasa verisi toplama, varsayılan açık). Varsayılan profilde `DB_PASSWORD` zorunludur (şifrenin
 kodda varsayılanı yok); `dev` profili yerel Docker şifresini kullanır.
 
