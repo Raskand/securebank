@@ -1,0 +1,19 @@
+# Gün 18: bildirim servisi. Kafka'dan TransferCompleted olaylarını okur.
+spring:
+  application:
+    name: notification-service
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      # Tüketici grubu: offset'ler bu ad altında Kafka'da saklanır. Servis kapalıyken gelen olaylar kaybolmaz;
+      # açılınca kaldığı offset'ten devam eder. Grubun ilk açılışında topic'in en başından başlar.
+      group-id: notification-service
+      auto-offset-reset: earliest
+      # Offset'i Spring, dinleyici başarıyla döndükten SONRA commit eder (en az bir kez teslim). Otomatik commit
+      # açık olsaydı işlenmeden commit edilen bir olay servis çökünce kaybolabilirdi.
+      enable-auto-commit: false
+    listener:
+      ack-mode: record
+
+notification:
+  topic: transfers

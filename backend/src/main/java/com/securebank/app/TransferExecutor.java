@@ -1,11 +1,15 @@
 package com.securebank.app;
 
+import com.securebank.app.event.TransferCompleted;
 import com.securebank.core.model.Transaction;
+import com.securebank.core.model.TransactionStatus;
+import com.securebank.core.money.Money;
 import com.securebank.core.repository.AccountRepository;
 import com.securebank.core.service.AccountTransferService;
-import com.securebank.core.money.Money;
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.util.List;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -38,13 +42,28 @@ public class TransferExecutor {
     private final AccountRepository accounts;
     private final IdempotencyRecords records;
     private final DailyLimitPolicy dailyLimit;
+    private final ApplicationEventPublisher events;
+    private final Clock clock;
 
     public TransferExecutor(AccountTransferService transfers, AccountRepository accounts, IdempotencyRecords records,
-            DailyLimitPolicy dailyLimit) {
+            DailyLimitPolicy dailyLimit, ApplicationEventPublisher events, Clock clock) {
         this.transfers = transfers;
         this.accounts = accounts;
         this.records = records;
         this.dailyLimit = dailyLimit;
+        this.events = events;
+        this.clock = clock;
+    }
+
+    /**
+     * Gün 18: olay transaction İÇİNDE yayınlanır ama Kafka'ya gönderim {@code AFTER_COMMIT} dinleyicisinde
+     * ({@code KafkaTransferEventPublisher}). Rollback olursa olay hiç gitmez.
+     */
+    private Transaction published(Transaction done) {
+        if (done.status() == TransactionStatus.COMPLETED) {
+            events.publishEvent(TransferCompleted.of(done, clock.instant()));
+        }
+        return done;
     }
 
     @Transactional
@@ -62,7 +81,7 @@ public class TransferExecutor {
         Transaction done = transfers.transfer(command.fromIban(), command.toIban(), command.amount(),
                 command.description());
         records.attach(done.id(), idempotencyKey, requestHash);
-        return done;
+        return published(done);
     }
 
     /**
@@ -82,7 +101,7 @@ public class TransferExecutor {
         Transaction done = transfers.transferConverted(command.fromIban(), command.toIban(), command.amount(),
                 credited, fxRate, command.description());
         records.attach(done.id(), idempotencyKey, requestHash);
-        return done;
+        return published(done);
     }
 
     /**
@@ -110,7 +129,7 @@ public class TransferExecutor {
         accounts.lockForUpdate(List.of(pending.fromIban(), pending.toIban()));
         checkDailyLimit(new TransferCommand(pending.fromIban(), pending.toIban(), pending.amount(),
                 pending.description()));
-        return transfers.complete(pending);
+        return published(transfers.complete(pending));
     }
 
     @Transactional

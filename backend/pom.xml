@@ -77,6 +77,12 @@
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-webservices</artifactId>
     </dependency>
+    <!-- Gün 18: TransferCompleted olayı Kafka'ya (notification-service dinler). Boot 4'te otomatik yapılandırma için
+         starter şart: düz spring-kafka bağımlılığı KafkaTemplate'i kurmaz. -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-kafka</artifactId>
+    </dependency>
     <dependency>
       <groupId>wsdl4j</groupId>
       <artifactId>wsdl4j</artifactId>
@@ -163,6 +169,11 @@
       Testcontainers 2.x: modül adları "testcontainers-" önekli, sınıflar org.testcontainers.<modül> paketinde.
       spring-boot-testcontainers: @ServiceConnection (konteynerin adresi/şifresi datasource ve Redis'e kendiliğinden bağlanır).
     -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-kafka-test</artifactId>
+      <scope>test</scope>
+    </dependency>
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-testcontainers</artifactId>
