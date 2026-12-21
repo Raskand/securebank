@@ -69,6 +69,18 @@ services:
       timeout: 10s
       retries: 20
 
+  # Gün 19 (Gün 18 denetimi, Sorun 1): topic'i uygulamadan BAĞIMSIZ, Kafka hazır olunca bir kez oluştur. Önceden
+  # bank-service'in KafkaAdmin'i oluşturuyordu: Kafka açılışta yoksa topic hiç oluşmuyor (otomatik oluşturma kapalı),
+  # bank-service yeniden başlatılana kadar her olay kayboluyordu. --if-not-exists: tekrar çalıştırmak zararsız.
+  kafka-init:
+    image: apache/kafka:4.0.0
+    container_name: securebank-kafka-init
+    depends_on:
+      kafka: { condition: service_healthy }
+    entrypoint: ["/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "kafka:19092", "--create", "--if-not-exists",
+                 "--topic", "transfers", "--partitions", "3", "--replication-factor", "1"]
+    restart: "no"
+
   # ===== Gün 19: uygulamalar (her biri kendi multi-stage Dockerfile'ıyla) =====
   bank-service:
     build: ./backend
@@ -89,7 +101,7 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
-      kafka: { condition: service_healthy }
+      kafka-init: { condition: service_completed_successfully }
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health | grep -q UP"]
       interval: 5s
@@ -103,7 +115,7 @@ services:
     environment:
       KAFKA_BOOTSTRAP_SERVERS: kafka:19092
     depends_on:
-      kafka: { condition: service_healthy }
+      kafka-init: { condition: service_completed_successfully }
 
   api-gateway:
     build: ./api-gateway
