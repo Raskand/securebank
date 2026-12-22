@@ -55,7 +55,7 @@ describe('Dekont (Gün 18)', () => {
     const summary = await screen.findByLabelText('Transfer bilgileri');
     expect(summary).toHaveTextContent('Hesaba geçen');
     expect(summary).toHaveTextContent('₺345,00');
-    expect(summary).toHaveTextContent('1 USD = 34.50000000 TRY');
+    expect(summary).toHaveTextContent('1 USD = 34,5 TRY');
   });
 
   it('iptal edilen transferin dekontu durumu açıkça söyler', async () => {

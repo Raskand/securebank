@@ -58,7 +58,10 @@ export function AccountSwitcher({ accounts, selected, onSelect }: Props) {
               {CURRENCY_LABEL[selected.currency]}
             </span>
           </span>
-          <IbanText iban={selected.iban} className="flex text-sm text-fg-muted" />
+          <span className="flex min-w-0">
+            {/* Gün 20: display sınıfı IbanText'in kendi inline-flex'iyle çakışmasın diye sarmalayıcıda */}
+            <IbanText iban={selected.iban} className="text-sm text-fg-muted" />
+          </span>
         </span>
         <StatusChip status={selected.status} />
         <ChevronDown

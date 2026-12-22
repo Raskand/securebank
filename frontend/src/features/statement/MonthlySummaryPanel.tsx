@@ -56,13 +56,13 @@ export function MonthlySummaryPanel({ iban }: { iban: Iban }) {
         >
           <div className="card">
             <dt className="text-xs font-medium text-fg-muted">Gelen</dt>
-            <dd className="text-xl font-semibold text-emerald-700">
+            <dd className="text-xl font-semibold text-success">
               <MoneyText money={summary.data.totalIncoming} direction="incoming" />
             </dd>
           </div>
           <div className="card">
             <dt className="text-xs font-medium text-fg-muted">Giden</dt>
-            <dd className="text-xl font-semibold text-red-700">
+            <dd className="text-xl font-semibold text-error">
               <MoneyText money={summary.data.totalOutgoing} direction="outgoing" />
             </dd>
           </div>

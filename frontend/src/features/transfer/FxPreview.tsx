@@ -2,9 +2,9 @@ import Alert from '@mui/material/Alert';
 import { ArrowRightLeft } from 'lucide-react';
 import type { Account } from '../../domain/account';
 import { formatMoney } from '../../domain/money';
+import { formatRate } from '../../shared/lib/format';
 import type { useFxPreview } from './useFxPreview';
 
-const rateFormat = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 4 });
 const dateFormat = new Intl.DateTimeFormat('tr-TR', { dateStyle: 'medium', timeZone: 'UTC' });
 
 /**
@@ -45,12 +45,18 @@ export function FxPreview({
       {quote.data ? (
         <>
           <p className="mt-2 text-fg-muted">
-            1 {quote.data.from} = {rateFormat.format(quote.data.rate as `${number}`)}{' '}
-            {quote.data.to}
+            1 {quote.data.from} = {formatRate(quote.data.rate)} {quote.data.to}
             <span className="ml-2 text-xs">
               (kur tarihi {dateFormat.format(new Date(quote.data.rateDate))})
             </span>
           </p>
+          {/* Gün 20 (Gün 19 denetimi): kur servisine ulaşılamıyor, bu son bilinen kur. Backend onunla para çevirmiyor */}
+          {quote.data.stale && (
+            <Alert severity="warning" className="mt-2">
+              Kur servisine şu an ulaşılamıyor; gösterilen son bilinen kur. Döviz transferi kur
+              servisi düzelince yapılabilir.
+            </Alert>
+          )}
           {quote.data.converted && quote.data.amount?.amount === amount && (
             <p className="mt-1 text-base text-fg">
               Hesabına geçecek tutar: <strong>{formatMoney(quote.data.converted)}</strong>

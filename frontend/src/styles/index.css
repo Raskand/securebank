@@ -9,6 +9,8 @@
 @layer theme, base, mui, components, utilities;
 
 @import 'tailwindcss';
+/* Gün 20: Tailwind'in dark: değişkeni sistem tercihine değil MUI'nin <html class="dark"> sınıfına bağlı */
+@custom-variant dark (&:where(.dark, .dark *));
 
 /*
  * Renkler TEK KAYNAKTAN gelir: MUI teması (theme.ts, cssVariables: true) bunları

@@ -13,5 +13,7 @@ export const FxQuoteSchema = z.object({
   rateDate: z.iso.date(),
   amount: MoneySchema.optional(),
   converted: MoneySchema.optional(),
+  /** Gün 19–20: kur servisi kapalıyken son bilinen kur (yalnız gösterim; transfer 503 alır) */
+  stale: z.boolean().optional(),
 });
 export type FxQuote = z.infer<typeof FxQuoteSchema>;

@@ -17,3 +17,12 @@ export function formatIban(iban: string): string {
   const clean = iban.replace(/\s+/g, '').toUpperCase();
   return clean.replace(/(.{4})(?=.)/g, '$1 ');
 }
+
+/**
+ * Gün 20 (Gün 19 denetimi, Sorun 4): kur gösteriminin TEK yolu. Backend 8 haneli string gönderir ("34.50000000");
+ * ekranda Türkçe biçimde, en çok 4 ondalık ("34,5"). Hesap yapılmaz: string doğrudan Intl'e verilir (double'a çevrilmez).
+ */
+const rateFormatter = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 4 });
+export function formatRate(rate: string): string {
+  return rateFormatter.format(rate as `${number}`);
+}

@@ -772,9 +772,37 @@ describe('Gün 17: döviz önizlemesi ve transfer sınırı', () => {
     await user.click(screen.getByRole('button', { name: 'Devam et' }));
 
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText('1 TRY = 0.02898551 USD')).toBeInTheDocument();
+    expect(within(dialog).getByText('1 TRY = 0,029 USD')).toBeInTheDocument();
     expect(within(dialog).getByText('Hesaba geçecek')).toBeInTheDocument();
     expect(within(dialog).getByText(/\$10,00/)).toBeInTheDocument();
+  });
+
+  it('Gün 20: son bilinen (stale) kur uyarıyla gösterilir, transfer gönderilmez', async () => {
+    server.use(
+      http.get('*/api/fx/quote', ({ request }) => {
+        const url = new URL(request.url);
+        return HttpResponse.json({
+          from: url.searchParams.get('from'),
+          to: url.searchParams.get('to'),
+          rate: '0.02898551',
+          rateDate: '2026-12-18',
+          amount: { amount: '345.00', currency: 'TRY' },
+          converted: { amount: '10.00', currency: 'USD' },
+          stale: true,
+        });
+      }),
+    );
+    renderTransfer();
+    const user = userEvent.setup();
+    await screen.findByRole('form', { name: 'Transfer formu' });
+    await user.type(screen.getByLabelText('Alıcı IBAN'), IBANS.USD);
+    await user.type(screen.getByLabelText('Tutar'), '345');
+
+    expect(await screen.findByText(/son bilinen kur/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Devam et' }));
+    expect(await screen.findByText(/Güncel kur alınamadı/)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(posts).toHaveLength(0);
   });
 
   it('Gün 18: kur alınamazsa dövizli transfer gönderilmez', async () => {

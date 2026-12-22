@@ -5,6 +5,8 @@ import {
   type GridSortDirection,
   type GridSortModel,
 } from '@mui/x-data-grid';
+import useMediaQuery from '@mui/material/useMediaQuery';
+import type { Theme } from '@mui/material/styles';
 import { useMemo } from 'react';
 import { trTR } from '@mui/x-data-grid/locales';
 import { ArrowDownLeft, ArrowUpRight } from 'lucide-react';
@@ -25,6 +27,11 @@ const SORTING_ORDER: GridSortDirection[] = ['desc', 'asc'];
 const dateTime = new Intl.DateTimeFormat('tr-TR', {
   dateStyle: 'medium',
   timeStyle: 'short',
+  timeZone: 'Europe/Istanbul',
+});
+// Gün 20: dar ekranda kısa tarih ("07.12.2026")
+const dateShort = new Intl.DateTimeFormat('tr-TR', {
+  dateStyle: 'short',
   timeZone: 'Europe/Istanbul',
 });
 
@@ -55,16 +62,19 @@ export function TransactionsGrid({
   sortModel,
   onSortModelChange,
 }: Props) {
+  // Gün 20 (Gün 20 denetimi): 375 px'te Tutar sütunu ekran dışında kalıyordu. Dar ekranda karşı hesap ve durum
+  // gizlenir, tarih kısa yazılır: tarih, açıklama, tutar ilk bakışta görünür.
+  const narrow = useMediaQuery((theme: Theme) => theme.breakpoints.down('sm'));
   // Sütun tanımları sabit referans: MUI X her render'da yeni dizi görünce iç durumunu yeniden kurar
   const columns = useMemo<GridColDef<Transaction>[]>(
     () => [
       {
         field: 'createdAt',
         headerName: 'Tarih',
-        width: 170,
-        valueFormatter: (value: string) => dateTime.format(new Date(value)),
+        width: narrow ? 92 : 170,
+        valueFormatter: (value: string) => (narrow ? dateShort : dateTime).format(new Date(value)),
       },
-      { field: 'description', headerName: 'Açıklama', flex: 1, minWidth: 140 },
+      { field: 'description', headerName: 'Açıklama', flex: 1, minWidth: narrow ? 90 : 140 },
       {
         field: 'counterparty',
         headerName: 'Karşı hesap',
@@ -76,7 +86,7 @@ export function TransactionsGrid({
       {
         field: 'amount',
         headerName: 'Tutar',
-        width: 170,
+        width: narrow ? 130 : 170,
         align: 'right',
         headerAlign: 'right',
         // Gün 11: sunucu tutarı NUMERIC olarak sıralar (tarayıcıda string sıralamada "10.00" < "9.00" olurdu)
@@ -85,11 +95,7 @@ export function TransactionsGrid({
           const Icon = incoming ? ArrowDownLeft : ArrowUpRight;
           return (
             <span className="inline-flex items-center gap-1 font-semibold">
-              <Icon
-                size={14}
-                aria-hidden
-                className={incoming ? 'text-emerald-700' : 'text-red-700'}
-              />
+              <Icon size={14} aria-hidden className={incoming ? 'text-success' : 'text-error'} />
               <MoneyText
                 money={amountFor(row, iban)}
                 direction={incoming ? 'incoming' : 'outgoing'}
@@ -106,7 +112,7 @@ export function TransactionsGrid({
         renderCell: ({ row }) => <StatusChip status={row.status} />,
       },
     ],
-    [iban],
+    [iban, narrow],
   );
 
   return (
@@ -114,6 +120,7 @@ export function TransactionsGrid({
       <DataGrid
         rows={page?.content ?? []}
         columns={columns}
+        columnVisibilityModel={narrow ? { counterparty: false, status: false } : {}}
         loading={loading}
         localeText={trTR.components.MuiDataGrid.defaultProps.localeText}
         paginationMode="server"
