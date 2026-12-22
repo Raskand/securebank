@@ -64,8 +64,9 @@ for i in $(seq 2 10); do
 done
 CODE="$(transfer)"
 [ "$CODE" = "429" ] || { echo "::error::11. transfer $CODE döndü (429 bekleniyordu)"; exit 1; }
-grep -qi '^x-ratelimit-remaining: 0' /tmp/compose-smoke-headers \
-  || { echo "::error::429 gateway'den gelmedi (X-RateLimit-Remaining: 0 yok)"; exit 1; }
+# Kalan jeton 0 olmak zorunda değil (istek 6 jeton ister; 1-5 jeton kalmış olabilir): başlığın varlığı yeter
+grep -qi '^x-ratelimit-remaining:' /tmp/compose-smoke-headers \
+  || { echo "::error::429 gateway'den gelmedi (X-RateLimit başlığı yok)"; exit 1; }
 if grep -q 'TOO_MANY_REQUESTS' /tmp/compose-smoke-body; then
   echo "::error::429 bank-service'ten geldi (ProblemDetail), gateway sınırı çalışmadı"; exit 1
 fi
