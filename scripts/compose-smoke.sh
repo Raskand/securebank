@@ -12,6 +12,9 @@ if [ "${CI:-}" != "true" ] && [ "${1:-}" != "--evet" ]; then
 fi
 API="http://localhost:8081/api"
 export MARKET_SYNC_ENABLED=false   # dış kaynaklara gitmesin
+# Gün 20 (Gün 19 denetimi, Sorun 3): bank-service'in kendi sınırı da dakikada 10; 11. isteğin 429'u hangisinden geldi
+# belli olmazdı. Burada bank-service'inki yükseltiliyor: 429 ancak gateway'den gelebilir.
+export BANK_TRANSFER_RATE_LIMIT=100
 DEMO_PASSWORD="${DEV_DEMO_PASSWORD:-Demo.Sifre.2026}"
 export DEV_DEMO_PASSWORD="$DEMO_PASSWORD"
 
@@ -38,7 +41,7 @@ CODE="$(curl -s -o /dev/null -w '%{http_code}' "$API/accounts")"
 [ "$CODE" = "401" ] || { echo "::error::Tokensiz istek $CODE döndü"; exit 1; }
 
 transfer() {
-  curl -s -o /dev/null -D /tmp/compose-smoke-headers -w '%{http_code}' -X POST "$API/transfers" \
+  curl -s -o /tmp/compose-smoke-body -D /tmp/compose-smoke-headers -w '%{http_code}' -X POST "$API/transfers" \
     -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
     -H "Idempotency-Key: $(cat /proc/sys/kernel/random/uuid)" \
     -d '{"fromIban":"TR330006100519786457841326","toIban":"TR640006200000000012345678","amount":{"amount":"1.00","currency":"TRY"}}'
@@ -61,8 +64,12 @@ for i in $(seq 2 10); do
 done
 CODE="$(transfer)"
 [ "$CODE" = "429" ] || { echo "::error::11. transfer $CODE döndü (429 bekleniyordu)"; exit 1; }
-grep -qi '^x-ratelimit-remaining' /tmp/compose-smoke-headers \
+# Kalan jeton 0 olmak zorunda değil (istek 6 jeton ister; 1-5 jeton kalmış olabilir): başlığın varlığı yeter
+grep -qi '^x-ratelimit-remaining:' /tmp/compose-smoke-headers \
   || { echo "::error::429 gateway'den gelmedi (X-RateLimit başlığı yok)"; exit 1; }
+if grep -q 'TOO_MANY_REQUESTS' /tmp/compose-smoke-body; then
+  echo "::error::429 bank-service'ten geldi (ProblemDetail), gateway sınırı çalışmadı"; exit 1
+fi
 
 echo "6/7 bank-service dışarıya kapalı"
 if curl -fsS -m 3 http://localhost:8080/actuator/health >/dev/null 2>&1; then

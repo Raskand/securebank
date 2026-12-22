@@ -97,6 +97,8 @@ services:
       JWT_SECRET: ${JWT_SECRET:-dev-only-jwt-secret-not-for-production-use-0123456789}
       DEV_DEMO_PASSWORD: ${DEV_DEMO_PASSWORD:-Demo.Sifre.2026}
       MARKET_SYNC_ENABLED: ${MARKET_SYNC_ENABLED:-true}
+      # Gün 17 sınırı (dakikada 10). Compose testi gateway'in 429'unu ayırt edebilsin diye yükseltebiliyor.
+      SECUREBANK_TRANSFERS_RATE_LIMIT_PER_MINUTE: ${BANK_TRANSFER_RATE_LIMIT:-10}
     # Port YAYINLANMIYOR: dışarıdan sadece gateway üzerinden erişilir (JWT + hız sınırı atlatılamaz)
     depends_on:
       postgres: { condition: service_healthy }

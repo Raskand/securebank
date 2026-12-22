@@ -185,6 +185,28 @@ class AuthApiTest extends ApiTestSupport {
         assertThat(rows.toString()).doesNotContain(STRONG, "Yanlis.Sifre.2026");
     }
 
+    /**
+     * Gün 20 (Gün 19 denetimi, Sorun 2): gateway arkasında denetime yazılan IP istemcinin IP'si (X-Forwarded-For), iç
+     * ağdaki proxy'nin değil. Test isteği 127.0.0.1'den geliyor: Tomcat bunu güvenilen proxy sayıyor.
+     */
+    @Test
+    void gatewayArkasindaDenetimeIstemciIpsiYazilir() throws Exception {
+        String username = newName();
+        register(username, STRONG);
+
+        var response = send(HttpRequest.newBuilder(uri("/api/auth/login"))
+                .header("Content-Type", "application/json")
+                .header("X-Forwarded-For", "203.0.113.7")
+                .POST(HttpRequest.BodyPublishers.ofString(
+                        "{\"username\":\"%s\",\"password\":\"Yanlis.Sifre.2026\"}".formatted(username)))
+                .build());
+
+        assertThat(response.statusCode()).isEqualTo(401);
+        String detail = jdbc.queryForObject(
+                "select detail from audit_logs where principal = ? and action = 'LOGIN_FAILURE'", String.class, username);
+        assertThat(detail).startsWith("ip=203.0.113.7");
+    }
+
     @Test
     void baskaKullanicininHesabiGorulmez() throws Exception {
         // Gün 13: sahiplik kontrolü artık gerçek kullanıcıyla (Gün 9'dan beri kural yerindeydi)

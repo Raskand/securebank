@@ -96,6 +96,25 @@ class FxCircuitBreakerTest extends ApiTestSupport {
         assertThat(recovered.rate()).isEqualByComparingTo("35.0");
     }
 
+    /** Gün 20 (Gün 19 denetimi, Sorun 1): eski kur yalnız gösterim için; onunla para çevrilmez. */
+    @Test
+    void fallbackKurlaDovizliTransferYapilmaz() throws Exception {
+        lastKnown.remember(usdTry);
+        when(client.getRate("USD", "TRY")).thenThrow(down("USD", "TRY"));
+        var usd = myAccount(USD, "100.00");
+        var tl = myAccount(TRY, "0.00");
+
+        var response = post("/api/transfers", "{\"fromIban\":\"" + usd.getIban() + "\",\"toIban\":\"" + tl.getIban()
+                + "\",\"amount\":{\"amount\":\"10.00\",\"currency\":\"USD\"}}",
+                "Idempotency-Key", java.util.UUID.randomUUID().toString());
+
+        assertThat(response.statusCode()).isEqualTo(503);
+        assertThat(JsonPath.<String>read(response.body(), "$.code")).isEqualTo("FX_RATE_UNAVAILABLE");
+        assertThat(accounts.findById(usd.getIban()).orElseThrow().getBalance().amount()).isEqualByComparingTo("100.00");
+        // Önizleme ise son bilinen kuru gösteriyor
+        assertThat(JsonPath.<Boolean>read(get("/api/fx/quote?from=USD&to=TRY").body(), "$.stale")).isTrue();
+    }
+
     @Test
     void sonBilinenKurYoksa503() throws Exception {
         when(client.getRate("EUR", "TRY")).thenThrow(down("EUR", "TRY"));
