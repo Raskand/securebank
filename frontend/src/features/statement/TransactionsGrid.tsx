@@ -74,7 +74,22 @@ export function TransactionsGrid({
         width: narrow ? 92 : 170,
         valueFormatter: (value: string) => (narrow ? dateShort : dateTime).format(new Date(value)),
       },
-      { field: 'description', headerName: 'Açıklama', flex: 1, minWidth: narrow ? 90 : 140 },
+      {
+        field: 'description',
+        headerName: 'Açıklama',
+        flex: 1,
+        minWidth: narrow ? 90 : 140,
+        // Gün 20 (Gün 19 fix denetimi): dar ekranda Durum sütunu gizli; tamamlanmamış işlemin durumu açıklamanın altında
+        renderCell: ({ row }) =>
+          narrow && row.status !== 'COMPLETED' ? (
+            <span className="flex flex-col items-start gap-1 py-1 leading-tight">
+              <span>{row.description}</span>
+              <StatusChip status={row.status} />
+            </span>
+          ) : (
+            row.description
+          ),
+      },
       {
         field: 'counterparty',
         headerName: 'Karşı hesap',
@@ -94,7 +109,10 @@ export function TransactionsGrid({
           const incoming = row.toIban === iban;
           const Icon = incoming ? ArrowDownLeft : ArrowUpRight;
           return (
-            <span className="inline-flex items-center gap-1 font-semibold">
+            // Tamamlanmamış (iptal, başarısız, onay bekleyen) işlemin tutarı çizili: para hareket etmedi
+            <span
+              className={`inline-flex items-center gap-1 font-semibold ${row.status === 'COMPLETED' ? '' : 'line-through opacity-70'}`}
+            >
               <Icon size={14} aria-hidden className={incoming ? 'text-success' : 'text-error'} />
               <MoneyText
                 money={amountFor(row, iban)}

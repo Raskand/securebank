@@ -20,6 +20,8 @@
  */
 @theme inline {
   --color-primary: var(--mui-palette-primary-main);
+  /* Gün 20: marka laciverti; temadan bağımsız sabit (logo iki temada da aynı). theme.ts'teki açık tema primary'si */
+  --color-brand: #0b3d63;
   --color-primary-dark: var(--mui-palette-primary-dark);
   --color-primary-light: var(--mui-palette-primary-light);
   --color-secondary: var(--mui-palette-secondary-main);
