@@ -12,7 +12,7 @@ const dateTime = new Intl.DateTimeFormat('tr-TR', {
 export function TransferSummary({ transfer }: { transfer: Transfer }) {
   return (
     <dl
-      className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-3 text-sm"
+      className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-3 text-sm"
       aria-label="Transfer bilgileri"
     >
       <dt className="text-fg-muted">Tutar</dt>

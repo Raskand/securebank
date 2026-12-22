@@ -20,6 +20,7 @@ import { navItems } from './navItems';
 import { useService } from '../services/container/useService';
 import { Tokens } from '../services/tokens';
 import { SessionWatcher } from '../shared/system/SessionWatcher';
+import { ThemeToggle } from '../shared/ui/ThemeToggle';
 
 const DRAWER_WIDTH = 260;
 
@@ -129,6 +130,7 @@ export function AppLayout() {
           </IconButton>
           <BrandLogo tone="onDark" />
           <span className="flex-1" />
+          <ThemeToggle />
           <button
             type="button"
             aria-label="Kullanıcı menüsü"

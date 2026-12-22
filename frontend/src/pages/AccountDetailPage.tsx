@@ -116,25 +116,32 @@ export function AccountDetailPage() {
       )}
 
       {account.isSuccess && (
-        <header className="card flex flex-wrap items-center gap-4 shadow-sm">
-          <CurrencyIcon currency={account.data.currency} />
-          <div className="min-w-0 flex-1">
-            <h1 className="text-xl font-semibold text-fg">
-              {account.data.currency} hesabı{' '}
-              <span className="text-sm font-normal text-fg-muted">
-                {CURRENCY_LABEL[account.data.currency]}
-              </span>
-            </h1>
-            <IbanText iban={account.data.iban} copyable className="text-sm text-fg-muted" />
+        // Gün 20: mobilde (375 px) alt alta: başlık + IBAN, bakiye + durum, tam genişlik düğme. Önceden tek flex
+        // satırında bakiye IBAN'ın üstüne biniyor, IBAN harf harf kırılıyordu.
+        <header className="card flex flex-col gap-4 shadow-sm sm:flex-row sm:flex-wrap sm:items-center">
+          <div className="flex min-w-0 flex-1 items-center gap-4">
+            <CurrencyIcon currency={account.data.currency} />
+            <div className="min-w-0">
+              <h1 className="text-xl font-semibold text-fg">
+                {account.data.currency} hesabı{' '}
+                <span className="text-sm font-normal text-fg-muted">
+                  {CURRENCY_LABEL[account.data.currency]}
+                </span>
+              </h1>
+              <IbanText iban={account.data.iban} copyable className="text-sm text-fg-muted" />
+            </div>
           </div>
-          <div className="text-right">
-            <p className="text-xs font-medium text-fg-muted">Bakiye</p>
-            <p className="text-2xl font-semibold text-fg">
-              <MoneyText money={account.data.balance} data-testid="account-balance" />
-            </p>
+          <div className="flex items-center justify-between gap-4 sm:justify-end">
+            <div className="sm:text-right">
+              <p className="text-xs font-medium text-fg-muted">Bakiye</p>
+              <p className="text-2xl font-semibold text-fg">
+                <MoneyText money={account.data.balance} data-testid="account-balance" />
+              </p>
+            </div>
+            <StatusChip status={account.data.status} />
           </div>
-          <StatusChip status={account.data.status} />
           <Button
+            className="w-full sm:w-auto"
             variant="contained"
             component={Link}
             // Hesap id'si (IBAN değil): URL geçmişe, log'lara ve Referer'a gider (Gün 3 denetimi önerisi)

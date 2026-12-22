@@ -49,7 +49,7 @@ export function TransferConfirmDialog({
             </Alert>
           )}
           <dl
-            className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm"
+            className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm"
             aria-label="Transfer özeti"
           >
             <dt className="text-fg-muted">Gönderen</dt>

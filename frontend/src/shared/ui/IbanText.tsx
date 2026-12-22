@@ -18,8 +18,9 @@ type Props = {
 export function IbanText({ iban, copyable = false, className = '' }: Props) {
   const copyIban = useCopyIban();
   return (
-    <span className={`inline-flex items-center gap-1 font-mono ${className}`}>
-      {maskIban(iban)}
+    // Gün 20: dar ekranda IBAN grupları satır satır kırılıyordu; artık tek satır (MaskedIban)
+    <span className={`inline-flex max-w-full min-w-0 items-center gap-1 font-mono ${className}`}>
+      <MaskedIban masked={maskIban(iban)} />
       {copyable && (
         <Tooltip title="Tam IBAN'ı kopyala">
           <IconButton
@@ -33,5 +34,27 @@ export function IbanText({ iban, copyable = false, className = '' }: Props) {
         </Tooltip>
       )}
     </span>
+  );
+}
+
+/**
+ * Gün 20: tek satır maskeli IBAN. Sığmazsa ORTADAKİ yıldızlar kısalır ("TR33 **** … 1326"): baştaki ülke/kontrol ve
+ * sondaki 4 hane hesabı tanıtan kısım, her zaman görünür. Tam maskeli metin sr-only olarak da var (ekran okuyucu, metin araması).
+ */
+function MaskedIban({ masked }: { masked: string }) {
+  if (masked.length <= 9) return <span className="whitespace-nowrap">{masked}</span>;
+  const head = masked.slice(0, 5);
+  const tail = masked.slice(-5); // boşlukla: kırpılan kutunun sonundaki boşluk görünmüyordu
+  const middle = masked.slice(5, -5);
+  return (
+    <>
+      {/* Ekran okuyucu ve metin araması için tek parça; görsel olan bölünmüş hâli aria-hidden */}
+      <span className="sr-only">{masked}</span>
+      <span className="flex min-w-0 whitespace-pre" aria-hidden>
+        <span className="shrink-0">{head}</span>
+        <span className="min-w-0 truncate">{middle}</span>
+        <span className="shrink-0">{tail}</span>
+      </span>
+    </>
   );
 }
