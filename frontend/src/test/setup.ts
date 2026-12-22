@@ -20,5 +20,7 @@ afterEach(() => {
   mockAuth.loginFailures.clear();
   mockAuth.logoutCalls = 0; // Gün 15
   sessionStorage.clear(); // belirsiz transfer anahtarı (useIdempotencyKey) testler arası sızmasın
+  localStorage.clear(); // Gün 20: tema tercihi (mui-mode) testler arası sızmasın
+  document.documentElement.className = '';
 });
 afterAll(() => server.close());

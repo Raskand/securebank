@@ -12,8 +12,8 @@ type Props = {
 };
 
 const DIRECTION = {
-  incoming: { sign: '+', color: 'text-emerald-700', label: 'Gelen' },
-  outgoing: { sign: '−', color: 'text-red-700', label: 'Giden' },
+  incoming: { sign: '+', color: 'text-success', label: 'Gelen' },
+  outgoing: { sign: '−', color: 'text-error', label: 'Giden' },
 } as const satisfies Record<Direction, { sign: string; color: string; label: string }>;
 
 /**

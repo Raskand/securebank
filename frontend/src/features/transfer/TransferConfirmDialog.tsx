@@ -7,6 +7,7 @@ import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
 import type { FxQuote } from '../../domain/fx';
 import type { CreateTransferRequest } from '../../domain/transfer';
+import { formatRate } from '../../shared/lib/format';
 import { IbanText } from '../../shared/ui/IbanText';
 import { MoneyText } from '../../shared/ui/MoneyText';
 
@@ -68,7 +69,7 @@ export function TransferConfirmDialog({
               <>
                 <dt className="text-fg-muted">Kur</dt>
                 <dd>
-                  1 {fx.from} = {fx.rate} {fx.to}
+                  1 {fx.from} = {formatRate(fx.rate)} {fx.to}
                 </dd>
                 <dt className="text-fg-muted">Hesaba geçecek</dt>
                 <dd className="font-semibold">

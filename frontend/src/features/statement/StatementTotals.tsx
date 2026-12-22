@@ -13,7 +13,7 @@ export function StatementTotals({ statement }: { statement: Statement }) {
   return (
     <div className="grid gap-4 lg:grid-cols-3">
       <div className="card">
-        <p className="flex items-center gap-1.5 text-sm font-medium text-emerald-700">
+        <p className="flex items-center gap-1.5 text-sm font-medium text-success">
           <ArrowDownLeft size={16} aria-hidden /> Gelen
         </p>
         <p className="mt-1 text-2xl font-semibold text-fg">
@@ -22,7 +22,7 @@ export function StatementTotals({ statement }: { statement: Statement }) {
         <p className="mt-1 text-xs text-fg-muted">Sadece tamamlanan işlemler</p>
       </div>
       <div className="card">
-        <p className="flex items-center gap-1.5 text-sm font-medium text-red-700">
+        <p className="flex items-center gap-1.5 text-sm font-medium text-error">
           <ArrowUpRight size={16} aria-hidden /> Giden
         </p>
         <p className="mt-1 text-2xl font-semibold text-fg">

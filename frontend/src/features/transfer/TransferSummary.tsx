@@ -1,4 +1,5 @@
 import type { Transfer } from '../../domain/transfer';
+import { formatRate } from '../../shared/lib/format';
 import { IbanText } from '../../shared/ui/IbanText';
 import { MoneyText } from '../../shared/ui/MoneyText';
 
@@ -32,7 +33,8 @@ export function TransferSummary({ transfer }: { transfer: Transfer }) {
         <>
           <dt className="text-fg-muted">Kur</dt>
           <dd>
-            1 {transfer.amount.currency} = {transfer.fxRate} {transfer.creditedAmount.currency}
+            1 {transfer.amount.currency} = {formatRate(transfer.fxRate)}{' '}
+            {transfer.creditedAmount.currency}
           </dd>
         </>
       )}
