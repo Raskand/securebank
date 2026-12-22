@@ -69,8 +69,8 @@ export const formatLongDate = (isoDate: string) =>
 export const formatDateTime = (iso: string) => dateTime.format(new Date(iso));
 
 export const TREND_CLASS: Record<Trend, string> = {
-  up: 'text-emerald-700',
-  down: 'text-red-700',
+  up: 'text-success',
+  down: 'text-error',
   flat: 'text-fg-muted',
 };
 

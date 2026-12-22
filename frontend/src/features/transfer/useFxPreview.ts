@@ -32,7 +32,9 @@ export function currentQuote(
   amountInput: string,
 ): FxQuote | undefined {
   const data = preview.quote.data;
-  if (!data || preview.quote.isPlaceholderData || preview.quote.isError) return undefined;
+  // Gün 20: eski (stale) kurla gönderilmez; backend zaten 503 döner, kullanıcı boşuna onaylamasın
+  if (!data || data.stale || preview.quote.isPlaceholderData || preview.quote.isError)
+    return undefined;
   const parsed = parseUserAmount(amountInput);
   if (parsed === null || data.amount === undefined) return undefined;
   const minor = toMinorUnits(parsed);
