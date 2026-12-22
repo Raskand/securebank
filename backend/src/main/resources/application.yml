@@ -91,6 +91,11 @@ securebank:
     cron: "0 5 * * * *"
 
 server:
+  # Gün 20 (Gün 19 denetimi, Sorun 2): nginx → gateway → bank-service zincirinde istemcinin IP'si X-Forwarded-For'da.
+  # native: Tomcat RemoteIpValve; özel ağ aralıklarındaki (10/8, 172.16/12, 192.168/16, 127/8) proxy'lere güvenir, en
+  # sağdaki güvenilmeyen adresi alır. Olmadan giriş denetim kayıtlarında (LOGIN_FAILURE/LOCKED) hep gateway'in iç IP'si
+  # görünüyordu. bank-service dışarıya açık değil; başlığı yalnız güvenilen proxy'ler ekleyebilir.
+  forward-headers-strategy: native
   # Hata yanıtlarında stack trace ve exception mesajı dışarı sızmasın
   error:
     include-stacktrace: never

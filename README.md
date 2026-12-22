@@ -10,18 +10,19 @@ Hesaptan hesaba para transferi yapan, güvenliği ön planda tutan full stack bi
 
 ---
 
-## Özellikler (hedef)
+## Özellikler
 
 | Alan | Özellik |
 |---|---|
 | Kimlik doğrulama | Kayıt/giriş, BCrypt, JWT access + refresh token, Redis ile logout blacklist |
-| Hesap | Hesap açma (TRY/USD), listeleme, bakiye, sayfalı ekstre |
+| Hesap | Hesap açma (TRY/USD/EUR), listeleme, bakiye, sayfalı ekstre, aylık özet |
 | Transfer | IBAN ile hesaptan hesaba transfer, günlük limit, döviz çevirimi |
 | Güvenlik | Brute-force kilidi, IDOR koruması, idempotency key, OTP onayı, rate limiting, audit log |
 | Tutarlılık | `@Transactional`, sıralı pessimistic locking (deadlock önleme), `@Version` |
 | Entegrasyon | SOAP kur servisi, Kafka ile `TransferCompleted` event'i |
 | Mimari | API Gateway, notification-service, circuit breaker |
-| Önyüz | Giriş/kayıt, hesaplarım, ekstre, para transferi, OTP onayı, dekont, admin hesap yönetimi |
+| Önyüz | Giriş/kayıt, hesaplarım, ekstre, para transferi, OTP onayı, dekont (yazdır), yönetici ekranı, koyu tema, mobil |
+| Çalıştırma | Tek komut `docker compose up --build` (7 konteyner), CI: build/test/Testcontainers, imajlar, uçtan uca compose testi |
 
 ## Teknolojiler
 
@@ -158,24 +159,6 @@ düzeltmeler, migration'lar) · `build` (her servis `mvn verify`: birim + Spring
 **Sıfır kesintiyle deploy (tasarım notu):** rolling (örnekler tek tek yenilenir; readiness probe geçmeden trafik almaz;
 Flyway migration'ları geriye uyumlu: önce sütun ekle, kod geçince eskisini sil) ya da blue-green (yeni sürüm yanında
 ayağa kalkar, gateway/yük dengeleyici tek seferde çevrilir, sorun olursa geri çevrilir).
-
-## API Gateway (Gün 19)
-
-`api-gateway/` (Spring Cloud Gateway, WebFlux, port 8081): dışarıya açık tek kapı. `/api/**` → bank-service.
-
-- **JWT gateway'de de doğrulanır** (HS256 imza, süre, issuer, `sub`, `jti`; `alg: none` reddedilir). Geçersiz token
-  bank-service'e hiç ulaşmaz, 401 gövdesi bank-service'inkiyle aynı (önyüz iki kaynağı ayırt etmeden refresh akışına girer).
-  **Neden token yine de bank-service'e geçiyor (ve orada yeniden doğrulanıyor)?** Gateway'in yapamadıkları: çıkış yapılmış
-  token'ın kara listesi (Redis'te oturum), kullanıcının hâlâ var/aktif olması, rol bazlı yetki (`@PreAuthorize`). Gateway
-  bunları da yapsaydı bank-service'in verisine bağımlı, ikinci bir güvenlik merkezi olurdu. Ayrıca derinlemesine savunma:
-  gateway yanlış yapılandırılsa ya da atlatılsa servis yine korunur. Bedeli: imza iki kez doğrulanır (HMAC, mikrosaniyeler).
-  Açık uçlar: `POST /api/auth/{register,login,refresh,logout}` (bank-service'teki `SecurityConfig` ile aynı liste).
-- **Hız sınırı:** `POST /api/transfers` kullanıcı başına Redis `RequestRateLimiter` (token bucket, Lua ile atomik):
-  saniyede 1 jeton, kova 60, istek başı 6 jeton → sürekli hızda dakikada 10, art arda en fazla 10; aşılınca **429**.
-  Anahtar doğrulanmış `sub` (IP değil: NAT arkasındaki kullanıcılar birbirini kısıtlamaz, IP değiştiren sınırı aşamaz).
-  bank-service'teki Gün 17 sınırı yerinde kalır (gateway'siz erişimde de geçerli).
-
-Yerelde: `cd api-gateway && SPRING_PROFILES_ACTIVE=dev mvn spring-boot:run` → `http://localhost:8081/api/...`.
 
 ## Transfer akışı
 
@@ -487,7 +470,28 @@ push'la, ardından PR'ı **Squash and merge** yap.
 
 ## Tasarım kararları
 
-_Bu bölüm bootcamp ilerledikçe doldurulacak (neden pessimistic lock, neden bakiye cache'lenmiyor, neden after-commit event vb.)._
+Mülakatta en çok sorulanlar; ayrıntı ilgili bölümlerde.
+
+1. **Pessimistic lock, hesap id sırasıyla** (Gün 11). Transferde iki hesap `SELECT … FOR UPDATE` ile kilitlenir. Sıra,
+   çağıranın verdiği sıra değil, hesabın UUID id'sidir: A→B ve B→A aynı anda gelse de ikisi önce aynı satırı ister,
+   döngüsel bekleme (deadlock) olmaz. Optimistic (`@Version`) ise eşzamanlı yazmada kullanıcıya 409 döndürürdü; banka
+   transferinde beklemek tekrar denemekten iyidir. Kilit metodu `MANDATORY` propagation: transaction dışında çağrılırsa hata.
+2. **Bakiye önbelleğe alınmaz.** Doğruluk kaynağı DB satırı ve kilit; önbellekteki bakiye iki örnek arasında tutarsız
+   olabilir. Önbellek sadece değişmez/yavaş değişen veride: kur (5 dk, Redis).
+3. **Olay commit'ten sonra** (Gün 18). `TransferCompleted` transaction içinde yayınlanır, Kafka'ya `AFTER_COMMIT`
+   dinleyicisi ayrı bir havuzdan gönderir: rollback olan transferin olayı gitmez, Kafka yavaşken DB bağlantısı tutulmaz.
+   Kafka'nın kendisi düşükken olay kaybolabilir; çözümü transactional outbox (bilinen sınır).
+4. **Token bellekte, refresh HttpOnly cookie'de** (Gün 15). XSS'te `localStorage`'daki token çalınırdı; bellekteki token
+   sayfa kapanınca gider, refresh cookie'yi JS okuyamaz (`HttpOnly`, `SameSite=Strict`, yalnız `/api/auth`). Tema tercihi
+   `localStorage`'da: sır değil.
+5. **JWT hem gateway'de hem bank-service'te** (Gün 19). Gateway çöp token'ı içeri almaz ve hız sınırı anahtarını imzalı
+   `sub`'dan üretir; kara liste, aktif kullanıcı ve rol bank-service'in verisiyle orada kontrol edilir. Gateway atlatılsa da
+   servis korunur. Gateway'in Redis hız sınırı Redis erişilemezse isteği geçirir (fail-open); bank-service'in kendi
+   sınırı (dakikada 10) yedektir. Giriş kilidi ise bilinçli olarak fail-closed (Gün 14).
+6. **Eski kurla para çevrilmez** (Gün 19–20). Devre kesici açıkken önizleme son bilinen kuru `stale` olarak gösterir,
+   dövizli transfer 503 alır: kur riski bankada kalmasın.
+7. **CSP ile tema** (Gün 20). `script-src 'self'`: satır içi betik yok; MUI'nin tema yanıp sönmesini önleyen betiği de
+   bu yüzden yok. Güvenlik başlığı bir görsel kusurdan önemli.
 
 ### Para: `BigDecimal`, ve her zaman `String` ile oluşturulur (Gün 1)
 `double` ikili kayan noktadır, 0.1'i tam tutamaz; bu yüzden tutarlar `BigDecimal`'dır ve **`new BigDecimal("0.1")`** ile

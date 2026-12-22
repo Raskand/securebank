@@ -98,6 +98,12 @@ public class TransferApplicationService {
                 .filter(to -> !to.getCurrency().equals(from.getCurrency())
                         && command.amount().currency().equals(from.getCurrency()))
                 .map(to -> fxRates.rate(from.getCurrency().getCurrencyCode(), to.getCurrency().getCurrencyCode()));
+        // Gün 20 (Gün 19 denetimi, Sorun 1): devre kesici açıkken gelen "son bilinen kur" yalnızca GÖSTERİM içindir.
+        // Onunla para çevrilmez: piyasa bir saat içinde oynadıysa kullanıcı eski kurdan lehine bozdurabilir, kur riski
+        // bankada kalır. Fiyat kaynağı düşünce döviz işlemi durur (503), önizleme "son bilinen kur" der.
+        if (fx.isPresent() && fx.get().fallback()) {
+            throw new FxRateUnavailableException(fx.get().from(), fx.get().to(), null, true);
+        }
         if (fx.isPresent() && expectedFxRate != null && fx.get().rate().compareTo(expectedFxRate) != 0) {
             throw new FxRateChangedException(fx.get().rate());
         }

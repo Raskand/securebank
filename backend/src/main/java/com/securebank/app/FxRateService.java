@@ -26,8 +26,9 @@ import org.springframework.stereotype.Service;
  *
  * <p><b>Gün 19: devre kesici + fallback.</b> Çağrı {@code fxCircuitBreaker}'dan geçer ({@code FxCircuitBreakerConfig}).
  * Teknik arızada ya da devre açıkken SON BAŞARILI kur ({@link LastKnownRates}, en fazla 1 saatlik) döner; o da yoksa
- * 503. Fallback kur önbelleğe yazılmaz ({@code unless}): servis düzelir düzelmez taze kura dönülür. Dövizli transfer
- * fallback kurla da yapılabilir; kullanıcı önizlemede aynı kuru görür ({@code expectedFxRate} tutarlılığı korur).
+ * 503. Fallback kur önbelleğe yazılmaz ({@code unless}): servis düzelir düzelmez taze kura dönülür. Gün 20: fallback
+ * yalnızca gösterim (önizleme, {@code stale: true}); dövizli TRANSFER onunla yapılmaz, 503 döner
+ * ({@code TransferApplicationService}).
  */
 @Service
 public class FxRateService {
