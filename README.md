@@ -284,8 +284,9 @@ boyunca servis hiç çağrılmaz. Sonra **HALF_OPEN**: 2 deneme çağrısı baş
 "Bu çiftin kuru yok" (SOAP Fault) iş sonucudur, hata sayılmaz.
 
 Fallback: Redis'teki **son başarılı kur** (`fx:last:USD-TRY`, en fazla 1 saatlik). Yanıtta `"stale": true`; fallback
-önbelleğe yazılmaz (servis düzelince hemen taze kura dönülür). 1 saatten eski kurla para çevrilmez: kayıt yoksa 503
-`FX_RATE_UNAVAILABLE`. Testler: `FxCircuitBreakerTest`.
+önbelleğe yazılmaz (servis düzelince hemen taze kura dönülür). Kayıt yoksa (ya da 1 saatten eskiyse) önizleme de 503.
+**Son bilinen kur yalnızca gösterim içindir:** onunla para çevrilmez, dövizli transfer 503 `FX_RATE_UNAVAILABLE` alır
+(Gün 20; kur riski bankada kalmasın). Testler: `FxCircuitBreakerTest`.
 
 ## REST API (Gün 9)
 

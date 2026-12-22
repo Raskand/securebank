@@ -10,7 +10,7 @@ export function BrandLogo({ tone = 'onLight' }: Props) {
   const mark =
     tone === 'onDark'
       ? 'bg-white/15 text-white'
-      : 'bg-[#0B3D63] text-white'; /* Gün 20: marka laciverti, iki temada da sabit (koyu temada primary açık mavi) */
+      : 'bg-brand text-white'; /* Gün 20: marka laciverti (--color-brand), iki temada da sabit */
   const word = tone === 'onDark' ? 'text-white' : 'text-primary';
   return (
     <span className="inline-flex items-center gap-2.5">

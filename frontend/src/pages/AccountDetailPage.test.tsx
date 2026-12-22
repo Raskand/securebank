@@ -109,3 +109,48 @@ describe('Aylık özet sekmesi (Gün 12)', () => {
     expect(within(list).getByText('15')).toBeInTheDocument();
   });
 });
+
+describe('Gün 20: mobil ekstrede tamamlanmamış işlem', () => {
+  it('375 px: durum açıklamanın altında, tutar çizili (para çıkmadı)', async () => {
+    const narrow = (query: string) => ({
+      matches: query.includes('max-width'),
+      media: query,
+      onchange: null,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      dispatchEvent: () => false,
+    });
+    // jsdom'da matchMedia yok (MUI useMediaQuery'ye "geniş ekran" der); bu test için dar ekran
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      writable: true,
+      value: narrow,
+    });
+    try {
+      db.transactions.unshift(
+        TransactionSchema.parse({
+          id: '6f1e2d3c-4b5a-4968-8776-655443322110',
+          fromIban: IBANS.TRY,
+          toIban: 'TR640006200000000012345678',
+          amount: { amount: '15000.00', currency: 'TRY' },
+          status: 'CANCELLED',
+          createdAt: '2026-12-10T10:00:00Z',
+          description: 'İptal edilen kira',
+        }),
+      );
+      renderRoute(DETAIL, { container: createHttpTestContainer() });
+
+      const grid = await screen.findByRole('grid', { name: 'Hesap hareketleri' });
+      const row = (await within(grid).findByText('İptal edilen kira')).closest('[role="row"]');
+      expect(row).not.toBeNull();
+      expect(within(row as HTMLElement).getByText('İptal edildi')).toBeInTheDocument();
+      expect((row as HTMLElement).querySelector('.line-through')).not.toBeNull();
+      // Dar ekranda ayrı Durum sütunu yok
+      expect(within(grid).queryByRole('columnheader', { name: 'Durum' })).not.toBeInTheDocument();
+    } finally {
+      Reflect.deleteProperty(window, 'matchMedia');
+    }
+  });
+});
